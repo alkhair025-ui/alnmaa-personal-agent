@@ -1,1 +1,3 @@
 # alnmaa-personal-agent
+## Alnmaa Agent — Android proof of concept
+Native Java Android app. No backend, no hosting access, no API key. Speech recognition uses the installed Android speech provider. Commands are rule-based. Direct call, alarm request with skip UI, and SMS with a confirmation and sent-result callback. Contact lookup requires an exact unique name or a direct number. Android permissions and carrier/device limitations apply. WhatsApp and Facebook automation are not implemented. Build via GitHub Actions; download artifact and extract APK. Not compiled or device-tested in authoring environment. Debug builds are for testing only. Do not enter real contact data until testing permission behavior. SMS may cost money. No ongoing/background agent.
