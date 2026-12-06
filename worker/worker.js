@@ -5,7 +5,7 @@ const json = (data, status = 200) => Response.json(data, {
 export default {
   async fetch(request, env) {
     if (request.method === "GET")
-      return json({ service: "Alnmaa Agent", semantic_router: 3, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
+      return json({ service: "Alnmaa Agent", semantic_router: 4, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
     if (request.method !== "POST") return json({ error: "POST required" }, 405);
     if (!env.AGENT_TOKEN || env.AGENT_TOKEN.length < 32)
       return json({ error: "Service not configured" }, 503);
@@ -88,11 +88,13 @@ function validateIntent(p){
   }
 }
 async function interpret(request,env){
+  let stage="REQUEST";
   try{
     const text=await request.text();
     if(text.length>5000)return json({error:"Too large"},413);
     const {command,now,zone}=JSON.parse(text);
     if(!bounded(command,600)||!bounded(now,40)||!bounded(zone,80))return json({error:"Invalid input"},400);
+    stage="GEMINI";
     const result=await geminiIntent(env,{
       messages:[
         {role:"system",content:[
@@ -103,15 +105,34 @@ async function interpret(request,env){
         {role:"user",content:JSON.stringify({command,now,zone})}
       ],temperature:0.1,max_tokens:400,response_format:{type:"json_object"}
     });
-    const plan=validateIntent(typeof result.response==="string"?JSON.parse(result.response):result.response);
-    return plan?json(plan):json({error:"Invalid model response"},502);
-  }catch{return json({error:"AI or request error"},502);}
+    stage="PLAN_JSON";
+    const parsed=typeof result.response==="string"?JSON.parse(result.response):result.response;
+    stage="PLAN_SCHEMA";
+    const plan=validateIntent(parsed);
+    if(!plan)return semanticFailure("PLAN_SCHEMA","استجابة النموذج لا تطابق الإجراءات المسموح بها.");
+    return json(plan);
+  }catch{
+    const messages={
+      REQUEST:"تعذر قراءة طلب التطبيق.",
+      GEMINI:"تعذر الاتصال بخدمة Google أو انتهت مهلة الاتصال.",
+      PLAN_JSON:"أعاد Gemini جواباً لا يمكن قراءته بصيغة JSON.",
+      PLAN_SCHEMA:"تعذر التحقق من خطة التنفيذ."
+    };
+    return semanticFailure(stage,messages[stage]||"حدث خطأ داخلي.");
+  }
+}
+// Fixed diagnostics only: never return prompts, exception text, upstream bodies or credentials.
+function semanticFailure(code,message){
+  console.warn("Semantic failure",code);
+  return json({action:"unsupported",message:"["+code+"] "+message+" لم يتم تنفيذ أي إجراء."});
 }
 
 
 async function geminiIntent(env,options){
   const model="gemini-3.5-flash-lite";
-  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
+  let r;
+  try{
+    r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
     method:"POST",redirect:"error",
     headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
     body:JSON.stringify({
@@ -120,7 +141,11 @@ async function geminiIntent(env,options){
       generationConfig:{temperature:0.1,maxOutputTokens:2048,responseMimeType:"application/json"}
     }),
     signal:AbortSignal.timeout(25000)
-  });
+    });
+  }catch(e){
+    const timeout=e?.name==="TimeoutError"||e?.name==="AbortError";
+    return {response:JSON.stringify({action:"unsupported",message:timeout?"[GOOGLE_TIMEOUT] انتهت مهلة الاتصال بخدمة Google.":"[GOOGLE_NETWORK] تعذر اتصال Cloudflare بخدمة Google."})};
+  }
   if(!r.ok){
     // Do not expose the upstream body, prompt or credentials.
     const messages={
@@ -132,16 +157,25 @@ async function geminiIntent(env,options){
       429:"Gemini 429: تجاوزت حصة الاستخدام أو حد الطلبات.",
       503:"Gemini 503: خدمة Google مشغولة مؤقتاً."
     };
-    console.warn("Gemini upstream HTTP",r.status);
-    return {response:JSON.stringify({action:"unsupported",message:messages[r.status]||("Gemini HTTP "+r.status+": تعذر تنفيذ الطلب.")})};
+    let detail="";
+    try{
+      const data=await r.json(),status=data?.error?.status;
+      const allowed=["INVALID_ARGUMENT","FAILED_PRECONDITION","PERMISSION_DENIED","UNAUTHENTICATED","RESOURCE_EXHAUSTED","NOT_FOUND","UNAVAILABLE","INTERNAL"];
+      if(allowed.includes(status))detail=" ("+status+")";
+      if(data?.error?.details?.some?.(d=>d?.reason==="API_KEY_INVALID"))detail+=" (API_KEY_INVALID)";
+    }catch{}
+    console.warn("Gemini upstream HTTP",r.status,detail);
+    return {response:JSON.stringify({action:"unsupported",message:(messages[r.status]||("Gemini HTTP "+r.status+": تعذر تنفيذ الطلب."))+detail})};
   }
-  const data=await r.json(),candidate=data.candidates?.[0];
+  let data;
+  try{data=await r.json();}catch{return {response:JSON.stringify({action:"unsupported",message:"[GOOGLE_JSON] رد Google ليس JSON صالحاً."})};}
+  const candidate=data?.candidates?.[0];
   if(candidate?.finishReason!=="STOP"||!Array.isArray(candidate.content?.parts)){
     const reason=["MAX_TOKENS","SAFETY","RECITATION","STOP"].includes(candidate?.finishReason)?candidate.finishReason:"NO_COMPLETE_RESPONSE";
     console.warn("Gemini incomplete response",reason);
     return {response:JSON.stringify({action:"unsupported",message:"Gemini لم يرجع خطة كاملة ("+reason+"). لم يتم تنفيذ أي إجراء."})};
   }
   const raw=candidate.content.parts.filter(p=>!p.thought&&typeof p.text==="string").map(p=>p.text).join("");
-  if(!raw||raw.length>8192)throw new Error("Invalid plan");
+  if(!raw||raw.length>8192)return {response:JSON.stringify({action:"unsupported",message:"[EMPTY_PLAN] لم يرجع Gemini نص خطة صالحاً."})};
   return {response:raw};
 }
