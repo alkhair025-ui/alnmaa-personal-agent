@@ -75,7 +75,7 @@ async function liveToken(request,env){
     });
     if(!response.ok)return json({error:"Live token unavailable",upstream_status:response.status},502);
     const token=await response.json();
-    if(typeof token.name!=="string"||!/^auth[_Tt]okens\/[A-Za-z0-9._~+\/=-]{8,2048}$/.test(token.name))
+    if(typeof token.name!=="string"||!/^auth_tokens\/[A-Za-z0-9._~+\/=-]{8,2048}$/.test(token.name))
       return json({error:"Invalid Live token response"},502);
     return json({token:token.name,model:LIVE_MODEL,expires_in_seconds:1800});
   }catch{return json({error:"Live token request failed"},502);}

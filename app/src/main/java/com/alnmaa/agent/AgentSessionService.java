@@ -21,8 +21,8 @@ public class AgentSessionService extends VoiceInteractionSessionService {
    root.setOrientation(LinearLayout.VERTICAL);root.setPadding(32,24,32,24);
    root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
    status=new TextView(getContext());status.setText("مساعد النماء");status.setTextSize(22);root.addView(status);
-   Button speak=new Button(getContext());speak.setText("ابدأ جلسة صوتية");speak.setOnClickListener(v->openVoice());root.addView(speak);
-   Button stop=new Button(getContext());stop.setText("إيقاف وإغلاق");stop.setOnClickListener(v->close());root.addView(stop);
+   Button speak=new Button(getContext());speak.setText("افتح المحادثة المباشرة");speak.setOnClickListener(v->openVoice());root.addView(speak);
+   Button stop=new Button(getContext());stop.setText("إيقاف وإغلاق");stop.setOnClickListener(v->{getContext().stopService(new Intent(getContext(),LiveVoiceService.class));close();});root.addView(stop);
    return root;
   }
   @Override public void onShow(Bundle args,int flags){
@@ -34,9 +34,9 @@ public class AgentSessionService extends VoiceInteractionSessionService {
    KeyguardManager guard=getContext().getSystemService(KeyguardManager.class);
    if(!shown||guard==null||guard.isKeyguardLocked()){if(status!=null)status.setText("افتح قفل الهاتف أولاً.");return;}
    try{
-    Intent i=new Intent(getContext(),NativeAssistActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    Intent i=new Intent(getContext(),LiveVoiceActivity.class).putExtra("assistant_shortcut",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
     startAssistantActivity(i);
-   }catch(Exception e){if(status!=null)status.setText("تعذر فتح الجلسة؛ جرّب زر أمر صوتي.");}
+   }catch(Exception e){if(status!=null)status.setText("تعذر فتح الجلسة؛ جرّب زر Alnmaa Live.");}
   }
   void close(){shown=false;finish();}
   @Override public void onHide(){shown=false;if(current==this)current=null;NativeAssistActivity.cancelFromSystem();super.onHide();}

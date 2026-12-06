@@ -43,7 +43,7 @@ public class AssistEntryActivity extends MainActivity {
   resetAssistantCommand();
   say("جلسة صوتية جديدة...");
   getWindow().getDecorView().post(()->{
-   if(!isFinishing()&&!isDestroyed())requestVoice();
+   if(!isFinishing()&&!isDestroyed()){startActivity(new Intent(this,LiveVoiceActivity.class).putExtra("assistant_shortcut",true));finish();}
   });
  }
  @Override void onActionLaunched(){

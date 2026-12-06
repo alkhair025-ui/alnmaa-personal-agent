@@ -119,7 +119,7 @@ public final class LiveVoiceService extends Service {
      String raw=body.string();if(raw.length()>10000)throw new IllegalStateException("response");
      JSONObject obj=new JSONObject(raw);credential=obj.getString("token");model=obj.getString("model");
     }
-    if(!credential.startsWith("auth_tokens/")||credential.length()>2048||!"gemini-4-live".equals(model))throw new IllegalStateException("invalid token");
+    if(!credential.matches("auth_tokens/[A-Za-z0-9._~+/=-]{8,2048}")||!"gemini-4-live".equals(model))throw new IllegalStateException("invalid token");
     HttpUrl endpoint=HttpUrl.get("https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained")
       .newBuilder().addQueryParameter("access_token",credential).build();
     main.post(()->{if(current(e)){
@@ -152,7 +152,7 @@ public final class LiveVoiceService extends Service {
   @Override public void onMessage(WebSocket ws,String text){if(text.length()<=262144)main.post(()->message(e,ws,text));}
   @Override public void onMessage(WebSocket ws,ByteString bytes){if(bytes.size()<=262144)main.post(()->message(e,ws,bytes.utf8()));}
   @Override public void onClosing(WebSocket ws,int code,String reason){ws.close(code,null);}
-  @Override public void onClosed(WebSocket ws,int code,String reason){main.post(()->{if(current(e))retry(e,"انقطع اتصال المحادثة.");});}
+  @Override public void onClosed(WebSocket ws,int code,String reason){main.post(()->{if(current(e))retry(e,"انقطع اتصال المحادثة (رمز "+code+").");});}
   @Override public void onFailure(WebSocket ws,Throwable t,Response r){main.post(()->{if(current(e))retry(e,"تعذر الاتصال بـ Gemini Live"+(r==null?"":" (HTTP "+r.code()+")")+".");});}
  }
  private JSONObject declaration(String name,String description,String field)throws JSONException{
@@ -165,7 +165,8 @@ public final class LiveVoiceService extends Service {
   try{
    JSONObject msg=new JSONObject(text);
    if(msg.has("setupComplete")&&!ready){
-    ready=true;failures=0;
+    ready=true;
+    main.postDelayed(()->{if(current(e)&&ready)failures=0;},20000);
     if(!startAudio(e,ws)){end("تعذر تشغيل الميكروفون أو الصوت.",true);return;}
     publish("متصل — الميكروفون يعمل، اضغط إيقاف لإنهاء الجلسة.");
    }
@@ -232,7 +233,7 @@ public final class LiveVoiceService extends Service {
   if(replies.length()>0&&current(e))ws.send(new JSONObject().put("toolResponse",new JSONObject().put("functionResponses",replies)).toString());
  }
  private String openApp(String app){
-  AppDirectory.Match match=AppDirectory.find(this,app,"");
+  AppDirectory.Match match=AppDirectory.find(this,app,AppDirectory.knownPackage(app));
   if(!match.exact||match.entries.size()!=1){
    if(queueTask("افتح "+app)){publish("اختر التطبيق من مراجعة المهمة.");return "queued_for_user_review_not_executed";}
    return "app_ambiguous_or_not_found";
@@ -270,7 +271,7 @@ public final class LiveVoiceService extends Service {
    mic.startRecording();if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)return false;
    speaker.play();audioRunning=true;
    captureThread=new Thread(()->{
-    byte[] buffer=new byte[1280];
+    byte[] buffer=new byte[3200];
     while(current(e)&&ready&&audioRunning){
      try{
       int n=mic.read(buffer,0,buffer.length);
@@ -326,6 +327,7 @@ public final class LiveVoiceService extends Service {
   stopSelf();
  }
  @Override public void onDestroy(){
+  if(active)state="تم إيقاف المحادثة.";
   active=false;running=false;ready=false;++epoch;clearTask();main.removeCallbacksAndMessages(null);
   if(socket!=null){socket.cancel();socket=null;}stopAudio();network.shutdownNow();http.dispatcher().cancelAll();
   if(screenOff!=null)try{unregisterReceiver(screenOff);}catch(Exception ignored){}
