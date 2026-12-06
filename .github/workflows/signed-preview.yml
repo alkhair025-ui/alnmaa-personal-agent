@@ -1,13 +1,13 @@
-name: Signed V1.0 preview APK
+name: Signed V2.0 Live preview APK
 on:
   push:
-    branches: [feature/v10-agent-core]
+    branches: [feature/v20-live]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/v10-agent-core'
+    if: github.ref == 'refs/heads/feature/v20-live'
     runs-on: ubuntu-latest
     steps:
       - name: Require stable signing configuration
@@ -78,6 +78,6 @@ jobs:
           "$TOOLS/zipalign" -c -v 4 dist/Alnmaa-Agent.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Alnmaa-Agent-V10-Preview
+          name: Alnmaa-Agent-V20-Live-Preview
           path: dist/Alnmaa-Agent.apk
           if-no-files-found: error
