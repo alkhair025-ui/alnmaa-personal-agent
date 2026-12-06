@@ -45,7 +45,7 @@ public class ScreenLabService extends AccessibilityService {
    Button scan=new Button(this);scan.setText("Read / اقرأ");scan.setOnClickListener(v->scanLater());row.addView(scan,new LinearLayout.LayoutParams(0,-2,1));
    Button stop=new Button(this);stop.setText("Stop / إيقاف");stop.setOnClickListener(v->stopSession());row.addView(stop,new LinearLayout.LayoutParams(0,-2,1));panel.addView(row);
    Button voice=new Button(this);voice.setText("🎙 أمر صوتي / Voice");voice.setOnClickListener(v->startVoice(false));panel.addView(voice);
-   if(calculator()){Button task=new Button(this);task.setText("AI Task / مهمة ذكية");task.setOnClickListener(v->startVoice(true));panel.addView(task);TextView note=new TextView(this);note.setText("AI: sends your spoken command and standard calculator key symbols to Cloudflare. Preview + approve once. Stop cancels.");panel.addView(note);}
+   if(calculator()||genericNavigationAllowed()){Button task=new Button(this);task.setText(calculator()?"AI Task / مهمة حسابية":"تنقّل ذكي داخل التطبيق");task.setOnClickListener(v->startVoice(true));panel.addView(task);TextView note=new TextView(this);note.setText(calculator()?"AI: sends your spoken command and standard calculator symbols.":"تنقّل ذكي: راجع أسماء الأزرار قبل إرسالها إلى AI؛ ثم أكد الضغطة المقترحة. لا إجراءات حساسة.");panel.addView(note);}
    ScrollView sc=new ScrollView(this);choices=new LinearLayout(this);choices.setOrientation(1);sc.addView(choices);panel.addView(sc,new LinearLayout.LayoutParams(-1,dp(130)));sc.setVisibility(View.GONE);choices.setTag(sc);
    WindowManager.LayoutParams lp=new WindowManager.LayoutParams(Math.min(dp(340),getResources().getDisplayMetrics().widthPixels),-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
    lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
@@ -90,8 +90,8 @@ public class ScreenLabService extends AccessibilityService {
  void clearChoices(){if(choices!=null){choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);}}
  void startVoice(boolean planning){
   if(!session()||voicePending||planBusy)return;
-  if(planning&&(!calculator()||MainActivity.agentToken.isEmpty())){status.setText("اربط الذكاء الاصطناعي من الواجهة الرئيسية أولاً / Configure AI first");return;}
-  planVoice=planning;
+  if(planning&&((!calculator()&&!genericNavigationAllowed())||MainActivity.agentToken.isEmpty())){status.setText("اربط الذكاء الاصطناعي من الواجهة الرئيسية أولاً / Configure AI first");return;}
+  serial++;planVoice=planning;
   // Explicit tap only; never listen in the background.
   clearChoices();voicePending=true;
   try{
@@ -105,8 +105,9 @@ public class ScreenLabService extends AccessibilityService {
   if(!validVoiceSession(id))return;
   boolean planning=planVoice;voicePending=false;planVoice=false;panel.setVisibility(View.VISIBLE);
   if(text==null||text.trim().isEmpty()||text.length()>200){status.setText("لم يتم استقبال أمر صوتي / No speech");return;}
+  if(Arrays.asList("وقف","توقف","خلص","اغلق","اغلق المساعد","وقف المساعد","ايقاف","stop","cancel").contains(normalize(text))){stopSession();return;}
   status.setText(planning?"عم أخطط للمهمة...":"مطابقة الأمر مع أزرار التطبيق...");
-  if(planning){planBusy=true;h.postDelayed(()->requestPlan(id,text,0),450);}else h.postDelayed(()->matchVoice(id,text,0),450);
+  if(planning){planBusy=true;h.postDelayed(()->{if(calculator())requestPlan(id,text,0);else reviewNavigationInput(id,text,0);},450);}else h.postDelayed(()->matchVoice(id,text,0),450);
  }
  String normalize(String value){
   String x=value.toLowerCase(Locale.ROOT).replaceAll("[\\p{M}\\u0640]","")
@@ -209,6 +210,91 @@ public class ScreenLabService extends AccessibilityService {
  void planError(long id,String message){
   if(id!=serial||!session())return;
   planBusy=false;clearChoices();status.setText(message);
+ }
+ boolean genericNavigationAllowed(){
+  if(!allowed(target,getPackageName()))return false;
+  // No AI screen upload in common private communication, authentication,
+  // financial, browser, health or credential contexts. Labels may still contain
+  // private content elsewhere; user must review the exact payload before upload.
+  String pkg=target.toLowerCase(Locale.ROOT);
+  for(String word:new String[]{"whatsapp","telegram","messag","sms","mail","contact","dialer","phone","signal","chat","bank","wallet","pay","auth","password","health","clinic","medical","browser","chrome","firefox","account","camera","gallery","photo","files","documents"})if(pkg.contains(word))return false;
+  return true;
+ }
+ boolean navigationCandidate(Item item){
+  if(!item.cls.endsWith("Button")||item.label.length()>80)return false;
+  String x=normalize(item.label);
+  if(x.isEmpty()||x.matches(".*[0-9@].*"))return false;
+  for(String word:new String[]{"send","submit","publish","post","buy","pay","purchase","delete","remove","erase","reset","confirm","approve","allow","accept","sign in","log in","register","install","uninstall","share","transfer","password","security","permission","privacy","ارسال","ابعث","ابعت","نشر","دفع","شراء","حذف","ازاله","مسح","تاكيد","موافق","سماح","تسجيل","تثبيت","مشاركه","تحويل","كلمه المرور","امان","خصوصيه","صلاحيات"})if(x.contains(word))return false;
+  return true;
+ }
+ List<Item> navigationItems(){
+  if(!genericNavigationAllowed())return Collections.emptyList();
+  AccessibilityNodeInfo r=root();if(r==null)return null;
+  List<Item> all=new ArrayList<>();
+  try{collect(r,new int[0],all,new int[]{0});}finally{r.recycle();}
+  List<Item> controls=new ArrayList<>();
+  for(Item item:all){if(navigationCandidate(item))controls.add(item);if(controls.size()==32)break;}
+  return controls;
+ }
+ void reviewNavigationInput(long id,String command,int retry){
+  if(id!=serial||!session()||!planBusy)return;
+  List<Item> list=navigationItems();
+  if(list==null&&retry<3){h.postDelayed(()->reviewNavigationInput(id,command,retry+1),300);return;}
+  if(list==null||list.isEmpty()){planError(id,"لا توجد أزرار تنقل قابلة للقراءة؛ لم يتم إرسال بيانات.");return;}
+  clearChoices();
+  status.setText("راجع الأمر والأزرار أدناه. وافق فقط إذا كانت غير خاصة. تُرسل إلى Cloudflare وGemini.");
+  TextView preview=new TextView(this);StringBuilder text=new StringBuilder("الأمر: ").append(command).append("\nالأزرار:\n");
+  for(int i=0;i<list.size();i++)text.append(i+1).append(". ").append(list.get(i).label).append("\n");
+  preview.setText(text);preview.setTextColor(0xff123a2b);choices.addView(preview);
+  Button yes=new Button(this);yes.setText("إرسال هذه البيانات فقط");yes.setOnClickListener(v->{
+   if(id!=serial||!session()||!planBusy)return;
+   clearChoices();requestNavigation(id,command,list);
+  });choices.addView(yes);
+  Button no=new Button(this);no.setText("إلغاء");no.setOnClickListener(v->planError(id,"تم الإلغاء دون إرسال"));choices.addView(no);
+  ((View)choices.getTag()).setVisibility(View.VISIBLE);
+ }
+ void requestNavigation(long id,String command,List<Item> list){
+  if(id!=serial||!session()||!planBusy||!genericNavigationAllowed())return;
+  final String token=MainActivity.agentToken;
+  if(token.length()<32){planError(id,"اربط الذكاء الاصطناعي أولاً");return;}
+  status.setText("عم أحدد زر التنقل المناسب...");
+  new Thread(()->{
+   HttpURLConnection c=null;
+   try{
+    JSONArray controls=new JSONArray();for(int i=0;i<list.size();i++)controls.put(new JSONObject().put("id",i+1).put("label",list.get(i).label));
+    JSONObject body=new JSONObject().put("command",command).put("controls",controls);
+    c=(HttpURLConnection)new URL("https://alnmaa-agent-ai.alkhair025.workers.dev/screen-plan").openConnection();
+    c.setInstanceFollowRedirects(false);c.setRequestMethod("POST");c.setConnectTimeout(12000);c.setReadTimeout(30000);c.setDoOutput(true);
+    c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Content-Type","application/json");
+    try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
+    if(c.getResponseCode()!=200)throw new IOException("Request failed");
+    ByteArrayOutputStream out=new ByteArrayOutputStream();
+    try(InputStream in=c.getInputStream()){byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>4096)throw new IOException("Too large");out.write(b,0,n);}}
+    JSONObject plan=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+    h.post(()->{
+     if(id!=serial||!session()||!planBusy)return;
+     if(!token.equals(MainActivity.agentToken)){planError(id,"تم فصل AI");return;}
+     Object raw=plan.opt("id");
+     if(!"click".equals(plan.optString("action"))||!(raw instanceof Number)){planError(id,"لم يحدد AI زر تنقل واضحاً. جرّب توضيح الطلب.");return;}
+     double value=((Number)raw).doubleValue();int index=((Number)raw).intValue()-1;
+     if(value!=index+1||index<0||index>=list.size()){planError(id,"اقتراح غير صالح؛ لم يتم الضغط.");return;}
+     Item item=list.get(index);if(!navigationCandidate(item)){planError(id,"زر غير مسموح.");return;}
+     clearChoices();status.setText("اقتراح التنقل: "+item.label+"\nراجع الإجراء ثم أكد.");
+     Button yes=new Button(this);yes.setText("تأكيد الضغطة");yes.setOnClickListener(v->{
+      if(id!=serial||!session()||!planBusy)return;
+      clearChoices();
+      h.postDelayed(()->{
+       if(id!=serial||!session()||!planBusy)return;
+       boolean ok=genericNavigationAllowed()&&navigationCandidate(item)&&verifiedClick(item);
+       planError(id,ok?"تم طلب ضغطة التنقل. تحقق من الشاشة واطلب الخطوة التالية.":"تغيرت الشاشة أو الزر؛ لم يتم تأكيد الضغط.");
+      },220);
+     });choices.addView(yes);
+     Button no=new Button(this);no.setText("إلغاء");no.setOnClickListener(v->planError(id,"تم الإلغاء"));choices.addView(no);
+     ((View)choices.getTag()).setVisibility(View.VISIBLE);
+    });
+   }catch(Exception e){h.post(()->planError(id,"تعذر الحصول على اقتراح التنقل. تحقق من السيرفر."));}
+   finally{if(c!=null)c.disconnect();}
+  }).start();
  }
  void requestPlan(long id,String command,int retry){
   if(id!=serial||!session()||!planBusy||!calculator())return;
