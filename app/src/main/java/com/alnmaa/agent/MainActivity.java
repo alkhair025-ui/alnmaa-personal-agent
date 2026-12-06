@@ -24,7 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.*;
 import org.json.JSONObject;
 public class MainActivity extends Activity {
- EditText input; TextView status; static String agentToken = ""; boolean aiBusy = false, speechPending = false; Runnable pending; BroadcastReceiver receiver; String smsAction;
+ EditText input; TextView status; static String agentToken = ""; boolean aiBusy = false, speechPending = false; private int commandGeneration=0; Runnable pending; BroadcastReceiver receiver; String smsAction;
  @Override public void onCreate(Bundle b){super.onCreate(b); if(agentToken.isEmpty())agentToken=AgentSecrets.load(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,64,24,24); l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); l.setBackgroundColor(0xffeff5f2); TextView h=new TextView(this);h.setText("وكيل النماء الشخصي");h.setTextSize(27);h.setTextColor(0xff124739);l.addView(h);TextView info=new TextView(this);info.setText("V0.8 — اختر النماء مساعداً افتراضياً مرة واحدة. استدعِ المساعد من اختصار Android ليبدأ استقبال الصوت مباشرة. فتح التطبيقات والمنبه والاتصال وSMS المدعومة تعمل من هنا؛ إرسال الرسائل يتطلب التأكيد. لا استماع دائم. عند ربط AI تُرسل أوامرك عبر Cloudflare إلى Gemini لفهمها. لا ترسل معلومات حساسة. التنفيذ حسب إمكانيات Android.");l.addView(info);Button assistant=new Button(this);assistant.setText("تعيين النماء مساعداً افتراضياً");assistant.setOnClickListener(v->chooseAssistant());l.addView(assistant);Button lab=new Button(this);lab.setText("Screen Lab / مختبر الشاشة");l.addView(lab);lab.setOnClickListener(v->startActivity(new Intent(this,ScreenLabActivity.class)));input=new EditText(this);input.setHint("اضبط المنبه الساعة 7 صباحا");l.addView(input);Button voice=new Button(this);voice.setText("أمر صوتي");l.addView(voice);voice.setOnClickListener(v->requestVoice());Button lang=new Button(this);lang.setText("لغة التعرف الصوتي");lang.setOnClickListener(v->voiceLanguage());l.addView(lang);Button config=new Button(this);config.setText("ربط الذكاء الاصطناعي — AGENT_TOKEN");l.addView(config);config.setOnClickListener(v->configureAI());Button run=new Button(this);run.setText("نفّذ بالذكاء الاصطناعي");l.addView(run);run.setOnClickListener(v->askAI(input.getText().toString()));Button local=new Button(this);local.setText("نفّذ الأمر المكتوب");l.addView(local);local.setOnClickListener(v->{if(!aiBusy)routeVoice(input.getText().toString());});status=new TextView(this);status.setTextSize(18);l.addView(status);TextView examples=new TextView(this);examples.setText("أمثلة:\nاتصل بمحمد\nحطلي منبه الساعة 6:30 الصبح\nابعت SMS لمحمد: سأصل بعد قليل\nاستخدم اسماً مطابقاً لجهات الاتصال أو رقماً مباشراً.");l.addView(examples);ScrollView sc=new ScrollView(this);sc.addView(l);setContentView(sc);}
  void chooseAssistant(){
   try{
@@ -45,6 +45,10 @@ public class MainActivity extends Activity {
    getSharedPreferences("voice_options",MODE_PRIVATE).edit().putString("locale",values[w]).apply();say("تم اختيار "+names[w]);
   }).setNegativeButton("إلغاء",null).show();
  }
+ void resetAssistantCommand(){
+  commandGeneration++;aiBusy=false;pending=null;input.setText("");
+ }
+ void onActionLaunched(){}
  void requestVoice(){
   if(speechPending||aiBusy){say("يوجد أمر قيد التنفيذ أو الاستماع.");return;}
   KeyguardManager k=getSystemService(KeyguardManager.class);
@@ -72,7 +76,7 @@ public class MainActivity extends Activity {
   }
   if(matches.size()!=1){say(matches.isEmpty()?"لم أجد تطبيقاً بهذا الاسم. قل اسمه كما يظهر على الهاتف.":"وجدت أكثر من تطبيق بهذا الاسم؛ لم أفتح أياً منها.");return true;}
   ResolveInfo r=matches.values().iterator().next();
-  try{startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(r.activityInfo.packageName,r.activityInfo.name));say("تم طلب فتح "+r.loadLabel(getPackageManager()));}catch(Exception e){say("تعذر فتح التطبيق.");}
+  try{startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(r.activityInfo.packageName,r.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));say("تم طلب فتح "+r.loadLabel(getPackageManager()));onActionLaunched();}catch(Exception e){say("تعذر فتح التطبيق.");}
   return true;
  }
  void routeVoice(String raw){
@@ -94,6 +98,7 @@ public class MainActivity extends Activity {
   String command=raw.trim();
   if(command.isEmpty()||command.length()>600){say("اكتب أمراً بطول لا يتجاوز 600 حرف.");return;}
   final String token=agentToken;
+  final int generation=++commandGeneration;
   aiBusy=true;say("عم أفهم طلبك بالذكاء الاصطناعي...");
   new Thread(()->{
    HttpURLConnection c=null;
@@ -105,12 +110,12 @@ public class MainActivity extends Activity {
     c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Content-Type","application/json");
     try(OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes(StandardCharsets.UTF_8));}
     int code=c.getResponseCode();
-    if(code!=200){String error=code==401?"المفتاح غير صحيح":code==503?"السيرفر غير مجهز":code==429?"بلغت حد الاستخدام":"السيرفر لم يفسر الطلب (HTTP "+code+")";runOnUiThread(()->{aiBusy=false;if(!isFinishing()&&!isDestroyed())say(error);});return;}
+    if(code!=200){String error=code==401?"المفتاح غير صحيح":code==503?"السيرفر غير مجهز":code==429?"بلغت حد الاستخدام":"السيرفر لم يفسر الطلب (HTTP "+code+")";runOnUiThread(()->{if(generation!=commandGeneration)return;aiBusy=false;if(!isFinishing()&&!isDestroyed())say(error);});return;}
     ByteArrayOutputStream out=new ByteArrayOutputStream();
     try(InputStream in=c.getInputStream()){byte[] buf=new byte[1024];int n;while((n=in.read(buf))!=-1){if(out.size()+n>8192)throw new IOException("Too large");out.write(buf,0,n);}}
     JSONObject plan=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
-    runOnUiThread(()->{aiBusy=false;if(!isFinishing()&&!isDestroyed()&&token.equals(agentToken))handleAI(plan);});
-   }catch(Exception e){runOnUiThread(()->{aiBusy=false;if(!isFinishing()&&!isDestroyed())say("تعذر الاتصال بالذكاء الاصطناعي أو قراءة النتيجة.");});}
+    runOnUiThread(()->{if(generation!=commandGeneration)return;aiBusy=false;if(!isFinishing()&&!isDestroyed()&&token.equals(agentToken))handleAI(plan);});
+   }catch(Exception e){runOnUiThread(()->{if(generation!=commandGeneration)return;aiBusy=false;if(!isFinishing()&&!isDestroyed())say("تعذر الاتصال بالذكاء الاصطناعي أو قراءة النتيجة.");});}
    finally{if(c!=null)c.disconnect();}
   }).start();
  }
@@ -142,7 +147,7 @@ public class MainActivity extends Activity {
   return value;
  }
  void launch(Intent i,String message){
-  try{startActivity(i);say(message);}catch(Exception e){say("لا يوجد تطبيق متاح لتنفيذ هذا الإجراء.");}
+  try{startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));say(message);onActionLaunched();}catch(Exception e){say("لا يوجد تطبيق متاح لتنفيذ هذا الإجراء.");}
  }
  void dispatchIntent(JSONObject p,String action)throws Exception{
   KeyguardManager k=getSystemService(KeyguardManager.class);
@@ -206,7 +211,7 @@ public class MainActivity extends Activity {
 
  m=Pattern.compile("^(?:اتصل|دق)\\s+(?:ب|على\\s+)?(.+)$").matcher(s);if(m.matches()){String who=m.group(1).trim();resolve(who,num->withPermission(Manifest.permission.CALL_PHONE,()->{try{startActivity(new Intent(Intent.ACTION_CALL,Uri.fromParts("tel",num,null)));say("تم طلب الاتصال؛ لم نتحقق من الرد.");}catch(Exception e){say("تعذر الاتصال");}}));return;}
  m=Pattern.compile("^(?:ابعت|ابعث|أرسل|ارسل)\\s+(?:SMS|sms|رسالة نصية)\\s+ل?(.+?)\\s*[:：]\\s*(.+)$",Pattern.DOTALL).matcher(s);if(m.matches()){String who=m.group(1).trim(),msg=m.group(2);resolve(who,num->withPermission(Manifest.permission.SEND_SMS,()->new AlertDialog.Builder(this).setTitle("تأكيد إرسال SMS").setMessage(num+"\n"+msg).setNegativeButton("إلغاء",null).setPositiveButton("إرسال",(d,w)->send(num,msg)).show()));return;}say("الأمر غير مدعوم حالياً. استخدم أحد الأمثلة.");}
- void setAlarm(int h,int n){try{Intent i=new Intent(AlarmClock.ACTION_SET_ALARM);i.putExtra(AlarmClock.EXTRA_HOUR,h);i.putExtra(AlarmClock.EXTRA_MINUTES,n);i.putExtra(AlarmClock.EXTRA_SKIP_UI,true);startActivity(i);say("تم إرسال طلب ضبط المنبه عند "+String.format(Locale.ROOT,"%02d:%02d",h,n)+"؛ تحقق من تطبيق الساعة.");}catch(Exception e){say("تعذر ضبط المنبه.");}}
+ void setAlarm(int h,int n){try{Intent i=new Intent(AlarmClock.ACTION_SET_ALARM);i.putExtra(AlarmClock.EXTRA_HOUR,h);i.putExtra(AlarmClock.EXTRA_MINUTES,n);i.putExtra(AlarmClock.EXTRA_SKIP_UI,true);startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));say("تم إرسال طلب ضبط المنبه عند "+String.format(Locale.ROOT,"%02d:%02d",h,n)+"؛ تحقق من تطبيق الساعة.");onActionLaunched();}catch(Exception e){say("تعذر ضبط المنبه.");}}
  interface NumberAction{void accept(String n);}
  void resolve(String who,NumberAction a){String n=who.replaceAll("[ ()-]", "");if(n.matches("\\+?[0-9]{7,15}")){a.accept(n);return;}withPermission(Manifest.permission.READ_CONTACTS,()->{Set<String> numbers=new LinkedHashSet<>();String[] cols={ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER};try(Cursor c=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,cols,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" = ?",new String[]{who},null)){if(c!=null)while(c.moveToNext()){String x=digits(c.getString(1)).replaceAll("[ ()-]", "");if(x.matches("\\+?[0-9]{7,15}"))numbers.add(x);}}catch(Exception e){say("تعذر قراءة جهات الاتصال");return;}if(numbers.size()!=1){say(numbers.isEmpty()?"لم أجد اسماً مطابقاً؛ اكتب الرقم أو الاسم الكامل.":"أكثر من رقم مطابق؛ اكتب الرقم المطلوب.");return;}a.accept(numbers.iterator().next());});}
  void send(String num,String msg){try{SmsManager sm=getSystemService(SmsManager.class);if(sm==null){say("خدمة SMS غير متاحة");return;}if(sm.divideMessage(msg).size()!=1){say("الرسالة طويلة؛ النسخة التجريبية تدعم جزءاً واحداً فقط.");return;}smsAction=getPackageName()+".SMS."+UUID.randomUUID();receiver=new BroadcastReceiver(){public void onReceive(Context c,Intent i){say(getResultCode()==RESULT_OK?"أكد النظام إرسال الرسالة (ليس استلامها).":"فشل إرسال الرسالة: "+getResultCode());unregisterReceiver(this);receiver=null;}};if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(smsAction),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(smsAction));PendingIntent pi=PendingIntent.getBroadcast(this,0,new Intent(smsAction).setPackage(getPackageName()),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT);sm.sendTextMessage(num,null,msg,pi,null);say("طلب الإرسال قيد التحقق...");}catch(Exception e){if(receiver!=null){try{unregisterReceiver(receiver);}catch(Exception ignored){}receiver=null;}say("تعذر إرسال الرسالة: تحقق من الإذن والشريحة.");}}
