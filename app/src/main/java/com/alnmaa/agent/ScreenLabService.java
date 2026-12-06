@@ -14,11 +14,12 @@ public class ScreenLabService extends AccessibilityService {
  private final Handler h=new Handler(Looper.getMainLooper());
  private final Runnable expiry=()->stopSession();
  private String target="";
- private long until=0;
+ private long until=0, serial=0;
+ private boolean voicePending=false;
  private LinearLayout panel, choices;
  private TextView status;
  private WindowManager wm;
- private static final int MAX_NODES=250,MAX_RESULTS=12;
+ private static final int MAX_NODES=350,MAX_RESULTS=48;
  static boolean allowed(String pkg,String own){
   if(pkg==null||pkg.equals(own)||pkg.equals("android"))return false;
   String p=pkg.toLowerCase(Locale.ROOT);
@@ -39,6 +40,7 @@ public class ScreenLabService extends AccessibilityService {
    LinearLayout row=new LinearLayout(this);
    Button scan=new Button(this);scan.setText("Read / اقرأ");scan.setOnClickListener(v->scanLater());row.addView(scan,new LinearLayout.LayoutParams(0,-2,1));
    Button stop=new Button(this);stop.setText("Stop / إيقاف");stop.setOnClickListener(v->stopSession());row.addView(stop,new LinearLayout.LayoutParams(0,-2,1));panel.addView(row);
+   Button voice=new Button(this);voice.setText("🎙 أمر صوتي / Voice");voice.setOnClickListener(v->startVoice());panel.addView(voice);
    ScrollView sc=new ScrollView(this);choices=new LinearLayout(this);choices.setOrientation(1);sc.addView(choices);panel.addView(sc,new LinearLayout.LayoutParams(-1,dp(130)));sc.setVisibility(View.GONE);choices.setTag(sc);
    WindowManager.LayoutParams lp=new WindowManager.LayoutParams(Math.min(dp(340),getResources().getDisplayMetrics().widthPixels),-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
    lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
@@ -47,7 +49,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
  void stopSession(){
-  h.removeCallbacksAndMessages(null);target="";until=0;
+  h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;
   if(wm!=null&&panel!=null)try{wm.removeView(panel);}catch(Exception ignored){}
   panel=null;choices=null;status=null;wm=null;
  }
@@ -79,6 +81,61 @@ public class ScreenLabService extends AccessibilityService {
    int[] next=Arrays.copyOf(path,path.length+1);next[path.length]=i;
    try{collect(c,next,out,budget);}finally{c.recycle();}
   }
+ }
+ void clearChoices(){if(choices!=null){choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);}}
+ void startVoice(){
+  if(!session()||voicePending)return;
+  // Explicit tap only; never listen in the background.
+  clearChoices();voicePending=true;
+  try{
+   panel.setVisibility(View.GONE);
+   Intent i=new Intent(this,ScreenVoiceActivity.class).putExtra("session",serial).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+   startActivity(i);
+  }catch(Exception e){voicePending=false;panel.setVisibility(View.VISIBLE);status.setText("تعذر فتح الإدخال الصوتي / Voice unavailable");}
+ }
+ boolean validVoiceSession(long id){return id==serial&&voicePending&&session();}
+ void voiceResult(long id,String text){
+  if(!validVoiceSession(id))return;
+  voicePending=false;panel.setVisibility(View.VISIBLE);
+  if(text==null||text.trim().isEmpty()||text.length()>200){status.setText("لم يتم استقبال أمر صوتي / No speech");return;}
+  status.setText("مطابقة الأمر مع أزرار التطبيق...");
+  h.postDelayed(()->matchVoice(id,text,0),450);
+ }
+ String normalize(String value){
+  String x=value.toLowerCase(Locale.ROOT).replaceAll("[\\p{M}\\u0640]","")
+   .replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي');
+  StringBuilder out=new StringBuilder();
+  for(char c:x.toCharArray()){int d=Character.digit(c,10);out.append(d>=0?(char)('0'+d):c);}
+  return out.toString().replaceAll("[؟?!،.]+$","").replaceAll("\\s+"," ").trim();
+ }
+ String requestedLabel(String text){
+  String x=normalize(text);
+  String[] prefixes={"اضغط على ","اكبس على ","اضغط ","اكبس ","افتح ","اختار ","اختر ","click on ","tap on ","click ","tap ","open ","select "};
+  for(String p:prefixes)if(x.startsWith(p))return x.substring(p.length()).trim();
+  return x;
+ }
+ void matchVoice(long id,String text,int retry){
+  if(id!=serial||!session()||voicePending)return;
+  AccessibilityNodeInfo r=root();
+  if(r==null){
+   if(retry<3){h.postDelayed(()->matchVoice(id,text,retry+1),300);return;}
+   status.setText("ارجع للتطبيق المختار ثم أعد الأمر. لم يتم الضغط.");
+   return;
+  }
+  List<Item> items=new ArrayList<>();
+  try{collect(r,new int[0],items,new int[]{0});}finally{r.recycle();}
+  String wanted=requestedLabel(text);
+  List<Item> matches=new ArrayList<>();
+  if(!wanted.isEmpty())for(Item item:items)if(normalize(item.label).equals(wanted))matches.add(item);
+  clearChoices();
+  if(matches.size()!=1){status.setText(matches.isEmpty()?"لم أجد زرّاً مطابقاً. قل اسمه كما يظهر بعد Read.":"أكثر من زر مطابق؛ استخدم Read لاختيار الزر. ");return;}
+  Item item=matches.get(0);
+  status.setText("الزر المطلوب: "+item.label+"\nConfirm the selected control");
+  Button yes=new Button(this);yes.setAllCaps(false);yes.setText("تأكيد الضغط / Confirm: "+item.label);
+  yes.setOnClickListener(v->{if(id!=serial||!session())return;clearChoices();status.setText("Checking selected control...");h.postDelayed(()->{if(id==serial)click(item);},220);});
+  choices.addView(yes);
+  Button no=new Button(this);no.setText("إلغاء / Cancel");no.setOnClickListener(v->{clearChoices();status.setText("تم الإلغاء / Cancelled");});choices.addView(no);
+  ((View)choices.getTag()).setVisibility(View.VISIBLE);
  }
  void scanLater(){if(!session())return;choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);status.setText("Reading selected app...");h.postDelayed(()->scan(),220);}
  void scan(){
