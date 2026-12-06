@@ -12,7 +12,7 @@ import java.util.ArrayList;
 /** A visible start/stop surface. Leaving this activity does not stop the live service. */
 public final class LiveVoiceActivity extends Activity {
  private final Handler ui=new Handler(Looper.getMainLooper());
- private TextView state,task,history;
+ private TextView state,task,history,latestAction;
  private ScrollView historyScroll;
  private String renderedHistory="";
  private EditText typed;
@@ -24,6 +24,7 @@ public final class LiveVoiceActivity extends Activity {
   if(!visible||isFinishing()||isDestroyed())return;
   boolean running=LiveVoiceService.running;
   state.setText(LiveVoiceService.state);
+  latestAction.setText(LiveVoiceService.latestActionLabel());
   start.setEnabled(!running);
   stop.setEnabled(running);
   send.setEnabled(running);
@@ -50,6 +51,7 @@ public final class LiveVoiceActivity extends Activity {
   TextView title=new TextView(this);title.setText("Alnmaa Live");title.setTextSize(30);title.setTextColor(0xff124739);root.addView(title);
   TextView desc=new TextView(this);desc.setText("ابدأ المحادثة مرة واحدة، ثم انتقل لأي تطبيق. يُبث صوت الميكروفون والنص الذي تكتبه إلى Gemini ضمن الجلسة نفسها. ويمكنك الكتابة من الإشعار. لا تُحفظ التسجيلات؛ يظهر سجل المحادثة مؤقتاً ويُمسح عند إيقاف الجلسة. أوقف المحادثة بقول وقف المساعد أو من الإشعار أو الزر أدناه. تتوقف الجلسة عند إطفاء الشاشة.");root.addView(desc);
   state=new TextView(this);state.setTextSize(19);state.setPadding(0,24,0,24);root.addView(state);
+  latestAction=new TextView(this);latestAction.setTextColor(0xff124739);latestAction.setTextSize(14);root.addView(latestAction);
   TextView historyLabel=new TextView(this);historyLabel.setText("المحادثة الحالية");historyLabel.setTextSize(18);root.addView(historyLabel);
   historyScroll=new ScrollView(this);historyScroll.setFillViewport(true);
   history=new TextView(this);history.setTextIsSelectable(true);history.setTextSize(16);history.setPadding(12,12,12,12);historyScroll.addView(history);
