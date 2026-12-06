@@ -98,6 +98,7 @@ public final class LiveVoiceService extends Service {
  static volatile String lastUserText="",lastAssistantText="";
  private static final LiveConversation conversation=new LiveConversation();
  static String conversationText(){return conversation.render("أنت: ","المساعد: ");}
+ static java.util.List<LiveConversation.Message> conversationMessages(){return conversation.snapshot();}
  private static volatile LiveVoiceService instance;
  private static final String TEXT="com.alnmaa.agent.LIVE_TEXT",TEXT_KEY="live_text",NONCE="session_nonce";
  private String sessionNonce="";
