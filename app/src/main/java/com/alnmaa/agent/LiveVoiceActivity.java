@@ -4,110 +4,194 @@ import android.Manifest;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.*;
-import android.view.View;
+import android.view.*;
 import android.widget.*;
-import java.util.ArrayList;
+import java.util.*;
 
-/** A visible start/stop surface. Leaving this activity does not stop the live service. */
+/** Native conversation-first surface. Service owns the visible, revocable Live session. */
 public final class LiveVoiceActivity extends Activity {
  private final Handler ui=new Handler(Looper.getMainLooper());
- private TextView state,task,history,latestAction,voiceState;
- private Switch stableVoice;
- private ScrollView historyScroll;
- private String renderedHistory="";
- private EditText typed;
- private Button send;
- private String reviewRequested="",displayedTaskId="";
- private Button start,stop,review,discard,floating,shareScreen;
  private static final int SCREEN_REQUEST=46;
+ private TextView state,latestAction,task,diagnostics;
+ private LinearLayout messages,taskCard;
+ private ScrollView historyScroll;
+ private EditText typed;
+ private Button send,voice,shareScreen,review,discard;
+ private String reviewRequested="",displayedTaskId="";
  private boolean visible=false,pendingLaunch=false,shortcutConsumed=false;
+ private List<LiveConversation.Message> rendered=new ArrayList<>();
+ private AlertDialog options;
+ private int bg,surface,ink,muted,line,accent,accentInk,userBubble;
  private final Runnable refresh=new Runnable(){public void run(){
   if(!visible||isFinishing()||isDestroyed())return;
-  boolean running=LiveVoiceService.running;
-  state.setText(LiveVoiceService.state);
-  voiceState.setText(running?LiveVoiceService.voiceStatus()+"\n"+LiveVoiceService.screenStatus():"اختر طريقة المحادثة قبل تشغيلها.");
-  stableVoice.setEnabled(!running);
-  latestAction.setText(LiveVoiceService.latestActionLabel());
-  start.setEnabled(!running);
-  stop.setEnabled(running);
+  boolean running=LiveVoiceService.running,sharing=LiveVoiceService.screenSharing();
+  state.setText(running?LiveVoiceService.state:"جاهز • ابدأ محادثة");
+  state.setTextColor(running?accentInk:muted);
+  if(!running&&!LiveVoiceService.state.equals("متوقف"))state.setText(LiveVoiceService.state);
+  voice.setText(running?"■  إيقاف":"◉  Live");
+  voice.setContentDescription(running?"إيقاف الميكروفون والمحادثة":"بدء المحادثة الصوتية المباشرة");
   send.setEnabled(running);
-  floating.setEnabled(running);
-  boolean sharing=LiveVoiceService.screenSharing();
+  typed.setHint(running?"اسألني أو اطلب تنفيذ أمر…":"ابدأ Live للكتابة أو التحدث");
   shareScreen.setEnabled(sharing||LiveVoiceService.screenReady());
-  shareScreen.setText(sharing?"إيقاف مشاركة الشاشة":"مشاركة الشاشة مع المساعد");
-  String transcript=LiveVoiceService.conversationText();
-  String display=transcript.isEmpty()?"لا توجد محادثة بعد.":transcript;
-  if(!renderedHistory.equals(display)){
-   boolean follow=history.getHeight()-historyScroll.getHeight()-historyScroll.getScrollY()<=24;
-   renderedHistory=display;history.setText(display);
-   if(follow)historyScroll.post(()->historyScroll.scrollTo(0,Math.max(0,history.getHeight()-historyScroll.getHeight())));
-  }
+  shareScreen.setText(sharing?"▣  إيقاف الشاشة":"▣  الشاشة");
+  latestAction.setText(LiveVoiceService.latestActionLabel());
   String command=LiveVoiceService.peekTask();
-  task.setText(command.isEmpty()?"لا توجد مهمة بانتظار المراجعة.":"مهمة مقترحة: "+command);
   displayedTaskId=LiveVoiceService.pendingTaskId();
-  review.setEnabled(running&&!displayedTaskId.isEmpty());
-  discard.setEnabled(running&&!displayedTaskId.isEmpty());
-  ui.postDelayed(this,400);
+  taskCard.setVisibility(running&&!displayedTaskId.isEmpty()?View.VISIBLE:View.GONE);
+  task.setText(command);
+  if(diagnostics!=null)diagnostics.setText(LiveVoiceService.voiceStatus()+"\n"+LiveVoiceService.screenStatus());
+  renderMessages(LiveVoiceService.conversationMessages());
+  ui.postDelayed(this,300);
  }};
- @Override public void onCreate(Bundle b){
-  super.onCreate(b);
-  reviewRequested=b==null?taskIdFrom(getIntent()):"";
-  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(28,56,28,28);
-  root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(0xffeff5f2);
-  TextView title=new TextView(this);title.setText("Alnmaa Live");title.setTextSize(30);title.setTextColor(0xff124739);root.addView(title);
-  TextView desc=new TextView(this);desc.setText("ابدأ المحادثة مرة واحدة، ثم انتقل لأي تطبيق. يُبث صوت الميكروفون والنص الذي تكتبه إلى Gemini ضمن الجلسة نفسها. ويمكنك الكتابة من الإشعار. لا تُحفظ التسجيلات؛ يظهر سجل المحادثة مؤقتاً ويُمسح عند إيقاف الجلسة. أوقف المحادثة بقول وقف المساعد أو من الإشعار أو الزر أدناه. تتوقف الجلسة عند إطفاء الشاشة.");root.addView(desc);
-  state=new TextView(this);state.setTextSize(19);state.setPadding(0,24,0,24);root.addView(state);
-  voiceState=new TextView(this);voiceState.setTextColor(0xff124739);voiceState.setTextSize(14);root.addView(voiceState);
-  stableVoice=new Switch(this);stableVoice.setText("الوضع المستقر — انتظر نهاية رد المساعد");
-  SharedPreferences audioPrefs=getSharedPreferences(LiveVoiceService.AUDIO_PREFS,MODE_PRIVATE);
-  stableVoice.setChecked(audioPrefs.getBoolean(LiveVoiceService.STABLE_VOICE,true));
-  stableVoice.setOnCheckedChangeListener((v,on)->audioPrefs.edit().putBoolean(LiveVoiceService.STABLE_VOICE,on).apply());
-  root.addView(stableVoice);
-  TextView voiceHelp=new TextView(this);voiceHelp.setText("أوقف الجلسة لتغيير الوضع. عند تفعيل الوضع المستقر يتوقف إرسال صوت الميكروفون مؤقتاً أثناء الرد؛ يمكنك الكتابة أو الإيقاف من الإشعار. عند تعطيله يمكنك المقاطعة بالصوت.");voiceHelp.setTextSize(13);root.addView(voiceHelp);
-  latestAction=new TextView(this);latestAction.setTextColor(0xff124739);latestAction.setTextSize(14);root.addView(latestAction);
-  TextView historyLabel=new TextView(this);historyLabel.setText("المحادثة الحالية");historyLabel.setTextSize(18);root.addView(historyLabel);
-  historyScroll=new ScrollView(this);historyScroll.setFillViewport(true);
-  history=new TextView(this);history.setTextIsSelectable(true);history.setTextSize(16);history.setPadding(12,12,12,12);historyScroll.addView(history);
-  root.addView(historyScroll,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,(int)(210*getResources().getDisplayMetrics().density)));
-  typed=new EditText(this);typed.setHint("اكتب طلبك أو أكمل المحادثة");typed.setMaxLines(4);typed.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});root.addView(typed);
-  send=new Button(this);send.setText("إرسال للمساعد");send.setOnClickListener(v->{if(LiveVoiceService.submitText(typed.getText().toString()))typed.setText("");else android.widget.Toast.makeText(this,"الجلسة غير جاهزة أو الطلب فارغ.",android.widget.Toast.LENGTH_SHORT).show();});root.addView(send);
-  start=new Button(this);start.setText("ابدأ المحادثة المباشرة");start.setOnClickListener(v->confirmStart());root.addView(start);
-  Switch auto=new Switch(this);auto.setText("بدء Live عند استدعاء المساعد بعد الموافقة الأولى");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());root.addView(auto);
-  stop=new Button(this);stop.setText("إيقاف الميكروفون والمحادثة");stop.setOnClickListener(v->{stop.setEnabled(false);stopService(new Intent(this,LiveVoiceService.class));});root.addView(stop);
-  shareScreen=new Button(this);shareScreen.setText("مشاركة الشاشة مع المساعد");shareScreen.setEnabled(false);
-  shareScreen.setOnClickListener(v->{
-   if(LiveVoiceService.screenSharing()){
-    startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.SCREEN_STOP));return;
+ private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+ private void palette(){
+  boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+  bg=dark?0xff141918:0xfff9faf9;surface=dark?0xff202826:0xffffffff;
+  ink=dark?0xffedf5f0:0xff18221e;muted=dark?0xffa3b4aa:0xff66736d;
+  line=dark?0xff36443e:0xffe2e9e4;accent=dark?0xff80d5ab:0xff165c42;
+  accentInk=dark?0xff9be0bc:0xff165c42;userBubble=dark?0xff263d33:0xffe3f0e8;
+ }
+ private GradientDrawable rounded(int color,int radius,boolean border){
+  GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));
+  if(border)d.setStroke(dp(1),line);return d;
+ }
+ private TextView text(String value,int size,int color){
+  TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);
+  t.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);return t;
+ }
+ private TextView strong(String value,int size,int color){TextView t=text(value,size,color);t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+ private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+ private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+ private Button button(String label,boolean primary,Runnable action){
+  Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(14);
+  b.setTextColor(primary?0xffffffff:ink);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+  b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(44));b.setMinimumHeight(dp(44));
+  b.setPadding(dp(12),dp(8),dp(12),dp(8));
+  int fill=primary?0xff165c42:surface;
+  b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x22000000),rounded(fill,22,!primary),null));
+  b.setOnClickListener(v->action.run());return b;
+ }
+ private void gap(LinearLayout l,int height){View spacer=new View(this);l.addView(spacer,new LinearLayout.LayoutParams(1,dp(height)));}
+ private void weighted(LinearLayout r,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),0,dp(3),0);r.addView(v,p);}
+ private void renderMessages(List<LiveConversation.Message> next){
+  if(next.equals(rendered)&&messages.getChildCount()>0)return;
+  boolean bottom=historyScroll.getChildAt(0).getHeight()-historyScroll.getHeight()-historyScroll.getScrollY()<dp(100);
+  boolean initial=rendered.isEmpty();
+  int common=0;
+  while(common<rendered.size()&&common<next.size()&&rendered.get(common).equals(next.get(common)))common++;
+  if(initial||next.isEmpty()){messages.removeAllViews();common=0;}
+  else while(messages.getChildCount()>common)messages.removeViewAt(messages.getChildCount()-1);
+  if(next.isEmpty()){
+   LinearLayout welcome=column();welcome.setGravity(Gravity.CENTER_HORIZONTAL);welcome.setPadding(dp(16),dp(42),dp(16),dp(24));
+   TextView logo=strong("✳",32,accentInk);logo.setGravity(Gravity.CENTER);logo.setBackground(rounded(userBubble,32,false));
+   welcome.addView(logo,new LinearLayout.LayoutParams(dp(64),dp(64)));gap(welcome,18);
+   TextView heading=strong("كيف فيني ساعدك اليوم؟",23,ink);heading.setGravity(Gravity.CENTER);welcome.addView(heading);
+   gap(welcome,8);TextView desc=text("احكي معي، اكتب طلبك، أو شاركني الشاشة.\nمساعدك الشخصي للتنفيذ والمحادثة.",15,muted);desc.setGravity(Gravity.CENTER);welcome.addView(desc);
+   gap(welcome,22);
+   for(String suggestion:new String[]{"افتح واتساب","حط مؤقت خمس دقائق","قديش شحن البطارية؟"}){
+    Button hint=button(suggestion,false,()->{typed.setText(suggestion);typed.setSelection(typed.length());typed.requestFocus();});
+    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(4),0,dp(4));welcome.addView(hint,p);
    }
-   if(!LiveVoiceService.screenReady())return;
-   new AlertDialog.Builder(this).setTitle("مشاركة الشاشة مع Gemini")
-    .setMessage("ستُرسل صور الشاشة مباشرة إلى Google أثناء المشاركة. اختر تطبيقاً واحداً إن أمكن، وتجنب البيانات الحساسة وكلمات المرور. يمكنك إيقاف المشاركة من الإشعار، وتبقى المحادثة الصوتية فعالة. قد تزيد تكلفة API.")
-    .setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->{
-     android.media.projection.MediaProjectionManager manager=getSystemService(android.media.projection.MediaProjectionManager.class);
-     if(manager!=null&&LiveVoiceService.screenReady())try{startActivityForResult(manager.createScreenCaptureIntent(),SCREEN_REQUEST);}
-     catch(RuntimeException ex){Toast.makeText(this,"تعذر طلب مشاركة الشاشة.",Toast.LENGTH_SHORT).show();}
+   messages.addView(welcome);
+  }else for(int i=common;i<next.size();i++){
+   LiveConversation.Message m=next.get(i);
+   LinearLayout group=column();group.setGravity(m.user?Gravity.START:Gravity.END);
+   group.setPadding(0,dp(8),0,dp(12));
+   TextView label=strong(m.user?"أنت":"Alnmaa",12,muted);group.addView(label);
+   gap(group,6);
+   TextView body=text(m.text,17,ink);body.setTextIsSelectable(true);body.setLineSpacing(dp(4),1);
+   body.setMaxWidth(Math.max(dp(120),getResources().getDisplayMetrics().widthPixels-dp(m.user?64:40)));
+   if(m.user){body.setBackground(rounded(userBubble,20,false));body.setPadding(dp(16),dp(11),dp(16),dp(11));}
+   else{body.setPadding(dp(2),dp(3),dp(2),dp(3));}
+   group.addView(body,new LinearLayout.LayoutParams(-2,-2));messages.addView(group,new LinearLayout.LayoutParams(-1,-2));
+  }
+  rendered=new ArrayList<>(next);
+  if(bottom||initial)historyScroll.post(()->historyScroll.fullScroll(View.FOCUS_DOWN));
+ }
+ @Override public void onCreate(Bundle b){
+  super.onCreate(b);palette();
+  getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+  reviewRequested=b==null?taskIdFrom(getIntent()):"";
+  LinearLayout root=column();root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(bg);
+  // Respect Android's status/navigation bar insets, including edge-to-edge on Android 15.
+  root.setOnApplyWindowInsetsListener((v,insets)->{
+   int top=insets.getSystemWindowInsetTop(),bottom=insets.getSystemWindowInsetBottom();
+   v.setPadding(0,top,0,bottom);return insets;
+  });
+  LinearLayout header=row();header.setPadding(dp(16),dp(8),dp(16),dp(8));
+  LinearLayout brand=column();brand.addView(strong("Alnmaa",23,ink));state=text("جاهز",12,muted);state.setMaxLines(2);brand.addView(state);
+  header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+  Button menu=button("⋯",false,this::showOptions);menu.setContentDescription("خيارات وإعدادات المساعد");header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(44)));
+  root.addView(header,new LinearLayout.LayoutParams(-1,-2));
+  View divider=new View(this);divider.setBackgroundColor(line);root.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
+  historyScroll=new ScrollView(this);historyScroll.setFillViewport(true);historyScroll.setClipToPadding(false);
+  messages=column();messages.setPadding(dp(20),dp(12),dp(20),dp(16));historyScroll.addView(messages,new ScrollView.LayoutParams(-1,-2));
+  root.addView(historyScroll,new LinearLayout.LayoutParams(-1,0,1));
+  taskCard=column();taskCard.setBackground(rounded(surface,16,true));taskCard.setPadding(dp(12),dp(10),dp(12),dp(10));
+  taskCard.addView(strong("إجراء بانتظار موافقتك",14,accentInk));task=text("",15,ink);task.setMaxLines(3);taskCard.addView(task);
+  LinearLayout reviewRow=row();review=button("مراجعة وتنفيذ",true,()->openReview(displayedTaskId));discard=button("إلغاء",false,()->LiveVoiceService.discardTask(displayedTaskId));
+  weighted(reviewRow,review);weighted(reviewRow,discard);taskCard.addView(reviewRow);taskCard.setVisibility(View.GONE);
+  LinearLayout.LayoutParams taskParams=new LinearLayout.LayoutParams(-1,-2);taskParams.setMargins(dp(16),0,dp(16),dp(6));root.addView(taskCard,taskParams);
+  LinearLayout bottom=column();bottom.setPadding(dp(14),dp(4),dp(14),dp(8));bottom.setBackgroundColor(bg);
+  latestAction=text("",11,muted);latestAction.setMaxLines(2);bottom.addView(latestAction);gap(bottom,6);
+  LinearLayout composer=column();composer.setPadding(dp(10),dp(6),dp(10),dp(8));composer.setBackground(rounded(surface,26,true));
+  typed=new EditText(this);typed.setTextColor(ink);typed.setHintTextColor(muted);typed.setTextSize(16);typed.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+  typed.setPadding(dp(10),dp(8),dp(10),dp(4));typed.setMinHeight(dp(48));typed.setMaxLines(4);
+  typed.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+  typed.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});
+  typed.setHint("اكتب طلبك…");composer.addView(typed,new LinearLayout.LayoutParams(-1,-2));
+  LinearLayout controls=row();shareScreen=button("▣ الشاشة",false,this::requestScreen);shareScreen.setContentDescription("مشاركة الشاشة أو إيقافها");
+  voice=button("◉ Live",true,()->{if(LiveVoiceService.running){voice.setEnabled(false);stopService(new Intent(this,LiveVoiceService.class));ui.postDelayed(()->voice.setEnabled(true),500);}else confirmStart();});
+  send=button("↑",true,()->{if(LiveVoiceService.submitText(typed.getText().toString()))typed.setText("");else Toast.makeText(this,"ابدأ الجلسة أو تحقق من الاتصال.",Toast.LENGTH_SHORT).show();});
+  send.setTextSize(23);send.setContentDescription("إرسال الطلب المكتوب");weighted(controls,shareScreen);weighted(controls,voice);controls.addView(send,new LinearLayout.LayoutParams(dp(46),dp(46)));
+  composer.addView(controls);bottom.addView(composer,new LinearLayout.LayoutParams(-1,-2));
+  TextView footer=text("جلسة مؤقتة • التنفيذ بحسب صلاحيات الهاتف",11,muted);footer.setGravity(Gravity.CENTER);gap(bottom,6);bottom.addView(footer);root.addView(bottom,new LinearLayout.LayoutParams(-1,-2));
+  root.setFocusableInTouchMode(true);setContentView(root);root.requestFocus();
+  root.requestApplyInsets();renderMessages(LiveVoiceService.conversationMessages());
+ }
+ private void requestScreen(){
+  if(LiveVoiceService.screenSharing()){startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.SCREEN_STOP));return;}
+  if(!LiveVoiceService.screenReady()){Toast.makeText(this,"ابدأ محادثة Live أولاً.",Toast.LENGTH_SHORT).show();return;}
+  new AlertDialog.Builder(this).setTitle("مشاركة الشاشة مع Gemini")
+   .setMessage("ستُرسل صور الشاشة إلى Google أثناء المشاركة. اختر تطبيقاً واحداً إن أمكن، وتجنب البيانات الحساسة وكلمات المرور. يمكنك إيقافها من الإشعار. قد تزيد تكلفة API.")
+   .setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->{
+    android.media.projection.MediaProjectionManager manager=getSystemService(android.media.projection.MediaProjectionManager.class);
+    if(manager!=null&&LiveVoiceService.screenReady())try{startActivityForResult(manager.createScreenCaptureIntent(),SCREEN_REQUEST);}
+    catch(RuntimeException e){Toast.makeText(this,"تعذر طلب مشاركة الشاشة.",Toast.LENGTH_SHORT).show();}
+   }).show();
+ }
+ private void showFloatingPanel(){
+  if(!LiveVoiceService.running){Toast.makeText(this,"ابدأ محادثة Live أولاً.",Toast.LENGTH_SHORT).show();return;}
+  if(!android.provider.Settings.canDrawOverlays(this)){
+   new AlertDialog.Builder(this).setTitle("اللوحة العائمة الاختيارية")
+    .setMessage("إظهار زر النماء والكتابة فوق التطبيقات فقط. بعد منح الإذن ارجع واضغط الخيار مرة ثانية.")
+    .setNegativeButton("إلغاء",null).setPositiveButton("فتح الإعدادات",(d,w)->{
+     try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));}catch(RuntimeException e){Toast.makeText(this,"تعذر فتح إعدادات الإذن.",Toast.LENGTH_SHORT).show();}
     }).show();
-  });root.addView(shareScreen);
-  floating=new Button(this);floating.setText("إظهار لوحة Live فوق التطبيقات");floating.setOnClickListener(v->{
-   if(!LiveVoiceService.running)return;
-   if(!android.provider.Settings.canDrawOverlays(this)){
-    new AlertDialog.Builder(this).setTitle("اللوحة العائمة الاختيارية")
-     .setMessage("يسمح هذا الإذن بإظهار زر النماء والكتابة فوق التطبيقات. لا نقرأ محتوى التطبيقات. بعد منح الإذن ارجع واضغط الزر مرة ثانية.")
-     .setNegativeButton("إلغاء",null).setPositiveButton("فتح الإعدادات",(d,w)->{
-      try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));}
-      catch(RuntimeException e){Toast.makeText(this,"تعذر فتح إعدادات الإذن.",Toast.LENGTH_SHORT).show();}
-     }).show();
-   }else if(LiveVoiceService.showFloating())finish();
-   else Toast.makeText(this,"تعذر إظهار اللوحة؛ تأكد من استمرار الجلسة.",Toast.LENGTH_SHORT).show();
-  });root.addView(floating);
-  Button hideFloating=new Button(this);hideFloating.setText("إخفاء اللوحة العائمة");hideFloating.setOnClickListener(v->LiveVoiceService.hideFloating());root.addView(hideFloating);
-  Button leave=new Button(this);leave.setText("العودة للتطبيقات — المحادثة تبقى فعّالة");leave.setOnClickListener(v->finish());root.addView(leave);
-  task=new TextView(this);task.setPadding(0,24,0,12);root.addView(task);
-  review=new Button(this);review.setText("مراجعة المهمة وتنفيذها");review.setOnClickListener(v->openReview(displayedTaskId));root.addView(review);
-  discard=new Button(this);discard.setText("إلغاء المهمة المقترحة");discard.setOnClickListener(v->LiveVoiceService.discardTask(displayedTaskId));root.addView(discard);
-  Button settings=new Button(this);settings.setText("الأوامر والإعدادات السابقة");settings.setOnClickListener(v->startActivity(new Intent(this,MainActivity.class)));root.addView(settings);
-  ScrollView scroll=new ScrollView(this);scroll.addView(root);setContentView(scroll);
+  }else if(LiveVoiceService.showFloating())finish();
+  else Toast.makeText(this,"تعذر إظهار اللوحة.",Toast.LENGTH_SHORT).show();
+ }
+ private void showOptions(){
+  LinearLayout content=column();content.setPadding(dp(18),dp(12),dp(18),dp(18));
+  content.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+  SharedPreferences prefs=getSharedPreferences(LiveVoiceService.AUDIO_PREFS,MODE_PRIVATE);
+  Switch stable=new Switch(this);stable.setText("وضع الصوت المستقر");stable.setChecked(prefs.getBoolean(LiveVoiceService.STABLE_VOICE,true));stable.setEnabled(!LiveVoiceService.running);
+  stable.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(LiveVoiceService.STABLE_VOICE,on).apply());content.addView(stable);
+  TextView note=new TextView(this);note.setText("أوقف الجلسة لتغيير الوضع. الوضع المستقر يمنع إرسال صوت الميكروفون مؤقتاً أثناء الرد؛ لتعطيله استخدم المحادثة المتزامنة.");note.setTextSize(13);content.addView(note);gap(content,10);
+  Switch auto=new Switch(this);auto.setText("بدء Live عند استدعاء المساعد");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());content.addView(auto);
+  String[] labels={"إظهار اللوحة فوق التطبيقات","إخفاء اللوحة العائمة","التحكم داخل التطبيقات — Screen Lab","إعدادات الربط والأوامر التقليدية","العودة للتطبيقات"};
+  Runnable[] actions={this::showFloatingPanel,LiveVoiceService::hideFloating,()->startActivity(new Intent(this,ScreenLabActivity.class)),()->startActivity(new Intent(this,MainActivity.class)),this::finish};
+  for(int i=0;i<labels.length;i++){final Runnable action=actions[i];Button b=new Button(this);b.setAllCaps(false);b.setText(labels[i]);b.setOnClickListener(v->{if(options!=null)options.dismiss();action.run();});content.addView(b);}
+  TextView title=new TextView(this);title.setText("تشخيص الصوت والشاشة");title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);gap(content,12);content.addView(title);
+  diagnostics=new TextView(this);diagnostics.setText(LiveVoiceService.voiceStatus()+"\n"+LiveVoiceService.screenStatus());diagnostics.setTextSize(12);content.addView(diagnostics);
+  ScrollView sc=new ScrollView(this);sc.addView(content);
+  options=new AlertDialog.Builder(this).setTitle("إعدادات Alnmaa").setView(sc).setPositiveButton("تم",null).create();
+  options.setOnDismissListener(d->{diagnostics=null;options=null;});options.show();
  }
  private static String taskIdFrom(Intent intent){
   String id=intent==null?null:intent.getStringExtra("review_id");
