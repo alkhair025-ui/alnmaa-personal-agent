@@ -450,6 +450,8 @@ public final class LiveVoiceService extends Service {
      .setAudioFormat(new AudioFormat.Builder().setSampleRate(24000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
      .setBufferSizeInBytes(Math.max(outMin*2,19200)).setTransferMode(AudioTrack.MODE_STREAM).build();
    if(player.getState()!=AudioTrack.STATE_INITIALIZED)return false;
+   // Avoid waiting for an entire hardware buffer on short spoken replies.
+   if(Build.VERSION.SDK_INT>=31)try{player.setStartThresholdInFrames(1);}catch(RuntimeException ignored){}
    final AudioRecord mic=recorder;final AudioTrack speaker=player;
    mic.startRecording();if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)return false;
    audioRunning=true;
@@ -470,11 +472,13 @@ public final class LiveVoiceService extends Service {
    },"alnmaa-live-capture");
    playThread=new Thread(()->{
     try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);}catch(RuntimeException ignored){}
+    boolean needsBuffer=true;
     while(current(e)&&audioRunning){
      try{
-      LiveAudioQueue.Chunk chunk=playback.take(200);if(chunk==null)continue;
-      // Buffer up to 120 ms of incoming audio before beginning a new reply.
-      if(speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING){
+      LiveAudioQueue.Chunk chunk=playback.take(200);
+      if(chunk==null){needsBuffer=true;continue;}
+      // Buffer up to 120 ms before a new reply or after a gap in network audio.
+      if(needsBuffer||speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING){
        long deadline=SystemClock.elapsedRealtime()+120;
        while(playback.current(chunk)&&current(e)&&audioRunning&&
           chunk.pcm.length+playback.sizeBytes()<5760&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(8);
@@ -484,13 +488,14 @@ public final class LiveVoiceService extends Service {
        int n;
        synchronized(outputLock){
         if(!playback.current(chunk)||!current(e)||!audioRunning)break;
-        if(speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING)speaker.play();
+        boolean start=speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING;
         n=speaker.write(chunk.pcm,off,chunk.pcm.length-off,AudioTrack.WRITE_NON_BLOCKING);
+        if(start&&n>=0)speaker.play();
        }
        if(n<0){main.post(()->{if(current(e))retry(e,"تعذر تشغيل الصوت؛ إعادة الاتصال.");});return;}
-       if(n==0)Thread.sleep(4);else off+=n;
+       if(n==0)Thread.sleep(4);else {off+=n;needsBuffer=false;}
       }
-      outputUnderruns=speaker.getUnderrunCount();
+      synchronized(outputLock){if(current(e)&&audioRunning&&speaker==player)outputUnderruns=speaker.getUnderrunCount();}
      }catch(InterruptedException ex){break;}catch(Exception ex){
       main.post(()->{if(current(e))retry(e,"انقطع تشغيل الصوت؛ إعادة الاتصال.");});break;
      }
