@@ -46,17 +46,38 @@ public final class LiveVoiceService extends Service {
   }catch(Exception ex){return false;}
  }
 
- private static String pendingTask="";
+ private static String pendingTask="",pendingId="";
  private static long pendingUntil=0;
  static synchronized String peekTask(){
-  if(!running||SystemClock.elapsedRealtime()>pendingUntil){pendingTask="";pendingUntil=0;}
-  return pendingTask;
+  return !running||SystemClock.elapsedRealtime()>=pendingUntil?"":pendingTask;
  }
- static synchronized String takeTask(){String t=peekTask();pendingTask="";pendingUntil=0;return t;}
- private static synchronized void clearTask(){pendingTask="";pendingUntil=0;}
+ static synchronized String pendingTaskId(){return peekTask().isEmpty()?"":pendingId;}
+ static synchronized String takeTask(String expectedId){
+  LiveVoiceService service=instance;
+  if(expectedId==null||expectedId.isEmpty()||!expectedId.equals(pendingTaskId())||service==null||!service.unlocked())return "";
+  String task=pendingTask;clearTask();service.publish("المهمة قيد المراجعة؛ المحادثة مستمرة.");return task;
+ }
+ static synchronized boolean discardTask(String expectedId){
+  LiveVoiceService service=instance;
+  if(expectedId==null||expectedId.isEmpty()||!expectedId.equals(pendingTaskId())||service==null||!service.unlocked())return false;
+  clearTask();service.publish("تم إلغاء المهمة المقترحة؛ المحادثة مستمرة.");return true;
+ }
+ private static synchronized void clearTask(){pendingTask="";pendingId="";pendingUntil=0;}
  private static synchronized boolean queueTask(String text){
   if(!peekTask().isEmpty())return false;
-  pendingTask=text;pendingUntil=SystemClock.elapsedRealtime()+120000;return true;
+  pendingTask=text;pendingId=UUID.randomUUID().toString();pendingUntil=SystemClock.elapsedRealtime()+120000;
+  LiveVoiceService service=instance;final String id=pendingId;
+  if(service!=null)service.main.postDelayed(()->service.expireTask(id),120000);
+  return true;
+ }
+ private void expireTask(String id){
+  synchronized(LiveVoiceService.class){
+   if(!active||!id.equals(pendingId))return;
+   long remaining=pendingUntil-SystemClock.elapsedRealtime();
+   if(remaining>0){main.postDelayed(()->expireTask(id),remaining);return;}
+   clearTask();
+  }
+  publish("انتهت مهلة مراجعة المهمة.");
  }
  private final Handler main=new Handler(Looper.getMainLooper());
  private final OkHttpClient http=new OkHttpClient.Builder().connectTimeout(15,TimeUnit.SECONDS)
@@ -100,10 +121,19 @@ public final class LiveVoiceService extends Service {
   PendingIntent textPending=PendingIntent.getService(this,203,textIntent,PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0));
   RemoteInput remote=new RemoteInput.Builder(TEXT_KEY).setLabel("اكتب طلبك أو تابع المحادثة").build();
   Notification.Action write=new Notification.Action.Builder(android.R.drawable.ic_menu_edit,"اكتب للمساعد",textPending).addRemoteInput(remote).build();
-  return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
+  Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
     .setContentTitle("Alnmaa Live — جلسة صوتية").setContentText(message)
     .setContentIntent(openIntent()).setOngoing(true).setOnlyAlertOnce(true)
-    .addAction(write).addAction(new Notification.Action.Builder(null,"إيقاف",stop).build())
+    .addAction(write);
+  String taskId=pendingTaskId();
+  if(!taskId.isEmpty()){
+   Intent reviewIntent=new Intent(this,LiveVoiceActivity.class)
+    .setData(android.net.Uri.parse("alnmaa-live://review/"+taskId)).putExtra("review_id",taskId)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+   PendingIntent review=PendingIntent.getActivity(this,204,reviewIntent,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+   builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_view,"مراجعة المهمة",review).build());
+  }
+  return builder.addAction(new Notification.Action.Builder(null,"إيقاف",stop).build())
     .setVisibility(Notification.VISIBILITY_PRIVATE).build();
  }
  private void publish(String message){state=message;if(active)getSystemService(NotificationManager.class).notify(NOTIFICATION,notification(message));}
@@ -282,8 +312,9 @@ public final class LiveVoiceService extends Service {
  private void showReviewIfAllowed(){
   try{
    RoleManager role=Build.VERSION.SDK_INT>=29?getSystemService(RoleManager.class):null;
-   if(unlocked()&&role!=null&&role.isRoleHeld(RoleManager.ROLE_ASSISTANT))
-    startActivity(new Intent(this,LiveVoiceActivity.class).putExtra("review_task",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+   String taskId=pendingTaskId();
+   if(!taskId.isEmpty()&&unlocked()&&role!=null&&role.isRoleHeld(RoleManager.ROLE_ASSISTANT))
+    startActivity(new Intent(this,LiveVoiceActivity.class).putExtra("review_id",taskId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
   }catch(Exception ignored){/* User can always open review from notification. */}
  }
  private String openApp(String app){
