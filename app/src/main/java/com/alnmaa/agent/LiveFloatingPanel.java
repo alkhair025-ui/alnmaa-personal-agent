@@ -14,6 +14,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Optional, visible session controls. Does not inspect or interact with other apps. */
 final class LiveFloatingPanel {
@@ -22,12 +23,13 @@ final class LiveFloatingPanel {
  private final BooleanSupplier usable;
  private final Function<String,Boolean> send;
  private final Runnable stop;
+ private final Supplier<String> latestAction;
  private View window;
 
- LiveFloatingPanel(Context context,BooleanSupplier usable,Function<String,Boolean> send,Runnable stop){
+ LiveFloatingPanel(Context context,BooleanSupplier usable,Function<String,Boolean> send,Runnable stop,Supplier<String> latestAction){
   this.context=context;
   this.windows=context.getSystemService(WindowManager.class);
-  this.usable=usable;this.send=send;this.stop=stop;
+  this.usable=usable;this.send=send;this.stop=stop;this.latestAction=latestAction;
  }
  private int dp(int n){return Math.round(n*context.getResources().getDisplayMetrics().density);}
  boolean showing(){return window!=null&&Settings.canDrawOverlays(context);}
@@ -56,6 +58,7 @@ final class LiveFloatingPanel {
   }else{
    TextView title=new TextView(context);title.setText("النماء Live — المحادثة مستمرة");
    title.setTextColor(0xff124739);title.setTextSize(16);panel.addView(title);
+   TextView receipt=new TextView(context);receipt.setText(latestAction.get());receipt.setTextColor(0xff124739);receipt.setTextSize(13);panel.addView(receipt);
    EditText input=new EditText(context);input.setHint("اكتب للمساعد");input.setTextSize(16);
    input.setMaxLines(3);input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});
    panel.addView(input,new LinearLayout.LayoutParams(-1,-2));
