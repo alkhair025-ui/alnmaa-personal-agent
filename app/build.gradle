@@ -1,7 +1,20 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.alnmaa.agent'; compileSdk 35
- defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 34; versionName '2.1.4-live-preview' }
+ defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 35; versionName '2.1.5-live-preview' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
 dependencies { implementation 'com.squareup.okhttp3:okhttp:4.12.0' }
+
+tasks.register('orderedStepsTest', JavaExec) {
+    dependsOn 'compileOrderedStepsTest'
+    classpath = files(layout.buildDirectory.dir('ordered-steps-test'))
+    mainClass = 'com.alnmaa.agent.LiveOrderedStepsTest'
+}
+tasks.register('compileOrderedStepsTest', JavaCompile) {
+    source = files('src/main/java/com/alnmaa/agent/LiveOrderedSteps.java', '../tests/LiveOrderedStepsTest.java')
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir('ordered-steps-test')
+    options.release = 17
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'orderedStepsTest' }
