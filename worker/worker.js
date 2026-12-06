@@ -5,14 +5,18 @@ const json = (data, status = 200) => Response.json(data, {
 export default {
   async fetch(request, env) {
     if (request.method === "GET")
-      return json({ service: "Alnmaa Agent", semantic_router: 1, configured: Boolean(env.AI && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
+      return json({ service: "Alnmaa Agent", semantic_router: 2, provider: "gemini", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
     if (request.method !== "POST") return json({ error: "POST required" }, 405);
-    if (!env.AI || !env.AGENT_TOKEN || env.AGENT_TOKEN.length < 32)
+    if (!env.AGENT_TOKEN || env.AGENT_TOKEN.length < 32)
       return json({ error: "Service not configured" }, 503);
     if (request.headers.get("Authorization") !== "Bearer " + env.AGENT_TOKEN)
       return json({ error: "Unauthorized" }, 401);
+    if (new URL(request.url).pathname === "/interpret") {
+      if (!env.GEMINI_API_KEY) return json({error:"Gemini not configured"},503);
+      return interpret(request, env);
+    }
+    if (!env.AI) return json({error:"Legacy AI not configured"},503);
     if (new URL(request.url).pathname === "/calculator-plan") return calculatorPlan(request, env);
-    if (new URL(request.url).pathname === "/interpret") return interpret(request, env);
     try {
       const body = await request.text();
       if (body.length > 4000) return json({ error: "Too large" }, 413);
@@ -89,7 +93,7 @@ async function interpret(request,env){
     if(text.length>5000)return json({error:"Too large"},413);
     const {command,now,zone}=JSON.parse(text);
     if(!bounded(command,600)||!bounded(now,40)||!bounded(zone,80))return json({error:"Invalid input"},400);
-    const result=await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast",{
+    const result=await geminiIntent(env,{
       messages:[
         {role:"system",content:[
           "You are a multilingual Android personal assistant intent interpreter. Understand natural phrasing, including Syrian Arabic, English and other languages. Output a single JSON object for exactly one explicit requested task.",
@@ -102,4 +106,25 @@ async function interpret(request,env){
     const plan=validateIntent(typeof result.response==="string"?JSON.parse(result.response):result.response);
     return plan?json(plan):json({error:"Invalid model response"},502);
   }catch{return json({error:"AI or request error"},502);}
+}
+
+
+async function geminiIntent(env,options){
+  const model="gemini-3.8-flash";
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
+    method:"POST",redirect:"error",
+    headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
+    body:JSON.stringify({
+      systemInstruction:{parts:[{text:options.messages[0].content}]},
+      contents:[{role:"user",parts:[{text:options.messages[1].content}]}],
+      generationConfig:{temperature:0.1,maxOutputTokens:2048,responseMimeType:"application/json"}
+    }),
+    signal:AbortSignal.timeout(25000)
+  });
+  if(!r.ok)throw new Error("Gemini request failed");
+  const data=await r.json(),candidate=data.candidates?.[0];
+  if(candidate?.finishReason!=="STOP"||!Array.isArray(candidate.content?.parts))throw new Error("No complete plan");
+  const raw=candidate.content.parts.filter(p=>!p.thought&&typeof p.text==="string").map(p=>p.text).join("");
+  if(!raw||raw.length>8192)throw new Error("Invalid plan");
+  return {response:raw};
 }
