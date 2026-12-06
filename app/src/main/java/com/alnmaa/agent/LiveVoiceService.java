@@ -192,7 +192,10 @@ public final class LiveVoiceService extends Service {
       .header("Authorization","Bearer "+token).post(RequestBody.create("{}",MediaType.get("application/json"))).build();
     String credential,model;
     try(Response response=http.newBuilder().callTimeout(20,TimeUnit.SECONDS).build().newCall(req).execute()){
-     if(!response.isSuccessful()){final int code=response.code();main.post(()->{if(current(e))end("تعذر إصدار مفتاح Live (HTTP "+code+"). تحقق من السيرفر 9 وحساب Gemini.",true);});return;}
+     if(!response.isSuccessful()){
+      final String detail=tokenErrorMessage(response);
+      main.post(()->{if(current(e))end(detail,true);});return;
+     }
      ResponseBody body=response.body();if(body==null||body.contentLength()>10000)throw new IllegalStateException("response");
      String raw=body.string();if(raw.length()>10000)throw new IllegalStateException("response");
      JSONObject obj=new JSONObject(raw);credential=obj.getString("token");model=obj.getString("model");
@@ -206,6 +209,30 @@ public final class LiveVoiceService extends Service {
     }});
    }catch(Exception ex){main.post(()->{if(current(e))retry(e,"تعذر الاتصال بخدمة Live.");});}
   });
+ }
+ private String tokenErrorMessage(Response response){
+  int httpCode=response.code(),upstream=0;
+  String reason="",stage="";
+  try{
+   ResponseBody body=response.body();
+   if(body!=null){
+    JSONObject data=new JSONObject(response.peekBody(4096).string());
+    upstream=data.optInt("upstream_status",0);
+    if(upstream<100||upstream>599)upstream=0;
+    String rawReason=data.optString("upstream_reason","");
+    if(Arrays.asList("INVALID_ARGUMENT","FAILED_PRECONDITION","PERMISSION_DENIED","UNAUTHENTICATED","RESOURCE_EXHAUSTED","NOT_FOUND","UNAVAILABLE","INTERNAL","API_KEY_INVALID","API_KEY_SERVICE_BLOCKED","API_KEY_HTTP_REFERRER_BLOCKED","API_KEY_IP_ADDRESS_BLOCKED","SERVICE_DISABLED","BILLING_DISABLED","RATE_LIMIT_EXCEEDED","FIELD_MASK_INVALID").contains(rawReason))reason=rawReason;
+    String rawStage=data.optString("code","");
+    if(Arrays.asList("GOOGLE_HTTP","GOOGLE_JSON","TOKEN_FORMAT","GOOGLE_TIMEOUT","GOOGLE_CONNECTION").contains(rawStage))stage=rawStage;
+   }
+  }catch(Exception ignored){}
+  String detail="تعذر بدء Live — HTTP "+httpCode;
+  if(upstream!=0)detail+=" / Google "+upstream;
+  if(!stage.isEmpty())detail+=" ["+stage+"]";
+  if(!reason.isEmpty())detail+=" ["+reason+"]";
+  if(httpCode==401)detail+="\nتحقق من رمز ربط التطبيق بالسيرفر.";
+  else if(httpCode==503)detail+="\nتحقق من إعدادات السيرفر.";
+  else if(upstream==0&&stage.isEmpty())detail+="\nلا تتوفر تفاصيل تشخيصية من السيرفر المنشور.";
+  return detail;
  }
  private final class Listener extends WebSocketListener {
   final int e;final String model;
