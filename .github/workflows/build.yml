@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test AI plan validation
+        run: node --test worker/worker.test.mjs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

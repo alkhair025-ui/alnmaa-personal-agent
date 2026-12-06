@@ -8,6 +8,10 @@ import android.view.*;
 import android.view.accessibility.*;
 import android.widget.*;
 import java.util.*;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import org.json.*;
 
 public class ScreenLabService extends AccessibilityService {
  static ScreenLabService active;
@@ -15,7 +19,7 @@ public class ScreenLabService extends AccessibilityService {
  private final Runnable expiry=()->stopSession();
  private String target="";
  private long until=0, serial=0;
- private boolean voicePending=false;
+ private boolean voicePending=false, planVoice=false, planBusy=false;
  private LinearLayout panel, choices;
  private TextView status;
  private WindowManager wm;
@@ -40,7 +44,8 @@ public class ScreenLabService extends AccessibilityService {
    LinearLayout row=new LinearLayout(this);
    Button scan=new Button(this);scan.setText("Read / اقرأ");scan.setOnClickListener(v->scanLater());row.addView(scan,new LinearLayout.LayoutParams(0,-2,1));
    Button stop=new Button(this);stop.setText("Stop / إيقاف");stop.setOnClickListener(v->stopSession());row.addView(stop,new LinearLayout.LayoutParams(0,-2,1));panel.addView(row);
-   Button voice=new Button(this);voice.setText("🎙 أمر صوتي / Voice");voice.setOnClickListener(v->startVoice());panel.addView(voice);
+   Button voice=new Button(this);voice.setText("🎙 أمر صوتي / Voice");voice.setOnClickListener(v->startVoice(false));panel.addView(voice);
+   if(calculator()){Button task=new Button(this);task.setText("AI Task / مهمة ذكية");task.setOnClickListener(v->startVoice(true));panel.addView(task);TextView note=new TextView(this);note.setText("AI: sends your spoken command and standard calculator key symbols to Cloudflare. Preview + approve once. Stop cancels.");panel.addView(note);}
    ScrollView sc=new ScrollView(this);choices=new LinearLayout(this);choices.setOrientation(1);sc.addView(choices);panel.addView(sc,new LinearLayout.LayoutParams(-1,dp(130)));sc.setVisibility(View.GONE);choices.setTag(sc);
    WindowManager.LayoutParams lp=new WindowManager.LayoutParams(Math.min(dp(340),getResources().getDisplayMetrics().widthPixels),-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
    lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
@@ -49,7 +54,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
  void stopSession(){
-  h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;
+  h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;planVoice=false;planBusy=false;
   if(wm!=null&&panel!=null)try{wm.removeView(panel);}catch(Exception ignored){}
   panel=null;choices=null;status=null;wm=null;
  }
@@ -83,8 +88,10 @@ public class ScreenLabService extends AccessibilityService {
   }
  }
  void clearChoices(){if(choices!=null){choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);}}
- void startVoice(){
-  if(!session()||voicePending)return;
+ void startVoice(boolean planning){
+  if(!session()||voicePending||planBusy)return;
+  if(planning&&(!calculator()||MainActivity.agentToken.isEmpty())){status.setText("اربط الذكاء الاصطناعي من الواجهة الرئيسية أولاً / Configure AI first");return;}
+  planVoice=planning;
   // Explicit tap only; never listen in the background.
   clearChoices();voicePending=true;
   try{
@@ -96,10 +103,10 @@ public class ScreenLabService extends AccessibilityService {
  boolean validVoiceSession(long id){return id==serial&&voicePending&&session();}
  void voiceResult(long id,String text){
   if(!validVoiceSession(id))return;
-  voicePending=false;panel.setVisibility(View.VISIBLE);
+  boolean planning=planVoice;voicePending=false;planVoice=false;panel.setVisibility(View.VISIBLE);
   if(text==null||text.trim().isEmpty()||text.length()>200){status.setText("لم يتم استقبال أمر صوتي / No speech");return;}
-  status.setText("مطابقة الأمر مع أزرار التطبيق...");
-  h.postDelayed(()->matchVoice(id,text,0),450);
+  status.setText(planning?"عم أخطط للمهمة...":"مطابقة الأمر مع أزرار التطبيق...");
+  if(planning){planBusy=true;h.postDelayed(()->requestPlan(id,text,0),450);}else h.postDelayed(()->matchVoice(id,text,0),450);
  }
  String normalize(String value){
   String x=value.toLowerCase(Locale.ROOT).replaceAll("[\\p{M}\\u0640]","")
@@ -137,7 +144,7 @@ public class ScreenLabService extends AccessibilityService {
   Button no=new Button(this);no.setText("إلغاء / Cancel");no.setOnClickListener(v->{clearChoices();status.setText("تم الإلغاء / Cancelled");});choices.addView(no);
   ((View)choices.getTag()).setVisibility(View.VISIBLE);
  }
- void scanLater(){if(!session())return;choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);status.setText("Reading selected app...");h.postDelayed(()->scan(),220);}
+ void scanLater(){if(!session()||planBusy||voicePending)return;choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);status.setText("Reading selected app...");h.postDelayed(()->scan(),220);}
  void scan(){
   if(!session())return;
   AccessibilityNodeInfo r=root();if(r==null){if(status!=null)status.setText("Selected app must be visible; screen may be protected. Tap the app then Read.");return;}
@@ -151,15 +158,110 @@ public class ScreenLabService extends AccessibilityService {
   }
   ((View)choices.getTag()).setVisibility(items.isEmpty()?View.GONE:View.VISIBLE);
  }
- void click(Item item){
-  if(!session())return;AccessibilityNodeInfo n=root();boolean ok=false;
-  if(n==null){if(status!=null)status.setText("Target app not active; nothing done.");return;}
+ boolean verifiedClick(Item item){
+  if(!session())return false;AccessibilityNodeInfo n=root();boolean ok=false;
+  if(n==null)return false;
   try{
    for(int index:item.path){
-    if(blocked(n))return;AccessibilityNodeInfo next=n.getChild(index);n.recycle();n=next;if(n==null)break;
+    if(blocked(n))return false;AccessibilityNodeInfo next=n.getChild(index);n.recycle();n=next;if(n==null)break;
    }
    if(n!=null&&!blocked(n)&&item.label.equals(label(n))&&Objects.equals(item.id,n.getViewIdResourceName())&&item.cls.equals(String.valueOf(n.getClassName()))&&session())
     ok=n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-  }catch(Exception ignored){}finally{if(n!=null)n.recycle();if(status!=null)status.setText(ok?"Click requested; inspect result. Read again for new screen.":"Control changed or unavailable; nothing confirmed. Read again.");}
+  }catch(Exception ignored){}finally{if(n!=null)n.recycle();}
+  return ok;
+ }
+ void click(Item item){boolean ok=verifiedClick(item);if(status!=null)status.setText(ok?"Click requested; inspect result. Read again for new screen.":"Control changed or unavailable; nothing confirmed. Read again.");}
+ boolean calculator(){return Arrays.asList("com.sec.android.app.popupcalculator","com.google.android.calculator","com.android.calculator2").contains(target);}
+ String calcKey(String label){
+  if(label.trim().equals("."))return ".";
+  String x=normalize(label);
+  if(x.matches("[0-9]"))return x;
+  switch(x){
+   case "zero":case "صفر":return "0";
+   case "one":case "واحد":return "1";
+   case "two":case "اثنان":case "اثنين":return "2";
+   case "three":case "ثلاثه":return "3";
+   case "four":case "اربعه":return "4";
+   case "five":case "خمسه":return "5";
+   case "six":case "سته":return "6";
+   case "seven":case "سبعه":return "7";
+   case "eight":case "ثمانيه":return "8";
+   case "nine":case "تسعه":return "9";
+   case "+":case "plus":case "add":case "جمع":case "زائد":return "+";
+   case "-":case "−":case "minus":case "subtract":case "طرح":case "ناقص":return "-";
+   case "×":case "*":case "multiply":case "times":case "ضرب":return "*";
+   case "÷":case "/":case "divide":case "division":case "قسمه":return "/";
+   case ".":case "٫":case "decimal":case "decimal point":case "فاصله":case "نقطه عشريه":return ".";
+   case "=":case "equals":case "equal":case "يساوي":case "مساواه":return "=";
+   case "c":case "ac":case "clear":case "all clear":case "clear all":case "مسح الكل":case "مسح":case "حذف الكل":return "C";
+   default:return "";
+  }
+ }
+ Map<String,Item> calculatorKeys(){
+  if(!calculator())return null;
+  AccessibilityNodeInfo r=root();if(r==null)return null;
+  List<Item> all=new ArrayList<>();try{collect(r,new int[0],all,new int[]{0});}finally{r.recycle();}
+  Map<String,Item> keys=new LinkedHashMap<>();Set<String> duplicates=new HashSet<>();
+  for(Item i:all){String k=calcKey(i.label);if(k.isEmpty())continue;if(keys.containsKey(k)){duplicates.add(k);}else keys.put(k,i);}
+  for(String k:duplicates)keys.remove(k);
+  return keys;
+ }
+ void planError(long id,String message){
+  if(id!=serial||!session())return;
+  planBusy=false;clearChoices();status.setText(message);
+ }
+ void requestPlan(long id,String command,int retry){
+  if(id!=serial||!session()||!planBusy||!calculator())return;
+  Map<String,Item> keys=calculatorKeys();
+  if(keys==null&&retry<3){h.postDelayed(()->requestPlan(id,command,retry+1),300);return;}
+  if(keys==null||!keys.containsKey("C")||!keys.containsKey("=")){planError(id,"لم أجد أزرار الحاسبة المطلوبة / Calculator keys unavailable");return;}
+  final Set<String> available=new HashSet<>(keys.keySet());
+  final String token=MainActivity.agentToken;
+  if(token.length()<32){planError(id,"اربط الذكاء الاصطناعي أولاً");return;}
+  status.setText("AI is preparing a calculator plan...");
+  new Thread(()->{
+   HttpURLConnection c=null;
+   try{
+    JSONObject body=new JSONObject().put("command",command).put("keys",new JSONArray(available));
+    c=(HttpURLConnection)new URL("https://alnmaa-agent-ai.alkhair025.workers.dev/calculator-plan").openConnection();
+    c.setInstanceFollowRedirects(false);c.setRequestMethod("POST");c.setConnectTimeout(12000);c.setReadTimeout(30000);c.setDoOutput(true);
+    c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Content-Type","application/json");
+    try(OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes(StandardCharsets.UTF_8));}
+    int code=c.getResponseCode();
+    if(code!=200)throw new IOException("HTTP "+code);
+    ByteArrayOutputStream out=new ByteArrayOutputStream();
+    try(InputStream in=c.getInputStream()){byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>4096)throw new IOException("Too large");out.write(b,0,n);}}
+    JSONObject plan=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+    h.post(()->{
+     if(id!=serial||!session()||!planBusy)return;
+     if(!token.equals(MainActivity.agentToken)){planError(id,"AI disconnected");return;}
+     if(!"calculate".equals(plan.optString("action"))){planError(id,"لم أستطع تخطيط عملية حسابية واضحة.");return;}
+     String expr=plan.optString("expression","");
+     if(expr.length()>24||!expr.matches("[0-9]+(?:\\.[0-9]+)?(?:[+*/-][0-9]+(?:\\.[0-9]+)?){1,5}")){planError(id,"Invalid arithmetic plan");return;}
+     List<String> steps=new ArrayList<>();steps.add("C");
+     for(int j=0;j<expr.length();j++)steps.add(String.valueOf(expr.charAt(j)));steps.add("=");
+     if(!available.containsAll(steps)){planError(id,"Some calculator keys are unavailable");return;}
+     previewPlan(id,expr,steps);
+    });
+   }catch(Exception e){h.post(()->planError(id,"تعذر الحصول على خطة AI. تحقق من نشر السيرفر والمفتاح / AI request failed."));}
+   finally{if(c!=null)c.disconnect();}
+  }).start();
+ }
+ void previewPlan(long id,String expr,List<String> steps){
+  if(id!=serial||!session()||!planBusy)return;
+  clearChoices();status.setText("الخطة: مسح العملية الحالية، ثم "+expr+" =\n"+steps.size()+" clicks • approve once");
+  Button yes=new Button(this);yes.setAllCaps(false);yes.setText("نفذ الخطة / Run plan");yes.setOnClickListener(v->{if(id!=serial||!session()||!planBusy)return;clearChoices();runStep(id,steps,0);});choices.addView(yes);
+  Button no=new Button(this);no.setText("إلغاء / Cancel");no.setOnClickListener(v->planError(id,"تم الإلغاء"));choices.addView(no);
+  ((View)choices.getTag()).setVisibility(View.VISIBLE);
+ }
+ void runStep(long id,List<String> steps,int pos){
+  if(id!=serial||!session()||!planBusy||!calculator())return;
+  if(pos==steps.size()){planError(id,"تم طلب جميع الضغطات ("+pos+"). تحقق من ناتج الحاسبة؛ لم نتحقق منه حسابياً.");return;}
+  Map<String,Item> keys=calculatorKeys();
+  Item item=keys==null?null:keys.get(steps.get(pos));
+  if(item==null||!verifiedClick(item)){planError(id,"توقفت الخطة عند الخطوة "+(pos+1)+". تحقق من الشاشة قبل إعادة المحاولة.");return;}
+  if(status!=null)status.setText("Step "+(pos+1)+"/"+steps.size()+" • "+steps.get(pos));
+  h.postDelayed(()->runStep(id,steps,pos+1),260);
  }
 }
+
