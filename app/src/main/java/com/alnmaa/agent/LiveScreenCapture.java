@@ -24,7 +24,7 @@ import java.io.ByteArrayOutputStream;
 final class LiveScreenCapture {
  interface Sink {
   boolean canSend();
-  void send(byte[] jpeg);
+  boolean send(byte[] jpeg);
   void stopped();
  }
  private final Context context;
@@ -38,8 +38,19 @@ final class LiveScreenCapture {
  private int dpi,width,height;
  private long lastFrame;
  private volatile boolean active;
+ private volatile int captured,encoded,queued,networkSkips,encodeFailures;
+ private volatile long lastQueuedAt;
+ private volatile boolean contentVisible=true;
+ String status(){
+  long at=lastQueuedAt;
+  String age=at==0?"لا توجد صورة مرسلة":("آخر صورة في طابور الإرسال قبل "+Math.max(0,(SystemClock.elapsedRealtime()-at)/1000)+" ث");
+  return "الشاشة: "+(contentVisible?"مرئية":"التطبيق المختار غير ظاهر")
+    +" | لقطات: "+captured+" | مشفرة: "+encoded+" | في طابور الإرسال: "+queued
+    +"\n"+age+" | تأجيل الشبكة: "+networkSkips+" | أخطاء الصور: "+encodeFailures;
+ }
  private final MediaProjection.Callback callback=new MediaProjection.Callback(){
   @Override public void onStop(){close();sink.stopped();}
+  @Override public void onCapturedContentVisibilityChanged(boolean visible){contentVisible=visible;}
   @Override public void onCapturedContentResize(int w,int h){
    if(active)try{resize(w,h);}catch(RuntimeException e){close();sink.stopped();}
   }
@@ -93,16 +104,17 @@ final class LiveScreenCapture {
   try(Image image=source.acquireLatestImage()){
    if(image==null)return;
    long now=SystemClock.elapsedRealtime();
-   if(now-lastFrame<1000||!sink.canSend())return;
-   lastFrame=now;
+   if(now-lastFrame<1000||!contentVisible)return;
+   lastFrame=now;captured++;
+   if(!sink.canSend()){networkSkips++;return;}
    Image.Plane plane=image.getPlanes()[0];
    int w=image.getWidth(),h=image.getHeight(),pixel=plane.getPixelStride();
-   if(pixel!=4||plane.getRowStride()<w*pixel||plane.getRowStride()%pixel!=0)return;
+   if(pixel!=4||plane.getRowStride()<w*pixel||plane.getRowStride()%pixel!=0){encodeFailures++;return;}
    Bitmap buffer=null,cropped=null;
    try{
     java.nio.ByteBuffer pixels=plane.getBuffer().duplicate();
     int base=pixels.position(),row=plane.getRowStride(),rowBytes=w*4;
-    if(pixels.remaining()<(long)(h-1)*row+rowBytes)return;
+    if(pixels.remaining()<(long)(h-1)*row+rowBytes){encodeFailures++;return;}
     // Some ImageReader implementations omit padding after the final row.
     java.nio.ByteBuffer packed=java.nio.ByteBuffer.allocate(rowBytes*h);
     for(int y=0;y<h;y++){
@@ -117,17 +129,28 @@ final class LiveScreenCapture {
     cropped=buffer;
     ByteArrayOutputStream out=new ByteArrayOutputStream(32768);
     for(int quality:new int[]{65,45,30}){
-     out.reset();if(!cropped.compress(Bitmap.CompressFormat.JPEG,quality,out))return;
+     out.reset();if(!cropped.compress(Bitmap.CompressFormat.JPEG,quality,out)){encodeFailures++;return;}
      if(out.size()<=48000){
-      if(active&&sink.canSend())sink.send(out.toByteArray());
+      encoded++;
+      if(active&&contentVisible&&sink.canSend()&&sink.send(out.toByteArray())){queued++;lastQueuedAt=SystemClock.elapsedRealtime();}
+      else networkSkips++;
       return;
      }
     }
+    Bitmap smaller=Bitmap.createScaledBitmap(cropped,Math.max(2,w*2/3),Math.max(2,h*2/3),true);
+    try{
+     out.reset();
+     if(smaller.compress(Bitmap.CompressFormat.JPEG,42,out)&&out.size()<=48000){
+      encoded++;
+      if(active&&contentVisible&&sink.canSend()&&sink.send(out.toByteArray())){queued++;lastQueuedAt=SystemClock.elapsedRealtime();}
+      else networkSkips++;
+     }else encodeFailures++;
+    }finally{if(smaller!=cropped)smaller.recycle();}
    }finally{
     if(cropped!=null&&cropped!=buffer)cropped.recycle();
     if(buffer!=null)buffer.recycle();
    }
-  }catch(RuntimeException ignored){/* No screen content is logged. */}
+  }catch(RuntimeException ignored){encodeFailures++;/* No screen content is logged. */}
  }
  boolean isActive(){return active;}
  synchronized void close(){
