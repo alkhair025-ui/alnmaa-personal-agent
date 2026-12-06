@@ -11,6 +11,7 @@ import android.os.Build;
 import android.provider.AlarmClock;
 import android.provider.ContactsContract;
 import java.util.*;
+import java.time.*;
 
 /** Bounded local intents during an explicit live session; never sends a message. */
 final class LivePhoneActions {
@@ -32,6 +33,47 @@ final class LivePhoneActions {
    return "timer_requested_not_verified";
   }catch(RuntimeException e){return "review_required";}
  }
+ static String search(Context c,String query,boolean map){
+  if(query.trim().isEmpty()||query.length()>500)return "invalid_search";
+  Uri uri=map?Uri.parse("geo:0,0?q="+Uri.encode(query)):
+   Uri.parse("https://www.google.com/search").buildUpon().appendQueryParameter("q",query).build();
+  return launch(c,new Intent(Intent.ACTION_VIEW,uri),"search_launch_requested_not_verified");
+ }
+ static String alarms(Context c){
+  return launch(c,new Intent(AlarmClock.ACTION_SHOW_ALARMS),"alarms_launch_requested_not_verified");
+ }
+ static String alarm(Context c,String time,String date){
+  try{
+   if(!time.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]")||!date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))return "invalid_alarm_time";
+   LocalTime at=LocalTime.parse(time);
+   LocalDate requested=LocalDate.parse(date);
+   LocalDateTime now=LocalDateTime.now(),next=now.toLocalDate().atTime(at);
+   if(!next.isAfter(now))next=next.plusDays(1);
+   if(!requested.equals(next.toLocalDate()))return "only_next_occurrence_supported";
+   Intent i=new Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR,at.getHour())
+    .putExtra(AlarmClock.EXTRA_MINUTES,at.getMinute()).putExtra(AlarmClock.EXTRA_SKIP_UI,true);
+   return launch(c,i,"alarm_requested_not_verified");
+  }catch(DateTimeException e){return "invalid_alarm_time";}
+ }
+ private static String launch(Context c,Intent intent,String result){
+  if(!canLaunch(c))return "review_required";
+  try{c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return result;}
+  catch(RuntimeException e){return "review_required";}
+ }
+ static String dial(Context c,String recipient){
+  if(!canLaunch(c))return "review_required";
+  String number=resolveNumber(c,recipient,false);
+  if(number.isEmpty())return "contact_review_required";
+  return launch(c,new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",number,null)),"dialer_requested_not_called");
+ }
+ static String sms(Context c,String recipient,String text){
+  if(text.trim().isEmpty()||text.length()>1000)return "invalid_draft";
+  if(!canLaunch(c))return "review_required";
+  String number=resolveNumber(c,recipient,false);
+  if(number.isEmpty())return "contact_review_required";
+  Intent intent=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",number,null)).putExtra("sms_body",text);
+  return launch(c,intent,"draft_launch_requested_not_sent");
+ }
  private static String international(String raw){
   if(raw==null)return "";
   StringBuilder b=new StringBuilder();
@@ -43,6 +85,37 @@ final class LivePhoneActions {
   String n=b.toString().replaceAll("[ ()-]","");
   if(n.startsWith("00"))n="+"+n.substring(2);
   return n.matches("\\+[1-9][0-9]{6,14}")?n:"";
+ }
+ private static String phoneNumber(String raw,boolean requireInternational){
+  String intl=international(raw);
+  if(!intl.isEmpty()||requireInternational||raw==null)return intl;
+  StringBuilder b=new StringBuilder();
+  for(int i=0;i<raw.length();i++){
+   char ch=raw.charAt(i);int d=Character.digit(ch,10);
+   if(d>=0)b.append((char)('0'+d));else if(ch!=' '&&ch!='('&&ch!=')'&&ch!='-')return "";
+  }
+  String n=b.toString();
+  return n.matches("[0-9]{7,15}")&&!n.startsWith("00")?n:"";
+ }
+ private static String resolveNumber(Context c,String recipient,boolean requireInternational){
+  if(recipient==null||recipient.trim().isEmpty()||recipient.length()>120)return "";
+  String direct=phoneNumber(recipient,requireInternational);
+  if(!direct.isEmpty())return direct;
+  if(c.checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)return "";
+  String wanted=AppNameMatcher.norm(recipient);
+  if(wanted.length()<2||!recipient.matches(".*\\p{L}.*"))return "";
+  Set<String> matches=new HashSet<>();boolean unresolved=false;
+  String[] columns={ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER};
+  try(Cursor cursor=c.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,columns,null,null,null)){
+   if(cursor==null)return "";
+   while(cursor.moveToNext()){
+    if(!wanted.equals(AppNameMatcher.norm(cursor.getString(0))))continue;
+    String n=phoneNumber(cursor.getString(1),requireInternational);
+    if(n.isEmpty())unresolved=true;else matches.add(n);
+    if(matches.size()>1)return "";
+   }
+  }catch(RuntimeException e){return "";}
+  return !unresolved&&matches.size()==1?matches.iterator().next():"";
  }
  static String whatsapp(Context c,String recipient,String text,String app){
   if(recipient.isEmpty()||recipient.length()>120||text.trim().isEmpty()||text.length()>400)return "invalid_draft";
@@ -60,25 +133,8 @@ final class LivePhoneActions {
   else if("unspecified".equals(app)&&packages.size()==1)pkg=packages.get(0);
   else return "review_required";
   if(!packages.contains(pkg))return "review_required";
-  String number=international(recipient);
-  if(number.isEmpty()){
-   if(c.checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)return "review_required";
-   String wanted=AppNameMatcher.norm(recipient);
-   if(wanted.length()<2||!recipient.matches(".*\\p{L}.*"))return "review_required";
-   Set<String> matches=new HashSet<>();boolean unresolved=false;
-   String[] columns={ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER};
-   try(Cursor cursor=c.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,columns,null,null,null)){
-    if(cursor==null)return "review_required";
-    while(cursor.moveToNext()){
-     if(!wanted.equals(AppNameMatcher.norm(cursor.getString(0))))continue;
-     String n=international(cursor.getString(1));
-     if(n.isEmpty())unresolved=true;else matches.add(n);
-     if(matches.size()>1)return "review_required";
-    }
-   }catch(RuntimeException e){return "review_required";}
-   if(unresolved||matches.size()!=1)return "review_required";
-   number=matches.iterator().next();
-  }
+  String number=resolveNumber(c,recipient,true);
+  if(number.isEmpty())return "contact_review_required";
   if(!canLaunch(c))return "review_required";
   try{
    Uri link=Uri.parse("https://wa.me/").buildUpon().appendPath(number.substring(1)).appendQueryParameter("text",text).build();
