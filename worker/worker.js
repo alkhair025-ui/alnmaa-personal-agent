@@ -71,7 +71,7 @@ async function liveToken(request,env){
       headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
       body:JSON.stringify({uses:1,expireTime:new Date(now+30*60*1000).toISOString(),
         newSessionExpireTime:new Date(now+60*1000).toISOString(),
-        bidiGenerateContentSetup:{model:"models/"+LIVE_MODEL,generationConfig:{responseModalities:["AUDIO"]}}})
+        bidiGenerateContentSetup:{model:"models/"+LIVE_MODEL,sessionResumption:{},generationConfig:{responseModalities:["AUDIO"]}}})
     });
     if(!response.ok)return json({error:"Live token unavailable",upstream_status:response.status},502);
     const token=await response.json();
