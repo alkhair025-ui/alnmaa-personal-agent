@@ -41,6 +41,7 @@ final class LiveActionHistory {
  private static String actionLabel(String name){
   switch(name){
    case "open_app":return "فتح تطبيق";
+   case "run_ordered_steps":return "مهمة متعددة الخطوات";
    case "start_timer":return "مؤقت";
    case "web_search":return "بحث على الإنترنت";
    case "map_search":return "بحث في الخرائط";
@@ -59,6 +60,10 @@ final class LiveActionHistory {
   }
  }
  private static String resultLabel(String result){
+  if(result.startsWith("sequence_verified:"))return "اكتملت الخطوات المحلية وتم التحقق منها";
+  if(result.startsWith("sequence_final_launch_unverified:"))return "اكتملت الخطوات المحلية؛ فتح التطبيق أو المؤقت غير مؤكد";
+  if(result.startsWith("sequence_stopped_at:"))return "توقفت المهمة عند الخطوة "+result.split(":",3)[1]+"؛ راجع النتيجة";
+  if(result.equals("sequence_invalid_not_executed"))return "الخطة غير صالحة؛ لم تُنفذ أي خطوة";
   if(result.matches("volume_verified_percent:[0-9]{1,3}"))return "تم التحقق من مستوى الصوت: "+result.substring(result.indexOf(':')+1)+"%";
   if(result.matches("volume_limited_percent:[0-9]{1,3}"))return "المستوى المتاح: "+result.substring(result.indexOf(':')+1)+"%";
   if(result.matches("media_volume_percent:[0-9]{1,3}"))return "مستوى الصوت: "+result.substring(result.indexOf(':')+1)+"%";
