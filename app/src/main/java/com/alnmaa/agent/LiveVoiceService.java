@@ -21,6 +21,27 @@ public final class LiveVoiceService extends Service {
  static final String START="com.alnmaa.agent.LIVE_START",STOP="com.alnmaa.agent.LIVE_STOP";
  static final String CHANNEL="alnmaa_live",ERROR_CHANNEL="alnmaa_live_status";
  static final String SCREEN_START="com.alnmaa.agent.LIVE_SCREEN_START",SCREEN_STOP="com.alnmaa.agent.LIVE_SCREEN_STOP",SCREEN_GRANT="projection_grant";
+ private volatile boolean textOnly=false;
+ private boolean textAwaiting=false;
+ private long textTurn=0;
+ static boolean voiceRunning(){LiveVoiceService service=instance;return service!=null&&service.active&&!service.textOnly;}
+ static boolean chatReady(){LiveVoiceService service=instance;return service!=null&&service.active&&service.ready&&service.unlocked();}
+ static boolean waitingForTextReply(){LiveVoiceService service=instance;return service!=null&&service.textOnly&&service.textAwaiting;}
+ static boolean startTextChat(){LiveVoiceService service=instance;return service!=null&&service.beginTextChat();}
+ private boolean beginTextChat(){
+  if(active)return true;
+  if(!unlocked()){state="افتح قفل الهاتف أولاً.";return false;}
+  String token=AgentSecrets.load(this);if(token.isEmpty())token=MainActivity.agentToken;
+  if(token==null||token.length()<32){state="اربط رمز الذكاء الاصطناعي من الإعدادات أولاً.";return false;}
+  textOnly=true;textAwaiting=false;
+  initializeSession();connect();return true;
+ }
+ private void initializeSession(){
+  sessionNonce=UUID.randomUUID().toString();lastUserText="";lastAssistantText="";newOutput=true;conversation.clear();hadReady=false;
+  stableVoice=getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE).getBoolean(STABLE_VOICE,true);
+  serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;
+  active=true;running=true;clearTask();failures=0;resumeHandle="";actionHistory.clear();
+ }
  private volatile LiveScreenCapture screen;
  private volatile long screenGeneration;
  static String screenStatus(){
@@ -33,7 +54,7 @@ public final class LiveVoiceService extends Service {
  }
  static boolean screenReady(){
   LiveVoiceService service=instance;
-  return service!=null&&service.active&&service.ready&&service.unlocked();
+  return service!=null&&service.active&&!service.textOnly&&service.ready&&service.unlocked();
  }
  static Intent screenIntent(Context c,Intent grant){
   LiveVoiceService service=instance;
@@ -41,7 +62,7 @@ public final class LiveVoiceService extends Service {
   return new Intent(c,LiveVoiceService.class).setAction(SCREEN_START).putExtra(SCREEN_GRANT,grant).putExtra(NONCE,service.sessionNonce);
  }
  private void startScreen(Intent grant){
-  if(!active||!ready||!unlocked()||grant==null||screen!=null)return;
+  if(!active||textOnly||!ready||!unlocked()||grant==null||screen!=null)return;
   final int e=epoch;
   final long generation=++screenGeneration;
   try{
@@ -91,6 +112,7 @@ public final class LiveVoiceService extends Service {
  static String voiceStatus(){
   LiveVoiceService service=instance;
   if(service==null||!service.active||!service.ready)return "";
+  if(service.textOnly)return service.textAwaiting?"محادثة كتابية — عم جهّز الرد":"محادثة كتابية — الميكروفون متوقف";
   return (service.stableVoice?(service.speakerGuardActive()?"المساعد يرد — انتظر نهاية الرد ثم احكِ":"الميكروفون يرسل صوتك — الوضع المستقر"):"المقاطعة الصوتية مفعّلة")
     +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions
     +"\nنقص مخزن التشغيل: "+service.outputUnderruns+" | دفعات لم تدخل المخزن: "+service.playbackOverflows;
@@ -110,7 +132,7 @@ public final class LiveVoiceService extends Service {
  private LiveFloatingPanel floating;
  static boolean showFloating(){
   LiveVoiceService service=instance;
-  return service!=null&&service.active&&service.unlocked()&&service.floating!=null&&service.floating.show();
+  return service!=null&&service.active&&!service.textOnly&&service.unlocked()&&service.floating!=null&&service.floating.show();
  }
  static void hideFloating(){
   LiveVoiceService service=instance;
@@ -125,10 +147,19 @@ public final class LiveVoiceService extends Service {
   String text=raw==null?"":raw.trim();
   if(!active||!unlocked()||text.isEmpty()||text.length()>1000)return false;
   if(stopPhrase(text)){end("تم إيقاف المحادثة.",false);return true;}
-  if(!ready||socket==null){publish("الاتصال غير جاهز. اكتب الطلب مجدداً بعد الاتصال.");return false;}
+  if(!ready||socket==null){publish("الاتصال غير جاهز. حاول مجدداً بعد الاتصال.");return false;}
+  if(textOnly&&textAwaiting)return false;
   try{
    if(!socket.send(new JSONObject().put("realtimeInput",new JSONObject().put("text",text)).toString()))return false;
-   interruptPlayback();conversation.message(true,text);lastUserText=text;lastAssistantText="";newOutput=false;publish("تم تمرير النص للمحادثة المباشرة.");return true;
+   interruptPlayback();conversation.message(true,text);lastUserText=text;lastAssistantText="";newOutput=false;
+   if(textOnly){
+    textAwaiting=true;final long turn=++textTurn;final int e=epoch;
+    publish("جاري إعداد الرد…");
+    main.postDelayed(()->{if(current(e)&&textOnly&&textAwaiting&&textTurn==turn){
+     textAwaiting=false;retry(e,"انتهت مهلة الرد. لم يُعَد إرسال طلبك.");
+    }},60000);
+   }else publish("تم تمرير النص للمحادثة المباشرة.");
+   return true;
   }catch(Exception ex){return false;}
  }
 
@@ -189,7 +220,12 @@ public final class LiveVoiceService extends Service {
  private static final LiveActionHistory actionHistory=new LiveActionHistory();
  static String latestActionLabel(){return actionHistory.latestLabel();}
  private BroadcastReceiver screenOff;
- @Override public IBinder onBind(Intent i){return null;}
+ private final Binder chatBinder=new Binder();
+ @Override public IBinder onBind(Intent i){return chatBinder;}
+ @Override public boolean onUnbind(Intent i){
+  if(active&&textOnly)end("انتهت المحادثة الكتابية.",false);
+  return false;
+ }
  @Override public void onCreate(){
   super.onCreate();instance=this;
   floating=new LiveFloatingPanel(this,()->active&&unlocked(),this::acceptText,()->end("تم إيقاف المحادثة.",false),LiveVoiceService::latestActionLabel);
@@ -230,7 +266,7 @@ public final class LiveVoiceService extends Service {
   return builder.addAction(new Notification.Action.Builder(null,"إيقاف",stop).build())
     .setVisibility(Notification.VISIBILITY_PRIVATE).build();
  }
- private void publish(String message){state=message;if(active)getSystemService(NotificationManager.class).notify(NOTIFICATION,notification(message));}
+ private void publish(String message){state=message;if(active&&!textOnly)getSystemService(NotificationManager.class).notify(NOTIFICATION,notification(message));}
  private boolean unlocked(){
   KeyguardManager k=getSystemService(KeyguardManager.class);return k!=null&&!k.isKeyguardLocked();
  }
@@ -256,7 +292,7 @@ public final class LiveVoiceService extends Service {
   }
   if(intent==null||STOP.equals(intent.getAction())){end("تم إيقاف المحادثة.",false);return START_NOT_STICKY;}
   if(!START.equals(intent.getAction())){if(!active)stopSelf();return START_NOT_STICKY;}
-  if(active)return START_NOT_STICKY;
+  if(active&&!textOnly)return START_NOT_STICKY;
   if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED||!unlocked()){
    state="إذن الميكروفون غير متاح أو الهاتف مقفل.";stopSelf();return START_NOT_STICKY;
   }
@@ -264,21 +300,28 @@ public final class LiveVoiceService extends Service {
   if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){
    state="فعّل إشعارات المحادثة حتى يبقى زر الإيقاف متاحاً.";stopSelf();return START_NOT_STICKY;
   }
-  sessionNonce=UUID.randomUUID().toString();lastUserText="";lastAssistantText="";newOutput=true;conversation.clear();hadReady=false;
+  boolean upgrade=active&&textOnly;
+  if(!upgrade){textOnly=false;initializeSession();}
   try{
    if(Build.VERSION.SDK_INT>=30)startForeground(NOTIFICATION,notification("جاري الاتصال..."),ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
    else startForeground(NOTIFICATION,notification("جاري الاتصال..."));
-  }catch(Exception e){state="تعذر بدء خدمة الميكروفون.";stopSelf();return START_NOT_STICKY;}
-  stableVoice=getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE).getBoolean(STABLE_VOICE,true);
-  serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;
-  active=true;running=true;clearTask();failures=0;resumeHandle="";actionHistory.clear();connect();
+  }catch(Exception e){
+   if(upgrade){state="تعذر تشغيل Live؛ المحادثة الكتابية ما زالت متاحة.";stopSelf();}
+   else end("تعذر بدء خدمة الميكروفون.",true);
+   return START_NOT_STICKY;
+  }
+  textOnly=false;textAwaiting=false;
+  if(upgrade){
+   if(ready&&socket!=null){if(!startAudio(epoch,socket)){end("تعذر تشغيل الميكروفون أو الصوت.",true);return START_NOT_STICKY;}publish("متصل — الميكروفون يعمل.");}
+   else publish("جاري الاتصال بخدمة Live...");
+  }else connect();
   return START_NOT_STICKY;
  }
  private boolean current(int e){return active&&epoch==e;}
  private void connect(){
   if(!active)return;
   int e=++epoch;ready=false;transcript.setLength(0);
-  publish("جاري الاتصال بخدمة الصوت...");
+  publish(textOnly?"جاري الاتصال للمحادثة الكتابية...":"جاري الاتصال بخدمة الصوت...");
   network.execute(()->{
    try{
     String token=AgentSecrets.load(this);
@@ -394,8 +437,9 @@ public final class LiveVoiceService extends Service {
     boolean contextUnavailable=hadReady&&resumeHandle.isEmpty();
     ready=true;hadReady=true;
     main.postDelayed(()->{if(current(e)&&ready)failures=0;},20000);
-    if(!startAudio(e,ws)){end("تعذر تشغيل الميكروفون أو الصوت.",true);return;}
-    publish(contextUnavailable?"متصل مجدداً — قد لا يتذكر المساعد السياق السابق؛ السجل ظاهر دون إعادة تنفيذ الطلبات.":"متصل — الميكروفون يعمل، اضغط إيقاف لإنهاء الجلسة.");
+    if(!textOnly&&!startAudio(e,ws)){end("تعذر تشغيل الميكروفون أو الصوت.",true);return;}
+    if(textOnly)publish(contextUnavailable?"متصل مجدداً — قد لا يتذكر المساعد السياق السابق.":"متصل — محادثة كتابية، الميكروفون متوقف.");
+    else publish(contextUnavailable?"متصل مجدداً — قد لا يتذكر المساعد السياق السابق؛ السجل ظاهر دون إعادة تنفيذ الطلبات.":"متصل — الميكروفون يعمل، اضغط إيقاف لإنهاء الجلسة.");
    }
    JSONObject update=msg.optJSONObject("sessionResumptionUpdate");
    if(update!=null&&update.optBoolean("resumable")){
@@ -414,13 +458,14 @@ public final class LiveVoiceService extends Service {
      }
     }
     JSONObject in=server.optJSONObject("inputTranscription");
-    if(in!=null){
+    if(in!=null&&!textOnly){
      String t=in.optString("text","");
      if(transcript.length()+t.length()<=1200){transcript.append(t);lastUserText=transcript.toString();conversation.append(true,t);}
      if(in.optBoolean("finished")&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
     }
     if(server.optBoolean("turnComplete")){
      completedTurns++;
+     if(textOnly){textAwaiting=false;publish("متصل — محادثة كتابية");}
      if(stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
      transcript.setLength(0);conversation.finish();newOutput=true;
     }
@@ -695,17 +740,19 @@ public final class LiveVoiceService extends Service {
  private void retry(int e,String message){
   if(!current(e))return;
   stopScreen(false);
+  textAwaiting=false;
   conversation.finish();++epoch;ready=false;WebSocket ws=socket;socket=null;if(ws!=null)ws.cancel();stopAudio();
-  if(++failures>3){end(message+" توقف الاستماع.",true);return;}
+  if(++failures>3){end(message+(textOnly?" توقفت المحادثة الكتابية.":" توقف الاستماع."),true);return;}
   publish(message+" إعادة الاتصال "+failures+"/3");
   final int attempt=epoch;main.postDelayed(()->{if(current(attempt))connect();},Math.min(8000,1000L<<failures));
  }
  private void end(String message,boolean error){
   if(floating!=null)floating.hide();
+  boolean wasText=textOnly;textAwaiting=false;textOnly=false;
   active=false;stopScreen(false);running=false;ready=false;++epoch;state=message;lastUserText="";lastAssistantText="";conversation.clear();clearTask();resumeHandle="";transcript.setLength(0);actionHistory.clear();
   main.removeCallbacksAndMessages(null);WebSocket ws=socket;socket=null;if(ws!=null)ws.cancel();stopAudio();
   stopForeground(STOP_FOREGROUND_REMOVE);
-  if(error)try{getSystemService(NotificationManager.class).notify(STATUS_NOTIFICATION,new Notification.Builder(this,ERROR_CHANNEL)
+  if(error&&!wasText)try{getSystemService(NotificationManager.class).notify(STATUS_NOTIFICATION,new Notification.Builder(this,ERROR_CHANNEL)
     .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("Alnmaa Live — توقف").setContentText(message)
     .setContentIntent(openIntent()).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());}catch(Exception ignored){}
   stopSelf();
