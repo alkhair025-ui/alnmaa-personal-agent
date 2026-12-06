@@ -19,7 +19,8 @@ public final class LiveVoiceActivity extends Activity {
  private EditText typed;
  private Button send;
  private String reviewRequested="",displayedTaskId="";
- private Button start,stop,review,discard,floating;
+ private Button start,stop,review,discard,floating,shareScreen;
+ private static final int SCREEN_REQUEST=46;
  private boolean visible=false,pendingLaunch=false,shortcutConsumed=false;
  private final Runnable refresh=new Runnable(){public void run(){
   if(!visible||isFinishing()||isDestroyed())return;
@@ -32,6 +33,9 @@ public final class LiveVoiceActivity extends Activity {
   stop.setEnabled(running);
   send.setEnabled(running);
   floating.setEnabled(running);
+  boolean sharing=LiveVoiceService.screenSharing();
+  shareScreen.setEnabled(sharing||LiveVoiceService.screenReady());
+  shareScreen.setText(sharing?"إيقاف مشاركة الشاشة":"مشاركة الشاشة مع المساعد");
   String transcript=LiveVoiceService.conversationText();
   String display=transcript.isEmpty()?"لا توجد محادثة بعد.":transcript;
   if(!renderedHistory.equals(display)){
@@ -71,6 +75,20 @@ public final class LiveVoiceActivity extends Activity {
   start=new Button(this);start.setText("ابدأ المحادثة المباشرة");start.setOnClickListener(v->confirmStart());root.addView(start);
   Switch auto=new Switch(this);auto.setText("بدء Live عند استدعاء المساعد بعد الموافقة الأولى");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());root.addView(auto);
   stop=new Button(this);stop.setText("إيقاف الميكروفون والمحادثة");stop.setOnClickListener(v->{stop.setEnabled(false);stopService(new Intent(this,LiveVoiceService.class));});root.addView(stop);
+  shareScreen=new Button(this);shareScreen.setText("مشاركة الشاشة مع المساعد");shareScreen.setEnabled(false);
+  shareScreen.setOnClickListener(v->{
+   if(LiveVoiceService.screenSharing()){
+    startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.SCREEN_STOP));return;
+   }
+   if(!LiveVoiceService.screenReady())return;
+   new AlertDialog.Builder(this).setTitle("مشاركة الشاشة مع Gemini")
+    .setMessage("ستُرسل صور الشاشة مباشرة إلى Google أثناء المشاركة. اختر تطبيقاً واحداً إن أمكن، وتجنب البيانات الحساسة وكلمات المرور. يمكنك إيقاف المشاركة من الإشعار، وتبقى المحادثة الصوتية فعالة. قد تزيد تكلفة API.")
+    .setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->{
+     android.media.projection.MediaProjectionManager manager=getSystemService(android.media.projection.MediaProjectionManager.class);
+     if(manager!=null&&LiveVoiceService.screenReady())try{startActivityForResult(manager.createScreenCaptureIntent(),SCREEN_REQUEST);}
+     catch(RuntimeException ex){Toast.makeText(this,"تعذر طلب مشاركة الشاشة.",Toast.LENGTH_SHORT).show();}
+    }).show();
+  });root.addView(shareScreen);
   floating=new Button(this);floating.setText("إظهار لوحة Live فوق التطبيقات");floating.setOnClickListener(v->{
    if(!LiveVoiceService.running)return;
    if(!android.provider.Settings.canDrawOverlays(this)){
@@ -110,6 +128,13 @@ public final class LiveVoiceActivity extends Activity {
   new AlertDialog.Builder(this).setTitle("بدء محادثة Live")
     .setMessage("الميكروفون سيبقى فعالاً حتى أثناء الانتقال بين التطبيقات، ويرسل الصوت مباشرة إلى Google. ستظهر إشارة الميكروفون وإشعار إيقاف. لا تستخدمه قرب محادثات خاصة دون إذن أصحابها. قد تُحسب تكلفة API.")
     .setNegativeButton("إلغاء",null).setPositiveButton("ابدأ",(d,w)->{getPreferences(MODE_PRIVATE).edit().putBoolean("live_consent",true).apply();checkPermissions();}).show();
+ }
+ @Override protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);
+  if(request!=SCREEN_REQUEST||result!=RESULT_OK||data==null)return;
+  Intent command=LiveVoiceService.screenIntent(this,data);
+  if(command==null){Toast.makeText(this,"ابدأ المحادثة قبل مشاركة الشاشة.",Toast.LENGTH_SHORT).show();return;}
+  try{startService(command);}catch(RuntimeException ex){Toast.makeText(this,"تعذر بدء المشاركة.",Toast.LENGTH_SHORT).show();}
  }
  private void checkPermissions(){
   ArrayList<String> missing=new ArrayList<>();
