@@ -21,7 +21,7 @@ var liveStatus=200,liveCalls=0,liveSetup;
 test.before(()=>{globalThis.fetch=async(url,options)=>{
   if(String(url)==="https://generativelanguage.googleapis.com/v1beta/auth_tokens"){
     liveCalls++;assert.equal(options.headers["x-goog-api-key"],"test-key-not-real");
-    assert.equal(options.method,"POST");assert.equal(options.redirect,"error");
+    assert.equal(options.method,"POST");assert.equal(options.redirect,"manual");
     liveSetup=JSON.parse(options.body);return Response.json(liveResponse,{status:liveStatus});
   }
   assert.match(String(url),/^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\//);
@@ -79,5 +79,7 @@ function liveRequest(body={},auth=token){return new Request("https://test.invali
 test("Live tokens require authentication",async()=>{const n=liveCalls;assert.equal((await worker.fetch(liveRequest({},"bad"),env({}))).status,401);assert.equal(liveCalls,n);});
 test("Live tokens reject caller-controlled settings",async()=>{const n=liveCalls;assert.equal((await worker.fetch(liveRequest({model:"different"}),env({}))).status,400);assert.equal(liveCalls,n);});
 test("Live token constrained to audio and single use",async()=>{const r=await worker.fetch(liveRequest(),env({}));assert.equal(r.status,200);assert.deepEqual(await r.json(),{token:"auth_tokens/mock-token-123456",model:"gemini-4-live",expires_in_seconds:1800});assert.equal(liveSetup.uses,1);assert.equal(liveSetup.bidiGenerateContentSetup.model,"models/gemini-4-live");assert.deepEqual(liveSetup.bidiGenerateContentSetup.generationConfig.responseModalities,["AUDIO"]);assert.equal(liveSetup.fieldMask,"model,generationConfig");assert.equal(liveSetup.bidiGenerateContentSetup.sessionResumption,undefined);assert.ok(Date.parse(liveSetup.expireTime)>Date.parse(liveSetup.newSessionExpireTime));assert.equal(r.headers.get("Cache-Control"),"no-store");});
-test("Live token failure does not expose provider body",async()=>{liveStatus=403;liveResponse={error:"private-provider-details"};try{const r=await worker.fetch(liveRequest(),env({}));assert.equal(r.status,502);assert.deepEqual(await r.json(),{error:"Live token unavailable",upstream_status:403});}finally{liveStatus=200;liveResponse={name:"auth_tokens/mock-token-123456"};}});
+test("Live token failure does not expose provider body",async()=>{liveStatus=403;liveResponse={error:"private-provider-details"};try{const r=await worker.fetch(liveRequest(),env({}));assert.equal(r.status,502);assert.deepEqual(await r.json(),{error:"Live token unavailable",code:"GOOGLE_HTTP",upstream_status:403,upstream_reason:""});}finally{liveStatus=200;liveResponse={name:"auth_tokens/mock-token-123456"};}});
 test("Live token rejects malformed credential",async()=>{liveResponse={name:"invalid"};try{assert.equal((await worker.fetch(liveRequest(),env({}))).status,502);}finally{liveResponse={name:"auth_tokens/mock-token-123456"};}});
+
+test("Live token safe upstream reason",async()=>{liveStatus=400;liveResponse={error:{status:"INVALID_ARGUMENT",message:"private detail"}};try{const r=await worker.fetch(liveRequest(),env({}));assert.equal(r.status,502);assert.deepEqual(await r.json(),{error:"Live token unavailable",code:"GOOGLE_HTTP",upstream_status:400,upstream_reason:"INVALID_ARGUMENT"});}finally{liveStatus=200;liveResponse={name:"auth_tokens/mock-token-123456"};}});
