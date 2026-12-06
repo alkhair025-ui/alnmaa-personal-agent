@@ -208,7 +208,7 @@ public class MainActivity extends Activity {
   return Arrays.asList("وقف","توقف","خلص","وقف المساعد","ايقاف","اغلق","اغلق المساعد","سكر المساعد","الغاء","الغي","stop","cancel","close assistant","stop assistant").contains(x);
  }
  void stopAssistant(){
-  stopService(new Intent(this,LiveVoiceService.class));
+  if(LiveVoiceService.running)startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.STOP));
   clearSequence();clearClarifications();resetAssistantCommand();recentWhatsApp="";recentWhatsAppAt=0;
   if(speechPending){speechPending=false;finishActivity(9);}
   say("تم إيقاف جلسة المساعد وإلغاء الخطوات المتبقية.");
