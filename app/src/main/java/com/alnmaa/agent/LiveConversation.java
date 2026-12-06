@@ -24,6 +24,23 @@ final class LiveConversation {
   draft=null;
  }
  synchronized void clear(){entries.clear();draft=null;}
+ static final class Message {
+  final boolean user;
+  final String text;
+  Message(boolean user,String text){this.user=user;this.text=text;}
+  @Override public boolean equals(Object other){
+   if(!(other instanceof Message))return false;
+   Message m=(Message)other;return user==m.user&&text.equals(m.text);
+  }
+  @Override public int hashCode(){return 31*Boolean.hashCode(user)+text.hashCode();}
+ }
+ /** Immutable view for chat bubbles; does not persist or expose mutable transcript entries. */
+ synchronized java.util.List<Message> snapshot(){
+  java.util.List<Message> result=new java.util.ArrayList<>(entries.size()+1);
+  for(Entry e:entries)result.add(new Message(e.user,e.text.toString()));
+  if(draft!=null&&draft.text.length()>0)result.add(new Message(draft.user,draft.text.toString()));
+  return java.util.Collections.unmodifiableList(result);
+ }
  synchronized String render(String userLabel,String assistantLabel){
   StringBuilder out=new StringBuilder();
   for(Entry entry:entries)renderEntry(out,entry,userLabel,assistantLabel);
