@@ -26,7 +26,7 @@ public final class LiveVoiceActivity extends Activity {
   if(!visible||isFinishing()||isDestroyed())return;
   boolean running=LiveVoiceService.running;
   state.setText(LiveVoiceService.state);
-  voiceState.setText(running?LiveVoiceService.voiceStatus():"اختر طريقة المحادثة قبل تشغيلها.");
+  voiceState.setText(running?LiveVoiceService.voiceStatus()+"\n"+LiveVoiceService.screenStatus():"اختر طريقة المحادثة قبل تشغيلها.");
   stableVoice.setEnabled(!running);
   latestAction.setText(LiveVoiceService.latestActionLabel());
   start.setEnabled(!running);
