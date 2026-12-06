@@ -6,17 +6,22 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 
-/** Visible, user-invoked assistant entry, without reading assist context. */
+/** Each explicit system assist invocation starts a new visible command session. */
 public class AssistEntryActivity extends MainActivity {
  private boolean requested;
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
   requested=state!=null;
+  if(state!=null)say("اضغط أمر صوتي لبدء جلسة جديدة.");
  }
  @Override protected void onNewIntent(Intent i){
   super.onNewIntent(i);
   setIntent(i);
-  requested=false;
+  // Never revive a previous command when the system reuses this activity.
+  if(Intent.ACTION_ASSIST.equals(i.getAction())){
+   if(!speechPending){resetAssistantCommand();requested=false;}
+   else requested=true;
+  }else requested=true;
  }
  @Override protected void onResume(){
   super.onResume();
@@ -35,9 +40,16 @@ public class AssistEntryActivity extends MainActivity {
     }
    }catch(Exception e){say("تعذر التحقق من دور المساعد.");return;}
   }
-  say("تم استدعاء المساعد؛ عم افتح الميكروفون...");
+  resetAssistantCommand();
+  say("جلسة صوتية جديدة...");
   getWindow().getDecorView().post(()->{
    if(!isFinishing()&&!isDestroyed())requestVoice();
   });
+ }
+ @Override void onActionLaunched(){
+  // External launches use NEW_TASK. Remove only this assistant entry activity.
+  // No automatic replay or background listening when returning from another app.
+  resetAssistantCommand();
+  finish();
  }
 }
