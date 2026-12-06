@@ -5,7 +5,7 @@ const json = (data, status = 200) => Response.json(data, {
 export default {
   async fetch(request, env) {
     if (request.method === "GET")
-      return json({ service: "Alnmaa Agent", semantic_router: 4, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
+      return json({ service: "Alnmaa Agent", semantic_router: 5, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
     if (request.method !== "POST") return json({ error: "POST required" }, 405);
     if (!env.AGENT_TOKEN || env.AGENT_TOKEN.length < 32)
       return json({ error: "Service not configured" }, 503);
@@ -133,7 +133,7 @@ async function geminiIntent(env,options){
   let r;
   try{
     r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
-    method:"POST",redirect:"error",
+    method:"POST",redirect:"manual",
     headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
     body:JSON.stringify({
       systemInstruction:{parts:[{text:options.messages[0].content}]},
@@ -145,6 +145,9 @@ async function geminiIntent(env,options){
   }catch(e){
     const timeout=e?.name==="TimeoutError"||e?.name==="AbortError";
     return {response:JSON.stringify({action:"unsupported",message:timeout?"[GOOGLE_TIMEOUT] انتهت مهلة الاتصال بخدمة Google.":"[GOOGLE_NETWORK] تعذر اتصال Cloudflare بخدمة Google."})};
+  }
+  if(r.status>=300&&r.status<400){
+    return {response:JSON.stringify({action:"unsupported",message:"[GOOGLE_REDIRECT] أعاد Google توجيه الطلب. لم يُرسل المفتاح إلى عنوان آخر."})};
   }
   if(!r.ok){
     // Do not expose the upstream body, prompt or credentials.
