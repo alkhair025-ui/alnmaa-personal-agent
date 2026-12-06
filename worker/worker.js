@@ -5,7 +5,7 @@ const json = (data, status = 200) => Response.json(data, {
 export default {
   async fetch(request, env) {
     if (request.method === "GET")
-      return json({ service: "Alnmaa Agent", semantic_router: 9, live_voice: true, live_model: LIVE_MODEL, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
+      return json({ service: "Alnmaa Agent", semantic_router: 9, live_token_diagnostics: 1, live_voice: true, live_model: LIVE_MODEL, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
     if (request.method !== "POST") return json({ error: "POST required" }, 405);
     if (!env.AGENT_TOKEN || env.AGENT_TOKEN.length < 32)
       return json({ error: "Service not configured" }, 503);
@@ -67,7 +67,7 @@ async function liveToken(request,env){
       return json({error:"Invalid input"},400);
     const now=Date.now();
     const response=await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens",{
-      method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
+      method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),
       headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
       body:JSON.stringify({uses:1,expireTime:new Date(now+30*60*1000).toISOString(),
         newSessionExpireTime:new Date(now+60*1000).toISOString(),
@@ -75,12 +75,35 @@ async function liveToken(request,env){
         fieldMask:"model,generationConfig",
         bidiGenerateContentSetup:{model:"models/"+LIVE_MODEL,generationConfig:{responseModalities:["AUDIO"]}}})
     });
-    if(!response.ok)return json({error:"Live token unavailable",upstream_status:response.status},502);
-    const token=await response.json();
-    if(typeof token.name!=="string"||!/^auth_tokens\/[A-Za-z0-9._~+\/=-]{8,2048}$/.test(token.name))
-      return json({error:"Invalid Live token response"},502);
+    if(!response.ok){
+      const status=response.status;
+      let reason="";
+      try{
+        const data=await response.json();
+        const e=data?.error;
+        const allowed=["INVALID_ARGUMENT","FAILED_PRECONDITION","PERMISSION_DENIED","UNAUTHENTICATED","RESOURCE_EXHAUSTED","NOT_FOUND","UNAVAILABLE","INTERNAL"];
+        if(allowed.includes(e?.status))reason=e.status;
+        const allowedReasons=["API_KEY_INVALID","API_KEY_SERVICE_BLOCKED","API_KEY_HTTP_REFERRER_BLOCKED","API_KEY_IP_ADDRESS_BLOCKED","SERVICE_DISABLED","BILLING_DISABLED","RATE_LIMIT_EXCEEDED"];
+        const detail=Array.isArray(e?.details)?e.details.find(d=>allowedReasons.includes(d?.reason)):null;
+        if(detail)reason=detail.reason;
+        else if(status===400&&typeof e?.message==="string"&&/field[_ ]?mask/i.test(e.message))reason="FIELD_MASK_INVALID";
+      }catch{}
+      return liveFailure("GOOGLE_HTTP",status,reason);
+    }
+    let token;
+    try{token=await response.json();}catch{return liveFailure("GOOGLE_JSON",0,"");}
+    if(typeof token?.name!=="string"||!/^auth_tokens\/[A-Za-z0-9._~+\/=-]{8,2048}$/.test(token.name))
+      return liveFailure("TOKEN_FORMAT",0,"");
     return json({token:token.name,model:LIVE_MODEL,expires_in_seconds:1800});
-  }catch{return json({error:"Live token request failed"},502);}
+  }catch(e){
+    const timeout=e?.name==="TimeoutError"||e?.name==="AbortError";
+    return liveFailure(timeout?"GOOGLE_TIMEOUT":"GOOGLE_CONNECTION",0,"");
+  }
+}
+function liveFailure(code,status,reason){
+  // Safe fixed diagnostics. Never return or log credentials or Google error text.
+  console.warn("Live token failure",code,status,reason);
+  return json({error:"Live token unavailable",code,upstream_status:status,upstream_reason:reason},502);
 }
 
 const SAFE_KEYS=new Set("0123456789.+-*/=C".split(""));
