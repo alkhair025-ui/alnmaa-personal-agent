@@ -98,14 +98,23 @@ final class LiveScreenCapture {
    Image.Plane plane=image.getPlanes()[0];
    int w=image.getWidth(),h=image.getHeight(),pixel=plane.getPixelStride();
    if(pixel!=4||plane.getRowStride()<w*pixel||plane.getRowStride()%pixel!=0)return;
-   int padded=plane.getRowStride()/pixel;
    Bitmap buffer=null,cropped=null;
    try{
-    buffer=Bitmap.createBitmap(padded,h,Bitmap.Config.ARGB_8888);
-    java.nio.ByteBuffer pixels=plane.getBuffer();
-    if(pixels.remaining()<(long)padded*h*4)return;
-    buffer.copyPixelsFromBuffer(pixels);
-    cropped=Bitmap.createBitmap(buffer,0,0,w,h);
+    java.nio.ByteBuffer pixels=plane.getBuffer().duplicate();
+    int base=pixels.position(),row=plane.getRowStride(),rowBytes=w*4;
+    if(pixels.remaining()<(long)(h-1)*row+rowBytes)return;
+    // Some ImageReader implementations omit padding after the final row.
+    java.nio.ByteBuffer packed=java.nio.ByteBuffer.allocate(rowBytes*h);
+    for(int y=0;y<h;y++){
+     pixels.limit(pixels.capacity());
+     pixels.position(base+y*row);
+     pixels.limit(base+y*row+rowBytes);
+     packed.put(pixels);
+    }
+    packed.flip();
+    buffer=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+    buffer.copyPixelsFromBuffer(packed);
+    cropped=buffer;
     ByteArrayOutputStream out=new ByteArrayOutputStream(32768);
     for(int quality:new int[]{65,45,30}){
      out.reset();if(!cropped.compress(Bitmap.CompressFormat.JPEG,quality,out))return;
