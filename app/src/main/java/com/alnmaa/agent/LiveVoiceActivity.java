@@ -170,7 +170,7 @@ public final class LiveVoiceActivity extends Activity {
   typed.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});
   typed.setHint("اكتب طلبك…");composer.addView(typed,new LinearLayout.LayoutParams(-1,-2));
   LinearLayout controls=row();shareScreen=button("▣ الشاشة",false,this::requestScreen);shareScreen.setContentDescription("مشاركة الشاشة أو إيقافها");
-  voice=button("◉ Live",true,()->{if(LiveVoiceService.voiceRunning()){startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.STOP));}else confirmStart();});
+  voice=button("◉ Live",true,()->{if(LiveVoiceService.voiceRunning()){if(!LiveVoiceService.returnToText())startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.STOP));}else confirmStart();});
   send=button("↑",true,this::sendMessage);
   send.setTextSize(23);send.setContentDescription("إرسال الطلب المكتوب");weighted(controls,shareScreen);weighted(controls,voice);controls.addView(send,new LinearLayout.LayoutParams(dp(46),dp(46)));
   composer.addView(controls);bottom.addView(composer,new LinearLayout.LayoutParams(-1,-2));
