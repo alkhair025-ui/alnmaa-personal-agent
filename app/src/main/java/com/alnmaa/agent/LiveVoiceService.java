@@ -35,7 +35,8 @@ public final class LiveVoiceService extends Service {
   LiveVoiceService service=instance;
   if(service==null||!service.active||!service.ready)return "";
   return (service.stableVoice?(service.speakerGuardActive()?"المساعد يرد — انتظر نهاية الرد ثم احكِ":"الميكروفون يرسل صوتك — الوضع المستقر"):"المقاطعة الصوتية مفعّلة")
-    +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions;
+    +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions
+    +"\nنقص مخزن التشغيل: "+service.outputUnderruns+" | دفعات لم تدخل المخزن: "+service.playbackOverflows;
  }
  static volatile String lastUserText="",lastAssistantText="";
  private static final LiveConversation conversation=new LiveConversation();
@@ -501,11 +502,12 @@ public final class LiveVoiceService extends Service {
      try{
       LiveAudioQueue.Chunk chunk=playback.take(200);
       if(chunk==null){needsBuffer=true;continue;}
-      // Buffer up to 120 ms before a new reply or after a gap in network audio.
+      // Stable mode trades a small startup delay for better network-jitter tolerance.
       if(needsBuffer||speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING){
-       long deadline=SystemClock.elapsedRealtime()+120;
+       int bufferMs=stableVoice?240:120;
+       long deadline=SystemClock.elapsedRealtime()+bufferMs;
        while(playback.current(chunk)&&current(e)&&audioRunning&&
-          chunk.pcm.length+playback.sizeBytes()<5760&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(8);
+          chunk.pcm.length+playback.sizeBytes()<bufferMs*48&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(8);
       }
       int off=0;
       while(off<chunk.pcm.length&&current(e)&&audioRunning){
