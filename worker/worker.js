@@ -5,7 +5,7 @@ const json = (data, status = 200) => Response.json(data, {
 export default {
   async fetch(request, env) {
     if (request.method === "GET")
-      return json({ service: "Alnmaa Agent", semantic_router: 9, live_token_diagnostics: 1, live_voice: true, live_model: LIVE_MODEL, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
+      return json({ service: "Alnmaa Agent", semantic_router: 9, live_token_diagnostics: 1, server_revision: "live-diagnostics-1", live_voice: true, live_model: LIVE_MODEL, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
     if (request.method !== "POST") return json({ error: "POST required" }, 405);
     if (!env.AGENT_TOKEN || env.AGENT_TOKEN.length < 32)
       return json({ error: "Service not configured" }, 503);
