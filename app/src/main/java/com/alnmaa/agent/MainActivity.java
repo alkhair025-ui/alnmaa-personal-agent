@@ -24,8 +24,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.*;
 import org.json.JSONObject;
 public class MainActivity extends Activity {
- EditText input; TextView status; static String agentToken = ""; boolean aiBusy = false; Runnable pending; BroadcastReceiver receiver; String smsAction;
- @Override public void onCreate(Bundle b){super.onCreate(b); if(agentToken.isEmpty())agentToken=AgentSecrets.load(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,64,24,24); l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); l.setBackgroundColor(0xffeff5f2); TextView h=new TextView(this);h.setText("وكيل النماء الشخصي");h.setTextSize(27);h.setTextColor(0xff124739);l.addView(h);TextView info=new TextView(this);info.setText("V0.6 — اختر النماء مساعداً افتراضياً مرة واحدة. استدعِ المساعد من اختصار Android ليبدأ استقبال الصوت مباشرة. فتح التطبيقات والمنبه والاتصال وSMS المدعومة تعمل من هنا؛ إرسال الرسائل يتطلب التأكيد. لا استماع دائم. النص في وضع AI يُرسل إلى Cloudflare.");l.addView(info);Button assistant=new Button(this);assistant.setText("تعيين النماء مساعداً افتراضياً");assistant.setOnClickListener(v->chooseAssistant());l.addView(assistant);Button lab=new Button(this);lab.setText("Screen Lab / مختبر الشاشة");l.addView(lab);lab.setOnClickListener(v->startActivity(new Intent(this,ScreenLabActivity.class)));input=new EditText(this);input.setHint("اضبط المنبه الساعة 7 صباحا");l.addView(input);Button voice=new Button(this);voice.setText("أمر صوتي");l.addView(voice);voice.setOnClickListener(v->requestVoice());Button config=new Button(this);config.setText("ربط الذكاء الاصطناعي — AGENT_TOKEN");l.addView(config);config.setOnClickListener(v->configureAI());Button run=new Button(this);run.setText("نفّذ بالذكاء الاصطناعي");l.addView(run);run.setOnClickListener(v->askAI(input.getText().toString()));Button local=new Button(this);local.setText("تنفيذ محلي (الأوامر المحددة)");l.addView(local);local.setOnClickListener(v->{if(!aiBusy)execute(input.getText().toString());});status=new TextView(this);status.setTextSize(18);l.addView(status);TextView examples=new TextView(this);examples.setText("أمثلة:\nاتصل بمحمد\nحطلي منبه الساعة 6:30 الصبح\nابعت SMS لمحمد: سأصل بعد قليل\nاستخدم اسماً مطابقاً لجهات الاتصال أو رقماً مباشراً.");l.addView(examples);ScrollView sc=new ScrollView(this);sc.addView(l);setContentView(sc);}
+ EditText input; TextView status; static String agentToken = ""; boolean aiBusy = false, speechPending = false; Runnable pending; BroadcastReceiver receiver; String smsAction;
+ @Override public void onCreate(Bundle b){super.onCreate(b); if(agentToken.isEmpty())agentToken=AgentSecrets.load(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,64,24,24); l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); l.setBackgroundColor(0xffeff5f2); TextView h=new TextView(this);h.setText("وكيل النماء الشخصي");h.setTextSize(27);h.setTextColor(0xff124739);l.addView(h);TextView info=new TextView(this);info.setText("V0.7 — اختر النماء مساعداً افتراضياً مرة واحدة. استدعِ المساعد من اختصار Android ليبدأ استقبال الصوت مباشرة. فتح التطبيقات والمنبه والاتصال وSMS المدعومة تعمل من هنا؛ إرسال الرسائل يتطلب التأكيد. لا استماع دائم. النص في وضع AI يُرسل إلى Cloudflare.");l.addView(info);Button assistant=new Button(this);assistant.setText("تعيين النماء مساعداً افتراضياً");assistant.setOnClickListener(v->chooseAssistant());l.addView(assistant);Button lab=new Button(this);lab.setText("Screen Lab / مختبر الشاشة");l.addView(lab);lab.setOnClickListener(v->startActivity(new Intent(this,ScreenLabActivity.class)));input=new EditText(this);input.setHint("اضبط المنبه الساعة 7 صباحا");l.addView(input);Button voice=new Button(this);voice.setText("أمر صوتي");l.addView(voice);voice.setOnClickListener(v->requestVoice());Button lang=new Button(this);lang.setText("لغة التعرف الصوتي");lang.setOnClickListener(v->voiceLanguage());l.addView(lang);Button config=new Button(this);config.setText("ربط الذكاء الاصطناعي — AGENT_TOKEN");l.addView(config);config.setOnClickListener(v->configureAI());Button run=new Button(this);run.setText("نفّذ بالذكاء الاصطناعي");l.addView(run);run.setOnClickListener(v->askAI(input.getText().toString()));Button local=new Button(this);local.setText("نفّذ الأمر المكتوب");l.addView(local);local.setOnClickListener(v->{if(!aiBusy)routeVoice(input.getText().toString());});status=new TextView(this);status.setTextSize(18);l.addView(status);TextView examples=new TextView(this);examples.setText("أمثلة:\nاتصل بمحمد\nحطلي منبه الساعة 6:30 الصبح\nابعت SMS لمحمد: سأصل بعد قليل\nاستخدم اسماً مطابقاً لجهات الاتصال أو رقماً مباشراً.");l.addView(examples);ScrollView sc=new ScrollView(this);sc.addView(l);setContentView(sc);}
  void chooseAssistant(){
   try{
    if(Build.VERSION.SDK_INT>=29){
@@ -38,17 +38,26 @@ public class MainActivity extends Activity {
    startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
   }catch(Exception e){say("اختر تطبيق المساعد من إعدادات التطبيقات الافتراضية في Android.");}
  }
+ void voiceLanguage(){
+  String[] names={"العربية (سوريا)","English (US)","لغة الهاتف"};
+  String[] values={"ar-SY","en-US","device"};
+  new AlertDialog.Builder(this).setTitle("لغة التعرف الصوتي").setItems(names,(d,w)->{
+   getSharedPreferences("voice_options",MODE_PRIVATE).edit().putString("locale",values[w]).apply();say("تم اختيار "+names[w]);
+  }).setNegativeButton("إلغاء",null).show();
+ }
  void requestVoice(){
+  if(speechPending||aiBusy){say("يوجد أمر قيد التنفيذ أو الاستماع.");return;}
   KeyguardManager k=getSystemService(KeyguardManager.class);
   if(k==null||k.isKeyguardLocked()){say("افتح قفل الهاتف أولاً.");return;}
   try{
    Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-   i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,Locale.getDefault().toLanguageTag());
+   String lang=getSharedPreferences("voice_options",MODE_PRIVATE).getString("locale","ar-SY");
+   i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"device".equals(lang)?Locale.getDefault().toLanguageTag():lang);
    i.putExtra(RecognizerIntent.EXTRA_PROMPT,"كيف فيني ساعدك؟");
    i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
-   startActivityForResult(i,9);
-  }catch(Exception e){say("الإملاء الصوتي غير متاح؛ اكتب الأمر.");}
+   speechPending=true;say("عم استمع...");startActivityForResult(i,9);
+  }catch(Exception e){speechPending=false;say("تعذر فتح خدمة التعرف الصوتي؛ جرّب لغة أخرى أو اكتب الأمر.");}
  }
  String appName(String x){return alarmWords(x).toLowerCase(Locale.ROOT);}
  boolean tryOpenApp(String raw){
@@ -121,7 +130,16 @@ public class MainActivity extends Activity {
   }catch(Exception e){say("نتيجة الذكاء الاصطناعي غير صالحة؛ لم أضبط منبهاً.");}
  }
  void say(String s){status.setText(s);}
- @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==9&&c==RESULT_OK&&d!=null){ArrayList<String> a=d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);if(a!=null&&!a.isEmpty()){input.setText(a.get(0));routeVoice(a.get(0));}}}
+ @Override protected void onActivityResult(int r,int c,Intent d){
+  super.onActivityResult(r,c,d);
+  if(r==21){say(c==RESULT_OK?"تم اختيار النماء. جرّب اختصار المساعد.":"لم يؤكد النظام اختيار المساعد.");return;}
+  if(r!=9)return;
+  speechPending=false;
+  if(c!=RESULT_OK||d==null){say("لم يصل نص من الميكروفون. جرّب أمر صوتي مرة أخرى.");return;}
+  ArrayList<String> a=d.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+  if(a==null||a.isEmpty()||a.get(0)==null||a.get(0).trim().isEmpty()){say("لم أفهم أي كلام؛ جرّب لغة التعرف الصوتي.");return;}
+  String command=a.get(0).trim();input.setText(command);routeVoice(command);
+ }
  void withPermission(String p,Runnable action){if(checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED){action.run();return;}pending=action;requestPermissions(new String[]{p},8);}
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==8){Runnable a=pending;pending=null;if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED&&a!=null)a.run();else say("لم يتم التنفيذ: الإذن غير ممنوح.");}}
  String digits(String s){StringBuilder b=new StringBuilder();for(char c:s.toCharArray()){int d=Character.digit(c,10);b.append(d>=0?(char)('0'+d):c);}return b.toString();}
