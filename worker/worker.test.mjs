@@ -26,11 +26,24 @@ test.after(()=>{globalThis.fetch=originalFetch;});
 function interpretRequest(command,auth=token){return new Request("https://test.invalid/interpret",{method:"POST",headers:{Authorization:"Bearer "+auth},body:JSON.stringify({command,now:"2026-12-06T12:00:00",zone:"Asia/Damascus"})});}
 test("natural-language app intent",async()=>{const r=await worker.fetch(interpretRequest("خليني فوت عالحاسبة"),env({action:"open_app",app:"الحاسبة"}));assert.equal(r.status,200);assert.deepEqual(await r.json(),{action:"open_app",app:"الحاسبة"});});
 test("timer intent",async()=>{const r=await worker.fetch(interpretRequest("Start a five minute timer"),env({action:"set_timer",seconds:300}));assert.equal(r.status,200);assert.deepEqual(await r.json(),{action:"set_timer",seconds:300});});
-test("reject arbitrary Android intents",async()=>{const r=await worker.fetch(interpretRequest("run code"),env({action:"execute_intent",uri:"intent://"}));assert.equal(r.status,502);});
-test("reject invalid timer",async()=>{assert.equal((await worker.fetch(interpretRequest("timer"),env({action:"set_timer",seconds:-1}))).status,502);});
-test("reject invalid alarm",async()=>{assert.equal((await worker.fetch(interpretRequest("alarm"),env({action:"set_alarm",date:"2026-12-07",hour:99,minute:0}))).status,502);});
+test("reject arbitrary Android intents",async()=>{const r=await worker.fetch(interpretRequest("run code"),env({action:"execute_intent",uri:"intent://"}));assert.equal(r.status,200);const p=await r.json();assert.equal(p.action,"unsupported");assert.match(p.message,/PLAN_SCHEMA/);});
+test("reject invalid timer",async()=>{const r=await worker.fetch(interpretRequest("timer"),env({action:"set_timer",seconds:-1}));assert.equal((await r.json()).action,"unsupported");});
+test("reject invalid alarm",async()=>{const r=await worker.fetch(interpretRequest("alarm"),env({action:"set_alarm",date:"2026-12-07",hour:99,minute:0}));assert.equal((await r.json()).action,"unsupported");});
 test("SMS composition never auto-sends",async()=>{const r=await worker.fetch(interpretRequest("ابعت رسالة لمحمد قول له مرحبا"),env({action:"compose_sms",recipient:"محمد",text:"مرحبا",auto_send:true}));assert.deepEqual(await r.json(),{action:"compose_sms",recipient:"محمد",text:"مرحبا"});});
 test("unsupported operation stays unsupported",async()=>{const r=await worker.fetch(interpretRequest("control another app"),env({action:"unsupported",message:"Not available"}));assert.deepEqual(await r.json(),{action:"unsupported",message:"Not available"});});
 test("semantic endpoint requires auth",async()=>{assert.equal((await worker.fetch(interpretRequest("open calculator","bad"),env({action:"open_app",app:"Calculator"}))).status,401);});
 
 test("Gemini secret is required",async()=>{const r=await worker.fetch(interpretRequest("open calculator"),{AGENT_TOKEN:token});assert.equal(r.status,503);});
+
+
+function v2(command,recent_app=""){return new Request("https://test.invalid/interpret",{method:"POST",headers:{Authorization:"Bearer "+token},body:JSON.stringify({command,now:"2026-12-06T12:00:00",zone:"Asia/Damascus",plan_version:2,recent_app})});}
+const steps=[{action:"set_timer",seconds:300},{action:"open_app",app:"WhatsApp"}];
+test("v2 validates an ordered two-step plan",async()=>{const r=await worker.fetch(v2("Set a five minute timer then open WhatsApp"),env({action:"sequence",steps}));assert.equal(r.status,200);assert.deepEqual(await r.json(),{action:"sequence",steps});});
+test("legacy client rejects sequences",async()=>{const r=await worker.fetch(interpretRequest("two actions"),env({action:"sequence",steps}));assert.equal((await r.json()).action,"unsupported");});
+test("reject more than three steps",async()=>{const r=await worker.fetch(v2("multiple commands"),env({action:"sequence",steps:[...steps,...steps]}));assert.equal((await r.json()).action,"unsupported");});
+test("reject nested sequences",async()=>{const r=await worker.fetch(v2("multiple commands"),env({action:"sequence",steps:[steps[0],{action:"sequence",steps}]}));assert.equal((await r.json()).action,"unsupported");});
+test("reject whole sequence containing an unknown action",async()=>{const r=await worker.fetch(v2("multiple commands"),env({action:"sequence",steps:[steps[0],{action:"execute_intent",uri:"intent://"}]}));assert.equal((await r.json()).action,"unsupported");});
+test("reject sequence containing clarification",async()=>{const r=await worker.fetch(v2("multiple commands"),env({action:"sequence",steps:[steps[0],{action:"clarify",message:"Which recipient?"}]}));assert.equal((await r.json()).action,"unsupported");});
+test("WhatsApp draft removes automatic send fields",async()=>{const r=await worker.fetch(v2("ابعت لمحمد مرحبا","WhatsApp"),env({action:"compose_whatsapp",recipient:"محمد",text:"مرحبا",auto_send:true}));assert.deepEqual(await r.json(),{action:"compose_whatsapp",recipient:"محمد",text:"مرحبا"});});
+test("legacy client rejects WhatsApp draft action",async()=>{const r=await worker.fetch(interpretRequest("send WhatsApp"),env({action:"compose_whatsapp",recipient:"محمد",text:"مرحبا"}));assert.equal((await r.json()).action,"unsupported");});
+test("reject WhatsApp draft missing recipient",async()=>{const r=await worker.fetch(v2("send WhatsApp"),env({action:"compose_whatsapp",text:"مرحبا"}));assert.equal((await r.json()).action,"unsupported");});
