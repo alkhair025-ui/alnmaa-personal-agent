@@ -5,12 +5,16 @@ const json = (data, status = 200) => Response.json(data, {
 export default {
   async fetch(request, env) {
     if (request.method === "GET")
-      return json({ service: "Alnmaa Agent", semantic_router: 8, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
+      return json({ service: "Alnmaa Agent", semantic_router: 9, live_voice: true, live_model: LIVE_MODEL, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
     if (request.method !== "POST") return json({ error: "POST required" }, 405);
     if (!env.AGENT_TOKEN || env.AGENT_TOKEN.length < 32)
       return json({ error: "Service not configured" }, 503);
     if (request.headers.get("Authorization") !== "Bearer " + env.AGENT_TOKEN)
       return json({ error: "Unauthorized" }, 401);
+    if (new URL(request.url).pathname === "/live-token") {
+      if (!env.GEMINI_API_KEY) return json({error:"Gemini not configured"},503);
+      return liveToken(request,env);
+    }
     if (new URL(request.url).pathname === "/interpret") {
       if (!env.GEMINI_API_KEY) return json({error:"Gemini not configured"},503);
       return interpret(request, env);
@@ -51,6 +55,31 @@ export default {
     }
   }
 };
+
+// Only the authenticated phone can obtain a single-use, short-lived Live credential.
+const LIVE_MODEL="gemini-4-live";
+async function liveToken(request,env){
+  try{
+    const raw=await request.text();
+    if(raw.length>200)return json({error:"Too large"},413);
+    const body=JSON.parse(raw||"{}");
+    if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).length!==0)
+      return json({error:"Invalid input"},400);
+    const now=Date.now();
+    const response=await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens",{
+      method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
+      headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
+      body:JSON.stringify({uses:1,expireTime:new Date(now+30*60*1000).toISOString(),
+        newSessionExpireTime:new Date(now+60*1000).toISOString(),
+        bidiGenerateContentSetup:{model:"models/"+LIVE_MODEL,generationConfig:{responseModalities:["AUDIO"]}}})
+    });
+    if(!response.ok)return json({error:"Live token unavailable",upstream_status:response.status},502);
+    const token=await response.json();
+    if(typeof token.name!=="string"||!/^auth[_Tt]okens\/[A-Za-z0-9._~+\/=-]{8,2048}$/.test(token.name))
+      return json({error:"Invalid Live token response"},502);
+    return json({token:token.name,model:LIVE_MODEL,expires_in_seconds:1800});
+  }catch{return json({error:"Live token request failed"},502);}
+}
 
 const SAFE_KEYS=new Set("0123456789.+-*/=C".split(""));
 async function calculatorPlan(request,env){
