@@ -202,11 +202,15 @@ public final class LiveVoiceService extends Service {
   RemoteInput remote=new RemoteInput.Builder(TEXT_KEY).setLabel("اكتب طلبك أو تابع المحادثة").build();
   Notification.Action write=new Notification.Action.Builder(android.R.drawable.ic_menu_edit,"اكتب للمساعد",textPending).addRemoteInput(remote).build();
   Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-    .setContentTitle("Alnmaa Live — جلسة صوتية").setContentText(message)
+    .setContentTitle(screenSharing()?"Alnmaa Live — صوت ومشاركة شاشة":"Alnmaa Live — جلسة صوتية").setContentText(message)
     .setContentIntent(openIntent()).setOngoing(true).setOnlyAlertOnce(true)
     .addAction(write);
+  if(screenSharing()){
+   PendingIntent stopScreen=PendingIntent.getService(this,205,new Intent(this,LiveVoiceService.class).setAction(SCREEN_STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+   builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"إيقاف الشاشة",stopScreen).build());
+  }
   String taskId=pendingTaskId();
-  if(!taskId.isEmpty()){
+  if(!taskId.isEmpty()&&!screenSharing()){
    Intent reviewIntent=new Intent(this,LiveVoiceActivity.class)
     .setData(android.net.Uri.parse("alnmaa-live://review/"+taskId)).putExtra("review_id",taskId)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -221,6 +225,17 @@ public final class LiveVoiceService extends Service {
   KeyguardManager k=getSystemService(KeyguardManager.class);return k!=null&&!k.isKeyguardLocked();
  }
  @Override public int onStartCommand(Intent intent,int flags,int id){
+  if(intent!=null&&SCREEN_STOP.equals(intent.getAction())){
+   if(active)stopScreen(true);else stopSelf();return START_NOT_STICKY;
+  }
+  if(intent!=null&&SCREEN_START.equals(intent.getAction())){
+   if(!active){stopSelf();return START_NOT_STICKY;}
+   if(ready&&unlocked()&&sessionNonce.equals(intent.getStringExtra(NONCE))){
+    Intent grant=Build.VERSION.SDK_INT>=33?intent.getParcelableExtra(SCREEN_GRANT,Intent.class):intent.getParcelableExtra(SCREEN_GRANT);
+    startScreen(grant);
+   }
+   return START_NOT_STICKY;
+  }
   if(intent!=null&&TEXT.equals(intent.getAction())){
    if(!active){stopSelf();return START_NOT_STICKY;}
    if(!sessionNonce.equals(intent.getStringExtra(NONCE))||!unlocked()){publish("افتح قفل الهاتف لإرسال طلب مكتوب.");return START_NOT_STICKY;}
