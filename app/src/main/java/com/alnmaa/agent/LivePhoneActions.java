@@ -21,6 +21,54 @@ final class LivePhoneActions {
   RoleManager r=Build.VERSION.SDK_INT>=29?c.getSystemService(RoleManager.class):null;
   return k!=null&&!k.isKeyguardLocked()&&r!=null&&r.isRoleHeld(RoleManager.ROLE_ASSISTANT);
  }
+ static String mediaVolume(Context c){
+  android.media.AudioManager audio=c.getSystemService(android.media.AudioManager.class);
+  if(audio==null)return "volume_unavailable";
+  try{
+   int max=audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+   int current=audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+   return max>0?"media_volume_percent:"+Math.round(100f*current/max):"volume_unavailable";
+  }catch(RuntimeException ex){return "volume_unavailable";}
+ }
+ static String setMediaVolume(Context c,String raw){
+  if(raw==null||!raw.matches("[0-9]{1,3}"))return "invalid_volume";
+  int percent=Integer.parseInt(raw);
+  if(percent>100)return "invalid_volume";
+  android.media.AudioManager audio=c.getSystemService(android.media.AudioManager.class);
+  if(audio==null)return "volume_unavailable";
+  try{
+   if(audio.isVolumeFixed())return "volume_fixed";
+   int max=audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+   if(max<=0)return "volume_unavailable";
+   int wanted=Math.round(max*percent/100f);
+   audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,wanted,android.media.AudioManager.FLAG_SHOW_UI);
+   int actual=audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+   int actualPercent=Math.round(100f*actual/max);
+   return (actual==wanted?"volume_verified_percent:":"volume_limited_percent:")+actualPercent;
+  }catch(RuntimeException ex){return "volume_change_unavailable";}
+ }
+ static String battery(Context c){
+  android.os.BatteryManager b=c.getSystemService(android.os.BatteryManager.class);
+  if(b==null)return "battery_unavailable";
+  try{
+   int level=b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+   if(level<0||level>100)return "battery_unavailable";
+   return "battery_percent:"+level+";charging:"+b.isCharging();
+  }catch(RuntimeException ex){return "battery_unavailable";}
+ }
+ static String settings(Context c,String page){
+  String action;
+  switch(page){
+   case "wifi":action=android.provider.Settings.ACTION_WIFI_SETTINGS;break;
+   case "bluetooth":action=android.provider.Settings.ACTION_BLUETOOTH_SETTINGS;break;
+   case "display":action=android.provider.Settings.ACTION_DISPLAY_SETTINGS;break;
+   case "sound":action=android.provider.Settings.ACTION_SOUND_SETTINGS;break;
+   case "battery":action=android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS;break;
+   case "general":action=android.provider.Settings.ACTION_SETTINGS;break;
+   default:return "unsupported_settings_page";
+  }
+  return launch(c,new Intent(action),"settings_open_requested_not_verified");
+ }
  static String timer(Context c,String raw){
   if(!raw.matches("[0-9]{1,5}"))return "invalid_timer_duration";
   int seconds=Integer.parseInt(raw);
