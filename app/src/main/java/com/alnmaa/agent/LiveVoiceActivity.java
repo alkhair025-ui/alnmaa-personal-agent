@@ -18,7 +18,7 @@ public final class LiveVoiceActivity extends Activity {
  private EditText typed;
  private Button send;
  private String reviewRequested="",displayedTaskId="";
- private Button start,stop,review,discard;
+ private Button start,stop,review,discard,floating;
  private boolean visible=false,pendingLaunch=false,shortcutConsumed=false;
  private final Runnable refresh=new Runnable(){public void run(){
   if(!visible||isFinishing()||isDestroyed())return;
@@ -27,6 +27,7 @@ public final class LiveVoiceActivity extends Activity {
   start.setEnabled(!running);
   stop.setEnabled(running);
   send.setEnabled(running);
+  floating.setEnabled(running);
   String transcript=LiveVoiceService.conversationText();
   String display=transcript.isEmpty()?"لا توجد محادثة بعد.":transcript;
   if(!renderedHistory.equals(display)){
@@ -58,6 +59,19 @@ public final class LiveVoiceActivity extends Activity {
   start=new Button(this);start.setText("ابدأ المحادثة المباشرة");start.setOnClickListener(v->confirmStart());root.addView(start);
   Switch auto=new Switch(this);auto.setText("بدء Live عند استدعاء المساعد بعد الموافقة الأولى");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());root.addView(auto);
   stop=new Button(this);stop.setText("إيقاف الميكروفون والمحادثة");stop.setOnClickListener(v->{stop.setEnabled(false);stopService(new Intent(this,LiveVoiceService.class));});root.addView(stop);
+  floating=new Button(this);floating.setText("إظهار لوحة Live فوق التطبيقات");floating.setOnClickListener(v->{
+   if(!LiveVoiceService.running)return;
+   if(!android.provider.Settings.canDrawOverlays(this)){
+    new AlertDialog.Builder(this).setTitle("اللوحة العائمة الاختيارية")
+     .setMessage("يسمح هذا الإذن بإظهار زر النماء والكتابة فوق التطبيقات. لا نقرأ محتوى التطبيقات. بعد منح الإذن ارجع واضغط الزر مرة ثانية.")
+     .setNegativeButton("إلغاء",null).setPositiveButton("فتح الإعدادات",(d,w)->{
+      try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));}
+      catch(RuntimeException e){Toast.makeText(this,"تعذر فتح إعدادات الإذن.",Toast.LENGTH_SHORT).show();}
+     }).show();
+   }else if(LiveVoiceService.showFloating())finish();
+   else Toast.makeText(this,"تعذر إظهار اللوحة؛ تأكد من استمرار الجلسة.",Toast.LENGTH_SHORT).show();
+  });root.addView(floating);
+  Button hideFloating=new Button(this);hideFloating.setText("إخفاء اللوحة العائمة");hideFloating.setOnClickListener(v->LiveVoiceService.hideFloating());root.addView(hideFloating);
   Button leave=new Button(this);leave.setText("العودة للتطبيقات — المحادثة تبقى فعّالة");leave.setOnClickListener(v->finish());root.addView(leave);
   task=new TextView(this);task.setPadding(0,24,0,12);root.addView(task);
   review=new Button(this);review.setText("مراجعة المهمة وتنفيذها");review.setOnClickListener(v->openReview(displayedTaskId));root.addView(review);
