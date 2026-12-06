@@ -5,7 +5,7 @@ const json = (data, status = 200) => Response.json(data, {
 export default {
   async fetch(request, env) {
     if (request.method === "GET")
-      return json({ service: "Alnmaa Agent", semantic_router: 2, provider: "gemini", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
+      return json({ service: "Alnmaa Agent", semantic_router: 3, provider: "gemini", model: "gemini-3.5-flash-lite", configured: Boolean(env.GEMINI_API_KEY && env.AGENT_TOKEN && env.AGENT_TOKEN.length >= 32) });
     if (request.method !== "POST") return json({ error: "POST required" }, 405);
     if (!env.AGENT_TOKEN || env.AGENT_TOKEN.length < 32)
       return json({ error: "Service not configured" }, 503);
@@ -110,7 +110,7 @@ async function interpret(request,env){
 
 
 async function geminiIntent(env,options){
-  const model="gemini-3.8-flash";
+  const model="gemini-3.5-flash-lite";
   const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
     method:"POST",redirect:"error",
     headers:{"Content-Type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
@@ -121,9 +121,26 @@ async function geminiIntent(env,options){
     }),
     signal:AbortSignal.timeout(25000)
   });
-  if(!r.ok)throw new Error("Gemini request failed");
+  if(!r.ok){
+    // Do not expose the upstream body, prompt or credentials.
+    const messages={
+      400:"Gemini 400: رفض Google إعدادات الطلب أو شروط الوصول.",
+      401:"Gemini 401: لم يقبل Google مفتاح API.",
+      402:"Gemini 402: حساب Google يحتاج مراجعة الرصيد.",
+      403:"Gemini 403: مفتاح Google أو المشروع لا يملك صلاحية الوصول.",
+      404:"Gemini 404: النموذج غير متاح لهذا المفتاح أو المشروع.",
+      429:"Gemini 429: تجاوزت حصة الاستخدام أو حد الطلبات.",
+      503:"Gemini 503: خدمة Google مشغولة مؤقتاً."
+    };
+    console.warn("Gemini upstream HTTP",r.status);
+    return {response:JSON.stringify({action:"unsupported",message:messages[r.status]||("Gemini HTTP "+r.status+": تعذر تنفيذ الطلب.")})};
+  }
   const data=await r.json(),candidate=data.candidates?.[0];
-  if(candidate?.finishReason!=="STOP"||!Array.isArray(candidate.content?.parts))throw new Error("No complete plan");
+  if(candidate?.finishReason!=="STOP"||!Array.isArray(candidate.content?.parts)){
+    const reason=["MAX_TOKENS","SAFETY","RECITATION","STOP"].includes(candidate?.finishReason)?candidate.finishReason:"NO_COMPLETE_RESPONSE";
+    console.warn("Gemini incomplete response",reason);
+    return {response:JSON.stringify({action:"unsupported",message:"Gemini لم يرجع خطة كاملة ("+reason+"). لم يتم تنفيذ أي إجراء."})};
+  }
   const raw=candidate.content.parts.filter(p=>!p.thought&&typeof p.text==="string").map(p=>p.text).join("");
   if(!raw||raw.length>8192)throw new Error("Invalid plan");
   return {response:raw};
