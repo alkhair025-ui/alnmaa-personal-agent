@@ -236,6 +236,43 @@ public class ScreenLabService extends AccessibilityService {
   for(Item item:all){if(navigationCandidate(item))controls.add(item);if(controls.size()==32)break;}
   return controls;
  }
+ /** Live can request one locally matched button in a user-selected, timed lab session.
+  * The model cannot inspect the accessibility tree or execute the click itself. */
+ String proposeLiveButton(String requested,String liveId){
+  if(requested==null||requested.trim().isEmpty()||requested.length()>80)return "invalid_button_label";
+  if(liveId==null||liveId.isEmpty()||!LiveVoiceService.isLiveSession(liveId))return "live_session_unavailable";
+  if(!session()||panel==null)return "screen_lab_consent_required";
+  if(planBusy||voicePending)return "screen_lab_busy";
+  if(!calculator()&&!genericNavigationAllowed())return "app_not_eligible";
+  AccessibilityNodeInfo r=root();if(r==null)return "selected_app_not_visible";
+  List<Item> all=new ArrayList<>();
+  try{collect(r,new int[0],all,new int[]{0});}finally{r.recycle();}
+  String wanted=normalize(requested);
+  List<Item> matches=new ArrayList<>();
+  for(Item item:all){
+   boolean permitted=calculator()?!calcKey(item.label).isEmpty():navigationCandidate(item);
+   if(permitted&&normalize(item.label).equals(wanted))matches.add(item);
+  }
+  if(matches.size()!=1)return matches.isEmpty()?"button_not_found":"button_ambiguous";
+  Item item=matches.get(0);long id=++serial;planBusy=true;
+  clearChoices();status.setText("طلب Live: "+item.label+"\nراجع الضغطة قبل تنفيذها.");
+  Button yes=new Button(this);yes.setText("تنفيذ الضغطة");
+  yes.setOnClickListener(v->{
+   if(id!=serial||!planBusy||!session())return;
+   clearChoices();
+   h.postDelayed(()->{
+    if(id!=serial||!session()||!planBusy)return;
+    boolean permitted=LiveVoiceService.isLiveSession(liveId)&&
+      (calculator()?!calcKey(item.label).isEmpty():genericNavigationAllowed()&&navigationCandidate(item));
+    boolean ok=permitted&&verifiedClick(item);
+    planError(id,ok?"تم طلب الضغط؛ تحقق من النتيجة.":"تغيرت الجلسة أو الشاشة؛ لم يتم الضغط.");
+   },220);
+  });choices.addView(yes);
+  Button no=new Button(this);no.setText("إلغاء");no.setOnClickListener(v->planError(id,"تم إلغاء طلب Live"));choices.addView(no);
+  ((View)choices.getTag()).setVisibility(View.VISIBLE);
+  h.postDelayed(()->{if(id==serial&&planBusy)planError(id,"انتهت مهلة تأكيد طلب Live.");},20000);
+  return "button_review_visible_not_clicked";
+ }
  void reviewNavigationInput(long id,String command,int retry){
   if(id!=serial||!session()||!planBusy)return;
   List<Item> list=navigationItems();
