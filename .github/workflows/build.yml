@@ -56,6 +56,7 @@ jobs:
               assert 1000 < len(k) < 30000
               (d/"release.p12").write_bytes(k)
               (d/"password.txt").write_text(p+"\n")
+              (d/"key-password.txt").write_text(p+"\n")
           except Exception:
               raise SystemExit("Invalid signing bundle. No APK signed.")
           PY
@@ -64,7 +65,7 @@ jobs:
           UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p dist
           "$TOOLS/zipalign" -f -v 4 "$UNSIGNED" "$SIGN_DIR/aligned.apk"
-          "$TOOLS/apksigner" sign --ks "$SIGN_DIR/release.p12" --ks-type PKCS12 --ks-key-alias alnmaa --ks-pass "file:$SIGN_DIR/password.txt" --key-pass "file:$SIGN_DIR/password.txt" --out dist/Alnmaa-Agent.apk "$SIGN_DIR/aligned.apk"
+          "$TOOLS/apksigner" sign --ks "$SIGN_DIR/release.p12" --ks-type PKCS12 --ks-key-alias alnmaa --ks-pass "file:$SIGN_DIR/password.txt" --key-pass "file:$SIGN_DIR/key-password.txt" --out dist/Alnmaa-Agent.apk "$SIGN_DIR/aligned.apk"
           "$TOOLS/apksigner" verify --verbose --print-certs dist/Alnmaa-Agent.apk > "$SIGN_DIR/verification.txt"
           cat "$SIGN_DIR/verification.txt"
           EXPECTED="36e39e0e9d6f65c131d438d9ad3d4df012babaa20c623d111f91d602a777ac79"
