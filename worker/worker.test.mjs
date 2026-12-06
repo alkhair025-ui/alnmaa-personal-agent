@@ -56,3 +56,14 @@ test("v2 rejects reply action",async()=>{const r=await worker.fetch(v2("hello"),
 test("v3 sequence cannot contain conversational replies",async()=>{const r=await worker.fetch(v3("multiple commands"),env({action:"sequence",steps:[steps[0],{action:"reply",message:"hi"}]}));assert.equal((await r.json()).action,"unsupported");});
 test("v3 limits reply size",async()=>{const r=await worker.fetch(v3("hello"),env({action:"reply",message:"x".repeat(1001)}));assert.equal((await r.json()).action,"unsupported");});
 test("v3 supports clarification follow-up",async()=>{const history=[{command:"ابعت رسالة لمحمد",question:"شو نص الرسالة؟"}];const r=await worker.fetch(v3("مرحبا",history),env({action:"compose_whatsapp",recipient:"محمد",text:"مرحبا"}));assert.deepEqual(await r.json(),{action:"compose_whatsapp",recipient:"محمد",text:"مرحبا"});});
+
+const navigationControls=[{id:1,label:"Home"},{id:2,label:"Search"}];
+function screenRequest(command,controls=navigationControls,auth=token){return new Request("https://test.invalid/screen-plan",{method:"POST",headers:{Authorization:"Bearer "+auth},body:JSON.stringify({command,controls})});}
+test("screen navigation accepts a visible control ID only",async()=>{const r=await worker.fetch(screenRequest("افتح البحث"),env({action:"click",id:2,extra:"ignored"}));assert.equal(r.status,200);assert.deepEqual(await r.json(),{action:"click",id:2});});
+test("screen navigation rejects invented ID",async()=>{const r=await worker.fetch(screenRequest("open search"),env({action:"click",id:99}));assert.equal((await r.json()).action,"unsupported");});
+test("screen navigation rejects arbitrary actions",async()=>{const r=await worker.fetch(screenRequest("type"),env({action:"type",text:"hello"}));assert.equal((await r.json()).action,"unsupported");});
+test("screen navigation rejects nonintegral ID",async()=>{const r=await worker.fetch(screenRequest("open search"),env({action:"click",id:1.5}));assert.equal((await r.json()).action,"unsupported");});
+test("screen navigation rejects nonsequential control IDs",async()=>{const r=await worker.fetch(screenRequest("open search",[{id:3,label:"Search"}]),env({action:"click",id:3}));assert.equal(r.status,400);});
+test("screen navigation rejects too many controls",async()=>{const r=await worker.fetch(screenRequest("search",Array.from({length:33},(_,i)=>({id:i+1,label:"Button"}))),env({action:"click",id:1}));assert.equal(r.status,400);});
+test("screen navigation requires authentication",async()=>{const r=await worker.fetch(screenRequest("search",navigationControls,"wrong"),env({action:"click",id:1}));assert.equal(r.status,401);});
+test("screen navigation can ask for clarification",async()=>{const r=await worker.fetch(screenRequest("open it"),env({action:"clarify",message:"Which one?"}));assert.deepEqual(await r.json(),{action:"clarify",message:"Which one?"});});
