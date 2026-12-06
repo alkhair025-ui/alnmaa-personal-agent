@@ -17,7 +17,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** User-started, visible live microphone session. No recordings or transcripts stored. */
+/** User-started, visible live microphone session. Transcripts exist only in session memory. */
 public final class LiveVoiceService extends Service {
  static final String START="com.alnmaa.agent.LIVE_START",STOP="com.alnmaa.agent.LIVE_STOP";
  static final String CHANNEL="alnmaa_live",ERROR_CHANNEL="alnmaa_live_status";
@@ -25,6 +25,8 @@ public final class LiveVoiceService extends Service {
  static volatile String state="متوقف";
  static volatile boolean running=false;
  static volatile String lastUserText="",lastAssistantText="";
+ private static final LiveConversation conversation=new LiveConversation();
+ static String conversationText(){return conversation.render("أنت: ","المساعد: ");}
  private static volatile LiveVoiceService instance;
  private static final String TEXT="com.alnmaa.agent.LIVE_TEXT",TEXT_KEY="live_text",NONCE="session_nonce";
  private String sessionNonce="";
@@ -40,7 +42,7 @@ public final class LiveVoiceService extends Service {
   if(!ready||socket==null){publish("الاتصال غير جاهز. اكتب الطلب مجدداً بعد الاتصال.");return false;}
   try{
    if(!socket.send(new JSONObject().put("realtimeInput",new JSONObject().put("text",text)).toString()))return false;
-   interruptPlayback();lastUserText=text;lastAssistantText="";newOutput=false;publish("تم تمرير النص للمحادثة المباشرة.");return true;
+   interruptPlayback();conversation.message(true,text);lastUserText=text;lastAssistantText="";newOutput=false;publish("تم تمرير النص للمحادثة المباشرة.");return true;
   }catch(Exception ex){return false;}
  }
 
@@ -66,6 +68,7 @@ public final class LiveVoiceService extends Service {
  private volatile int epoch=0;
  private int failures=0;
  private String resumeHandle="";
+ private boolean hadReady=false;
  private final StringBuilder transcript=new StringBuilder();
  private AudioRecord recorder;
  private AudioTrack player;
@@ -126,7 +129,7 @@ public final class LiveVoiceService extends Service {
   if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE){
    state="فعّل إشعارات المحادثة حتى يبقى زر الإيقاف متاحاً.";stopSelf();return START_NOT_STICKY;
   }
-  sessionNonce=UUID.randomUUID().toString();lastUserText="";lastAssistantText="";newOutput=true;
+  sessionNonce=UUID.randomUUID().toString();lastUserText="";lastAssistantText="";newOutput=true;conversation.clear();hadReady=false;
   try{
    if(Build.VERSION.SDK_INT>=30)startForeground(NOTIFICATION,notification("جاري الاتصال..."),ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
    else startForeground(NOTIFICATION,notification("جاري الاتصال..."));
@@ -199,10 +202,11 @@ public final class LiveVoiceService extends Service {
   try{
    JSONObject msg=new JSONObject(text);
    if(msg.has("setupComplete")&&!ready){
-    ready=true;
+    boolean contextUnavailable=hadReady&&resumeHandle.isEmpty();
+    ready=true;hadReady=true;
     main.postDelayed(()->{if(current(e)&&ready)failures=0;},20000);
     if(!startAudio(e,ws)){end("تعذر تشغيل الميكروفون أو الصوت.",true);return;}
-    publish("متصل — الميكروفون يعمل، اضغط إيقاف لإنهاء الجلسة.");
+    publish(contextUnavailable?"متصل مجدداً — قد لا يتذكر المساعد السياق السابق؛ السجل ظاهر دون إعادة تنفيذ الطلبات.":"متصل — الميكروفون يعمل، اضغط إيقاف لإنهاء الجلسة.");
    }
    JSONObject update=msg.optJSONObject("sessionResumptionUpdate");
    if(update!=null&&update.optBoolean("resumable")){
@@ -210,24 +214,25 @@ public final class LiveVoiceService extends Service {
    }
    JSONObject server=msg.optJSONObject("serverContent");
    if(server!=null){
-    if(server.optBoolean("interrupted")){interruptPlayback();newOutput=true;}
+    if(server.optBoolean("interrupted")){interruptPlayback();conversation.finish();newOutput=true;}
     JSONObject out=server.optJSONObject("outputTranscription");
     if(out!=null){
      String chunk=out.optString("text","");
      if(!chunk.isEmpty()){
       if(newOutput){lastAssistantText="";newOutput=false;}
       if(lastAssistantText.length()+chunk.length()<=4000)lastAssistantText+=chunk;
+      conversation.append(false,chunk);
      }
     }
     JSONObject in=server.optJSONObject("inputTranscription");
     if(in!=null){
      String t=in.optString("text","");
-     if(transcript.length()+t.length()<=1200){transcript.append(t);lastUserText=transcript.toString();}
+     if(transcript.length()+t.length()<=1200){transcript.append(t);lastUserText=transcript.toString();conversation.append(true,t);}
      if(in.optBoolean("finished")&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
     }
     if(server.optBoolean("turnComplete")){
      if(stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
-     transcript.setLength(0);newOutput=true;
+     transcript.setLength(0);conversation.finish();newOutput=true;
     }
     JSONObject turn=server.optJSONObject("modelTurn");JSONArray parts=turn==null?null:turn.optJSONArray("parts");
     if(parts!=null&&audioRunning)for(int i=0;i<parts.length();i++){
@@ -361,13 +366,13 @@ public final class LiveVoiceService extends Service {
  }
  private void retry(int e,String message){
   if(!current(e))return;
-  ++epoch;ready=false;WebSocket ws=socket;socket=null;if(ws!=null)ws.cancel();stopAudio();
+  conversation.finish();++epoch;ready=false;WebSocket ws=socket;socket=null;if(ws!=null)ws.cancel();stopAudio();
   if(++failures>3){end(message+" توقف الاستماع.",true);return;}
   publish(message+" إعادة الاتصال "+failures+"/3");
   final int attempt=epoch;main.postDelayed(()->{if(current(attempt))connect();},Math.min(8000,1000L<<failures));
  }
  private void end(String message,boolean error){
-  active=false;running=false;ready=false;++epoch;state=message;lastUserText="";lastAssistantText="";clearTask();resumeHandle="";transcript.setLength(0);seenCalls.clear();
+  active=false;running=false;ready=false;++epoch;state=message;lastUserText="";lastAssistantText="";conversation.clear();clearTask();resumeHandle="";transcript.setLength(0);seenCalls.clear();
   main.removeCallbacksAndMessages(null);WebSocket ws=socket;socket=null;if(ws!=null)ws.cancel();stopAudio();
   stopForeground(STOP_FOREGROUND_REMOVE);
   if(error)try{getSystemService(NotificationManager.class).notify(STATUS_NOTIFICATION,new Notification.Builder(this,ERROR_CHANNEL)
@@ -377,7 +382,7 @@ public final class LiveVoiceService extends Service {
  }
  @Override public void onDestroy(){
   if(active)state="تم إيقاف المحادثة.";
-  if(instance==this)instance=null;lastUserText="";lastAssistantText="";
+  if(instance==this){instance=null;conversation.clear();}lastUserText="";lastAssistantText="";
   active=false;running=false;ready=false;++epoch;clearTask();main.removeCallbacksAndMessages(null);
   if(socket!=null){socket.cancel();socket=null;}stopAudio();network.shutdownNow();http.dispatcher().cancelAll();
   if(screenOff!=null)try{unregisterReceiver(screenOff);}catch(Exception ignored){}

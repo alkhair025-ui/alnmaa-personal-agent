@@ -12,7 +12,9 @@ import java.util.ArrayList;
 /** A visible start/stop surface. Leaving this activity does not stop the live service. */
 public final class LiveVoiceActivity extends Activity {
  private final Handler ui=new Handler(Looper.getMainLooper());
- private TextView state,task,lastUser,lastAssistant;
+ private TextView state,task,history;
+ private ScrollView historyScroll;
+ private String renderedHistory="";
  private EditText typed;
  private Button send;
  private boolean reviewRequested=false;
@@ -25,8 +27,13 @@ public final class LiveVoiceActivity extends Activity {
   start.setEnabled(!running);
   stop.setEnabled(running);
   send.setEnabled(running);
-  lastUser.setText(LiveVoiceService.lastUserText.isEmpty()?"":"أنت: "+LiveVoiceService.lastUserText);
-  lastAssistant.setText(LiveVoiceService.lastAssistantText.isEmpty()?"":"المساعد: "+LiveVoiceService.lastAssistantText);
+  String transcript=LiveVoiceService.conversationText();
+  String display=transcript.isEmpty()?"لا توجد محادثة بعد.":transcript;
+  if(!renderedHistory.equals(display)){
+   boolean follow=history.getHeight()-historyScroll.getHeight()-historyScroll.getScrollY()<=24;
+   renderedHistory=display;history.setText(display);
+   if(follow)historyScroll.post(()->historyScroll.scrollTo(0,Math.max(0,history.getHeight()-historyScroll.getHeight())));
+  }
   String command=LiveVoiceService.peekTask();
   task.setText(command.isEmpty()?"لا توجد مهمة بانتظار المراجعة.":"مهمة مقترحة: "+command);
   review.setEnabled(running&&!command.isEmpty());
@@ -38,10 +45,12 @@ public final class LiveVoiceActivity extends Activity {
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(28,56,28,28);
   root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(0xffeff5f2);
   TextView title=new TextView(this);title.setText("Alnmaa Live");title.setTextSize(30);title.setTextColor(0xff124739);root.addView(title);
-  TextView desc=new TextView(this);desc.setText("ابدأ المحادثة مرة واحدة، ثم انتقل لأي تطبيق. يُبث صوت الميكروفون والنص الذي تكتبه إلى Gemini ضمن الجلسة نفسها. ويمكنك الكتابة من الإشعار. لا تُحفظ التسجيلات داخل التطبيق. أوقف المحادثة بقول وقف المساعد أو من الإشعار أو الزر أدناه. تتوقف الجلسة عند إطفاء الشاشة.");root.addView(desc);
+  TextView desc=new TextView(this);desc.setText("ابدأ المحادثة مرة واحدة، ثم انتقل لأي تطبيق. يُبث صوت الميكروفون والنص الذي تكتبه إلى Gemini ضمن الجلسة نفسها. ويمكنك الكتابة من الإشعار. لا تُحفظ التسجيلات؛ يظهر سجل المحادثة مؤقتاً ويُمسح عند إيقاف الجلسة. أوقف المحادثة بقول وقف المساعد أو من الإشعار أو الزر أدناه. تتوقف الجلسة عند إطفاء الشاشة.");root.addView(desc);
   state=new TextView(this);state.setTextSize(19);state.setPadding(0,24,0,24);root.addView(state);
-  lastUser=new TextView(this);lastUser.setTextIsSelectable(true);root.addView(lastUser);
-  lastAssistant=new TextView(this);lastAssistant.setTextIsSelectable(true);lastAssistant.setTextSize(17);root.addView(lastAssistant);
+  TextView historyLabel=new TextView(this);historyLabel.setText("المحادثة الحالية");historyLabel.setTextSize(18);root.addView(historyLabel);
+  historyScroll=new ScrollView(this);historyScroll.setFillViewport(true);
+  history=new TextView(this);history.setTextIsSelectable(true);history.setTextSize(16);history.setPadding(12,12,12,12);historyScroll.addView(history);
+  root.addView(historyScroll,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,(int)(210*getResources().getDisplayMetrics().density)));
   typed=new EditText(this);typed.setHint("اكتب طلبك أو أكمل المحادثة");typed.setMaxLines(4);typed.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});root.addView(typed);
   send=new Button(this);send.setText("إرسال للمساعد");send.setOnClickListener(v->{if(LiveVoiceService.submitText(typed.getText().toString()))typed.setText("");else android.widget.Toast.makeText(this,"الجلسة غير جاهزة أو الطلب فارغ.",android.widget.Toast.LENGTH_SHORT).show();});root.addView(send);
   start=new Button(this);start.setText("ابدأ المحادثة المباشرة");start.setOnClickListener(v->confirmStart());root.addView(start);
