@@ -1,0 +1,67 @@
+package com.alnmaa.agent;
+
+import java.util.*;
+
+/** Session-only action receipts. Never stores arguments, contacts, message text or audio. */
+final class LiveActionHistory {
+ static final int MAX_CALLS=256,MAX_RECENT=8;
+ static final class Receipt {
+  final String name;
+  final String result;
+  Receipt(String name,String result){this.name=name;this.result=result;}
+ }
+ private final Map<String,Receipt> calls=new LinkedHashMap<>();
+ private final ArrayDeque<Receipt> recent=new ArrayDeque<>();
+ synchronized Receipt find(String id){return calls.get(id);}
+ synchronized boolean reserve(String id,String name){
+  if(calls.containsKey(id)||calls.size()>=MAX_CALLS)return false;
+  calls.put(id,new Receipt(name,"outcome_unknown_do_not_retry"));return true;
+ }
+ synchronized void finish(String id,String result){
+  Receipt before=calls.get(id);
+  if(before==null)return;
+  Receipt receipt=new Receipt(before.name,result);
+  calls.put(id,receipt);
+  if(!actionLabel(receipt.name).isEmpty()){
+   recent.addLast(receipt);
+   while(recent.size()>MAX_RECENT)recent.removeFirst();
+  }
+ }
+ synchronized void clear(){calls.clear();recent.clear();}
+ synchronized String summarize(){
+  if(recent.isEmpty())return "no_action_receipts_in_current_session";
+  StringBuilder b=new StringBuilder();
+  for(Receipt r:recent){if(b.length()>0)b.append('\n');b.append(r.name).append(": ").append(r.result);}
+  return b.toString();
+ }
+ synchronized String latestLabel(){
+  Receipt r=recent.peekLast();
+  return r==null?"لا يوجد إجراء سابق في الجلسة":actionLabel(r.name)+" — "+resultLabel(r.result);
+ }
+ private static String actionLabel(String name){
+  switch(name){
+   case "open_app":return "فتح تطبيق";
+   case "start_timer":return "مؤقت";
+   case "web_search":return "بحث على الإنترنت";
+   case "map_search":return "بحث في الخرائط";
+   case "show_alarms":return "عرض المنبهات";
+   case "set_alarm":return "ضبط منبه";
+   case "dial_contact":return "تجهيز الاتصال";
+   case "compose_sms":return "مسودة SMS";
+   case "prepare_whatsapp_draft":return "مسودة واتساب";
+   case "request_phone_task":return "اقتراح مهمة";
+   default:return "";
+  }
+ }
+ private static String resultLabel(String result){
+  if(result.equals("draft_launch_requested_not_sent"))return "طُلب فتح المسودة؛ لم تُرسل";
+  if(result.equals("dialer_requested_not_called"))return "طُلب فتح الاتصال؛ لم يُجرَ الاتصال";
+  if(result.endsWith("_not_verified"))return "طُلب التنفيذ؛ لم يتحقق النظام من النتيجة";
+  if(result.equals("queued_for_user_review_not_executed"))return "اقتُرحت للمراجعة؛ لم تُنفذ";
+  if(result.contains("review")||result.contains("ambiguous"))return "يلزم توضيح أو مراجعة";
+  if(result.startsWith("not_executed"))return "لم يُنفذ الإجراء";
+  if(result.equals("phone_locked"))return "الهاتف مقفل";
+  if(result.equals("outcome_unknown_do_not_retry"))return "النتيجة غير مؤكدة؛ لا تعِد التنفيذ";
+  return "تعذر التنفيذ أو لم يُدعم الطلب";
+ }
+}
