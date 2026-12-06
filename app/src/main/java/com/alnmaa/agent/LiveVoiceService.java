@@ -23,6 +23,10 @@ public final class LiveVoiceService extends Service {
  static final String SCREEN_START="com.alnmaa.agent.LIVE_SCREEN_START",SCREEN_STOP="com.alnmaa.agent.LIVE_SCREEN_STOP",SCREEN_GRANT="projection_grant";
  private volatile LiveScreenCapture screen;
  private volatile long screenGeneration;
+ static String screenStatus(){
+  LiveVoiceService service=instance;LiveScreenCapture capture=service==null?null:service.screen;
+  return capture==null?"مشاركة الشاشة متوقفة":capture.status();
+ }
  static boolean screenSharing(){
   LiveVoiceService service=instance;LiveScreenCapture capture=service==null?null:service.screen;
   return capture!=null&&capture.isActive();
@@ -49,13 +53,13 @@ public final class LiveVoiceService extends Service {
     public boolean canSend(){
      WebSocket ws=socket;return current(e)&&ready&&unlocked()&&screenGeneration==generation&&ws!=null&&ws.queueSize()<32768;
     }
-    public void send(byte[] jpeg){
-     if(!canSend())return;
+    public boolean send(byte[] jpeg){
+     if(!canSend())return false;
      WebSocket ws=socket;
-     if(ws==null||!current(e))return;
-     try{ws.send(new JSONObject().put("realtimeInput",new JSONObject().put("video",
+     if(ws==null||!current(e))return false;
+     try{return ws.send(new JSONObject().put("realtimeInput",new JSONObject().put("video",
       new JSONObject().put("mimeType","image/jpeg").put("data",Base64.encodeToString(jpeg,Base64.NO_WRAP)))).toString());}
-     catch(Exception ignored){}
+     catch(Exception ignored){return false;}
     }
     public void stopped(){main.post(()->{if(current(e)&&screenGeneration==generation)stopScreen(true);});}
    });
@@ -572,7 +576,7 @@ public final class LiveVoiceService extends Service {
       if(chunk==null){needsBuffer=true;continue;}
       // Stable mode trades a small startup delay for better network-jitter tolerance.
       if(needsBuffer||speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING){
-       int bufferMs=stableVoice?240:120;
+       int bufferMs=stableVoice?360:120;
        long deadline=SystemClock.elapsedRealtime()+bufferMs;
        while(playback.current(chunk)&&current(e)&&audioRunning&&
           chunk.pcm.length+playback.sizeBytes()<bufferMs*48&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(8);
