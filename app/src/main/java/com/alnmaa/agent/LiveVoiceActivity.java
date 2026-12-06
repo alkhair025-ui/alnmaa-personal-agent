@@ -12,7 +12,8 @@ import java.util.ArrayList;
 /** A visible start/stop surface. Leaving this activity does not stop the live service. */
 public final class LiveVoiceActivity extends Activity {
  private final Handler ui=new Handler(Looper.getMainLooper());
- private TextView state,task,history,latestAction;
+ private TextView state,task,history,latestAction,voiceState;
+ private Switch stableVoice;
  private ScrollView historyScroll;
  private String renderedHistory="";
  private EditText typed;
@@ -24,6 +25,8 @@ public final class LiveVoiceActivity extends Activity {
   if(!visible||isFinishing()||isDestroyed())return;
   boolean running=LiveVoiceService.running;
   state.setText(LiveVoiceService.state);
+  voiceState.setText(running?LiveVoiceService.voiceStatus():"اختر طريقة المحادثة قبل تشغيلها.");
+  stableVoice.setEnabled(!running);
   latestAction.setText(LiveVoiceService.latestActionLabel());
   start.setEnabled(!running);
   stop.setEnabled(running);
@@ -51,6 +54,13 @@ public final class LiveVoiceActivity extends Activity {
   TextView title=new TextView(this);title.setText("Alnmaa Live");title.setTextSize(30);title.setTextColor(0xff124739);root.addView(title);
   TextView desc=new TextView(this);desc.setText("ابدأ المحادثة مرة واحدة، ثم انتقل لأي تطبيق. يُبث صوت الميكروفون والنص الذي تكتبه إلى Gemini ضمن الجلسة نفسها. ويمكنك الكتابة من الإشعار. لا تُحفظ التسجيلات؛ يظهر سجل المحادثة مؤقتاً ويُمسح عند إيقاف الجلسة. أوقف المحادثة بقول وقف المساعد أو من الإشعار أو الزر أدناه. تتوقف الجلسة عند إطفاء الشاشة.");root.addView(desc);
   state=new TextView(this);state.setTextSize(19);state.setPadding(0,24,0,24);root.addView(state);
+  voiceState=new TextView(this);voiceState.setTextColor(0xff124739);voiceState.setTextSize(14);root.addView(voiceState);
+  stableVoice=new Switch(this);stableVoice.setText("الوضع المستقر — انتظر نهاية رد المساعد");
+  SharedPreferences audioPrefs=getSharedPreferences(LiveVoiceService.AUDIO_PREFS,MODE_PRIVATE);
+  stableVoice.setChecked(audioPrefs.getBoolean(LiveVoiceService.STABLE_VOICE,true));
+  stableVoice.setOnCheckedChangeListener((v,on)->audioPrefs.edit().putBoolean(LiveVoiceService.STABLE_VOICE,on).apply());
+  root.addView(stableVoice);
+  TextView voiceHelp=new TextView(this);voiceHelp.setText("أوقف الجلسة لتغيير الوضع. عند تفعيل الوضع المستقر يتوقف إرسال صوت الميكروفون مؤقتاً أثناء الرد؛ يمكنك الكتابة أو الإيقاف من الإشعار. عند تعطيله يمكنك المقاطعة بالصوت.");voiceHelp.setTextSize(13);root.addView(voiceHelp);
   latestAction=new TextView(this);latestAction.setTextColor(0xff124739);latestAction.setTextSize(14);root.addView(latestAction);
   TextView historyLabel=new TextView(this);historyLabel.setText("المحادثة الحالية");historyLabel.setTextSize(18);root.addView(historyLabel);
   historyScroll=new ScrollView(this);historyScroll.setFillViewport(true);
