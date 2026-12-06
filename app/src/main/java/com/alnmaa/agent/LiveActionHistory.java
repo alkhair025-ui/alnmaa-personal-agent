@@ -50,10 +50,23 @@ final class LiveActionHistory {
    case "compose_sms":return "مسودة SMS";
    case "prepare_whatsapp_draft":return "مسودة واتساب";
    case "request_phone_task":return "اقتراح مهمة";
+   case "set_media_volume":return "تعديل صوت الوسائط";
+   case "get_media_volume":return "قراءة صوت الوسائط";
+   case "get_battery_status":return "قراءة البطارية";
+   case "open_settings":return "فتح الإعدادات";
+   case "propose_screen_button":return "اختيار زر للتنفيذ";
    default:return "";
   }
  }
  private static String resultLabel(String result){
+  if(result.matches("volume_verified_percent:[0-9]{1,3}"))return "تم التحقق من مستوى الصوت: "+result.substring(result.indexOf(':')+1)+"%";
+  if(result.matches("volume_limited_percent:[0-9]{1,3}"))return "المستوى المتاح: "+result.substring(result.indexOf(':')+1)+"%";
+  if(result.matches("media_volume_percent:[0-9]{1,3}"))return "مستوى الصوت: "+result.substring(result.indexOf(':')+1)+"%";
+  if(result.matches("battery_percent:[0-9]{1,3};charging:(true|false)"))return "البطارية: "+result.substring(result.indexOf(':')+1,result.indexOf(';'))+"%"+(result.endsWith("true")?" — قيد الشحن":"");
+  if(result.equals("button_review_visible_not_clicked"))return "بانتظار تأكيد الضغط";
+  if(result.equals("screen_lab_consent_required"))return "اختر التطبيق وأذن بالتنقل أولاً";
+  if(result.equals("button_not_found"))return "لم يُعثر على زر مطابق";
+  if(result.equals("selected_app_not_visible"))return "التطبيق المختار غير ظاهر";
   if(result.equals("draft_launch_requested_not_sent"))return "طُلب فتح المسودة؛ لم تُرسل";
   if(result.equals("dialer_requested_not_called"))return "طُلب فتح الاتصال؛ لم يُجرَ الاتصال";
   if(result.endsWith("_not_verified"))return "طُلب التنفيذ؛ لم يتحقق النظام من النتيجة";
