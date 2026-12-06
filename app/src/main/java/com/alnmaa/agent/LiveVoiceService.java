@@ -23,6 +23,23 @@ public final class LiveVoiceService extends Service {
  static final String SCREEN_START="com.alnmaa.agent.LIVE_SCREEN_START",SCREEN_STOP="com.alnmaa.agent.LIVE_SCREEN_STOP",SCREEN_GRANT="projection_grant";
  private volatile boolean textOnly=false;
  private boolean textAwaiting=false;
+ private boolean chatBound=false;
+ /** Only the visible chat may switch off Live and keep the conversation. Notification stop still ends everything. */
+ static boolean returnToText(){
+  LiveVoiceService service=instance;
+  if(service==null||!service.active||service.textOnly||!service.chatBound)return false;
+  service.stopScreen(false);
+  if(service.floating!=null)service.floating.hide();
+  service.stopAudio();
+  service.textOnly=true;
+  service.textAwaiting=false;
+  service.transcript.setLength(0);
+  service.conversation.finish();
+  service.stopForeground(STOP_FOREGROUND_REMOVE);
+  service.stopSelf();
+  service.publish("محادثة كتابية — الميكروفون والصوت متوقفان.");
+  return true;
+ }
  private long textTurn=0;
  static boolean voiceRunning(){LiveVoiceService service=instance;return service!=null&&service.active&&!service.textOnly;}
  static boolean chatReady(){LiveVoiceService service=instance;return service!=null&&service.active&&service.ready&&service.unlocked();}
@@ -221,8 +238,9 @@ public final class LiveVoiceService extends Service {
  static String latestActionLabel(){return actionHistory.latestLabel();}
  private BroadcastReceiver screenOff;
  private final Binder chatBinder=new Binder();
- @Override public IBinder onBind(Intent i){return chatBinder;}
+ @Override public IBinder onBind(Intent i){chatBound=true;return chatBinder;}
  @Override public boolean onUnbind(Intent i){
+  chatBound=false;
   if(active&&textOnly)end("انتهت المحادثة الكتابية.",false);
   return false;
  }
@@ -311,6 +329,7 @@ public final class LiveVoiceService extends Service {
    return START_NOT_STICKY;
   }
   textOnly=false;textAwaiting=false;
+  stableVoice=getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE).getBoolean(STABLE_VOICE,true);
   if(upgrade){
    if(ready&&socket!=null){if(!startAudio(epoch,socket)){end("تعذر تشغيل الميكروفون أو الصوت.",true);return START_NOT_STICKY;}publish("متصل — الميكروفون يعمل.");}
    else publish("جاري الاتصال بخدمة Live...");
