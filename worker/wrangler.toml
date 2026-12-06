@@ -1,0 +1,11 @@
+name = "alnmaa-agent-ai"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+keep_vars = true
+
+[ai]
+binding = "AI"
+
+[secrets]
+required = ["AGENT_TOKEN", "GEMINI_API_KEY"]
