@@ -17,12 +17,7 @@ final class AppDirectory {
   final List<Entry> entries; final boolean exact;
   Match(List<Entry> e,boolean x){entries=e;exact=x;}
  }
- static String norm(String raw){
-  if(raw==null)return "";
-  return Normalizer.normalize(raw,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)
-   .replaceAll("[\\p{M}\\u0640]","").replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي')
-   .replaceAll("[^\\p{L}\\p{N}]","");
- }
+ static String norm(String raw){return AppNameMatcher.norm(raw);}
  static String knownPackage(String query){
   String n=norm(query);
   if(Arrays.asList("whatsapp","whatsappmessenger","واتساب","وتساب","واتس","وتس","الواتس","الوتس","الواتساب","الوتساب","واتسابمسنجر").contains(n))return "com.whatsapp";
@@ -30,48 +25,69 @@ final class AppDirectory {
   if(Arrays.asList("telegram","تلغرام","تيليغرام","تليغرام","تيلغرام","تليجرام").contains(n))return "org.telegram.messenger";
   if(Arrays.asList("youtube","يوتيوب","اليوتيوب").contains(n))return "com.google.android.youtube";
   if(Arrays.asList("chrome","googlechrome","كروم","غوغلكروم","جوجلكروم").contains(n))return "com.android.chrome";
+  if(Arrays.asList("facebook","فيسبوك").contains(n))return "com.facebook.katana";
+  if(Arrays.asList("messenger","ماسنجر","مسنجر").contains(n))return "com.facebook.orca";
+  if(Arrays.asList("instagram","انستغرام","انستقرام","انستجرام","انستا").contains(n))return "com.instagram.android";
+  if(Arrays.asList("tiktok","تيكتوك","تكتوك").contains(n))return "com.zhiliaoapp.musically";
+  if(Arrays.asList("chatgpt","شاتجيبيتي","تشاتجيبيتي","شاتجبت","تشاتجبت").contains(n))return "com.openai.chatgpt";
+  if(Arrays.asList("gemini","جيميني","جيمني","جمني").contains(n))return "com.google.android.apps.bard";
+  if(Arrays.asList("gmail","جيميل","جيميلغوغل").contains(n))return "com.google.android.gm";
+  if(Arrays.asList("googlemaps","غوغلمابس","جوجلمابس","خرائطغوغل","خرائطجوجل").contains(n))return "com.google.android.apps.maps";
+  if(Arrays.asList("googledrive","غوغلدرايف","جوجلدرايف").contains(n))return "com.google.android.apps.docs";
+  if(Arrays.asList("outlook","اوتلوك").contains(n))return "com.microsoft.office.outlook";
+  if(Arrays.asList("canva","كانفا").contains(n))return "com.canva.editor";
+  if(Arrays.asList("spotify","سبوتيفاي","سبوتفاي").contains(n))return "com.spotify.music";
+  if(Arrays.asList("netflix","نتفليكس","نيتفليكس").contains(n))return "com.netflix.mediaclient";
+  if(Arrays.asList("snapchat","سنابشات","سناب").contains(n))return "com.snapchat.android";
+  if(Arrays.asList("linkedin","لينكدان").contains(n))return "com.linkedin.android";
+  if(Arrays.asList("capcut","كابكت","كابكات").contains(n))return "com.lemon.lvoverseas";
+  if(Arrays.asList("zoom","زووم","زوم").contains(n))return "us.zoom.videomeetings";
   return "";
  }
- static int distance(String a,String b){
-  int[] row=new int[b.length()+1];
-  for(int j=0;j<=b.length();j++)row[j]=j;
-  for(int i=1;i<=a.length();i++){
-   int previous=row[0];row[0]=i;
-   for(int j=1;j<=b.length();j++){int old=row[j];row[j]=Math.min(Math.min(row[j]+1,row[j-1]+1),previous+(a.charAt(i-1)==b.charAt(j-1)?0:1));previous=old;}
-  }
-  return row[b.length()];
+
+ private static final String ALIASES="local_app_aliases_v1";
+ static void remember(Context c,String query,Entry entry){
+  String key=norm(query);if(key.length()<2||key.length()>100)return;
+  android.content.SharedPreferences p=c.getSharedPreferences(ALIASES,Context.MODE_PRIVATE);
+  if(!p.contains(key)&&p.getAll().size()>=128)return;
+  p.edit().putString(key,entry.pkg).apply();
  }
- static Match find(Context c,String query,String knownPackage){
-  String wanted=norm(query);
-  if(wanted.isEmpty()||wanted.length()>100)return new Match(Collections.emptyList(),false);
-  PackageManager pm=c.getPackageManager();
-  Map<String,Entry> apps=new LinkedHashMap<>();
+ static void clearAliases(Context c){c.getSharedPreferences(ALIASES,Context.MODE_PRIVATE).edit().clear().apply();}
+ static List<Entry> list(Context c){
+  PackageManager pm=c.getPackageManager();Map<String,Entry> apps=new LinkedHashMap<>();
   for(ResolveInfo r:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
    if(r.activityInfo==null||r.activityInfo.packageName.equals(c.getPackageName()))continue;
    apps.putIfAbsent(r.activityInfo.packageName,new Entry(r,pm));
   }
+  List<Entry> entries=new ArrayList<>(apps.values());
+  entries.sort(Comparator.comparing((Entry e)->e.label,String.CASE_INSENSITIVE_ORDER).thenComparing(e->e.pkg));
+  return entries;
+ }
+ static Match find(Context c,String query,String knownPackage){
+  String wanted=norm(query);
+  if(wanted.length()<2||wanted.length()>100)return new Match(Collections.emptyList(),false);
+  List<Entry> apps=list(c);
+  String learned=c.getSharedPreferences(ALIASES,Context.MODE_PRIVATE).getString(wanted,"");
+  if(!learned.isEmpty())for(Entry e:apps)if(e.pkg.equals(learned))return new Match(Collections.singletonList(e),true);
   List<Entry> exact=new ArrayList<>();
-  for(Entry e:apps.values()){
-   if(e.pkg.equals(knownPackage)||wanted.equals(norm(e.label)))exact.add(e);
-  }
+  for(Entry e:apps)if(e.pkg.equals(knownPackage)||wanted.equals(norm(e.label)))exact.add(e);
   if(!exact.isEmpty())return new Match(exact,true);
-  // Non-exact matches are suggestions only. Never launch one without a user tap.
-  if(wanted.length()<3)return new Match(Collections.emptyList(),false);
   Map<Entry,Integer> scores=new HashMap<>();
-  for(Entry e:apps.values()){
-   String label=norm(e.label);
-   if(label.length()<3||label.length()>100)continue;
-   int d=distance(wanted,label);
-   if(d<= (wanted.length()>=7?2:1))scores.put(e,d);
-   else if(wanted.length()>=4&&(label.startsWith(wanted)||wanted.startsWith(label))&&Math.abs(label.length()-wanted.length())<=5)scores.put(e,3);
-   else{
-    // Package words sometimes supply the English name for localized labels.
-    for(String word:e.pkg.split("\\."))if(word.length()>=4&&norm(word).equals(wanted)&&!Arrays.asList("android","google","samsung","mobile","app","apps").contains(word))scores.put(e,2);
+  for(Entry e:apps){
+   int score=AppNameMatcher.score(query,e.label);
+   for(String word:e.pkg.split("\\.")){
+    if(word.length()<4||Arrays.asList("android","google","samsung","mobile","app","apps","client","messenger").contains(word))continue;
+    int value=AppNameMatcher.score(query,word);
+    if(value<=5)score=Math.min(score,Math.max(3,value+2));
    }
+   if(score<AppNameMatcher.NONE)scores.put(e,score);
   }
-  List<Entry> suggestions=new ArrayList<>(scores.keySet());
-  suggestions.sort(Comparator.comparingInt((Entry e)->scores.get(e)).thenComparing(e->e.label));
-  if(suggestions.size()>5)suggestions=new ArrayList<>(suggestions.subList(0,5));
-  return new Match(suggestions,false);
+  List<Entry> matches=new ArrayList<>(scores.keySet());
+  matches.sort(Comparator.comparingInt((Entry e)->scores.get(e)).thenComparing(e->e.label).thenComparing(e->e.pkg));
+  // Only a unique strong cross-script match without close competitors may launch.
+  if(!matches.isEmpty()&&scores.get(matches.get(0))==1&&(matches.size()==1||scores.get(matches.get(1))>=4))
+   return new Match(Collections.singletonList(matches.get(0)),true);
+  if(matches.size()>5)matches=new ArrayList<>(matches.subList(0,5));
+  return new Match(matches,false);
  }
 }

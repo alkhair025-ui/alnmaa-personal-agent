@@ -8,7 +8,7 @@ public final class LiveTaskActivity extends MainActivity {
   super.onCreate(b);
   if(b==null){
    String command=getIntent().getStringExtra("command");
-   if(command!=null&&!command.isEmpty()&&command.length()<=600){input.setText(command);say("راجع الأمر المقترح ثم اضغط نفّذ بالذكاء الاصطناعي.");}
+   if(command!=null&&!command.isEmpty()&&command.length()<=600){input.setText(command);String app=AppNameMatcher.simpleOpen(command);if(!app.isEmpty()){getWindow().getDecorView().post(()->{if(!isFinishing()&&!isDestroyed())openNamedApp(app,true);});}else say("راجع الأمر المقترح ثم اضغط نفّذ بالذكاء الاصطناعي.");}
   }
  }
  @Override void onActionLaunched(){finish();}

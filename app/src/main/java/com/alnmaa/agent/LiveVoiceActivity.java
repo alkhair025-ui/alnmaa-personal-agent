@@ -12,7 +12,10 @@ import java.util.ArrayList;
 /** A visible start/stop surface. Leaving this activity does not stop the live service. */
 public final class LiveVoiceActivity extends Activity {
  private final Handler ui=new Handler(Looper.getMainLooper());
- private TextView state,task;
+ private TextView state,task,lastUser,lastAssistant;
+ private EditText typed;
+ private Button send;
+ private boolean reviewRequested=false;
  private Button start,stop,review;
  private boolean visible=false,pendingLaunch=false,shortcutConsumed=false;
  private final Runnable refresh=new Runnable(){public void run(){
@@ -21,6 +24,9 @@ public final class LiveVoiceActivity extends Activity {
   state.setText(LiveVoiceService.state);
   start.setEnabled(!running);
   stop.setEnabled(running);
+  send.setEnabled(running);
+  lastUser.setText(LiveVoiceService.lastUserText.isEmpty()?"":"أنت: "+LiveVoiceService.lastUserText);
+  lastAssistant.setText(LiveVoiceService.lastAssistantText.isEmpty()?"":"المساعد: "+LiveVoiceService.lastAssistantText);
   String command=LiveVoiceService.peekTask();
   task.setText(command.isEmpty()?"لا توجد مهمة بانتظار المراجعة.":"مهمة مقترحة: "+command);
   review.setEnabled(running&&!command.isEmpty());
@@ -28,22 +34,29 @@ public final class LiveVoiceActivity extends Activity {
  }};
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
+  reviewRequested=b==null&&getIntent().getBooleanExtra("review_task",false);
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(28,56,28,28);
   root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(0xffeff5f2);
   TextView title=new TextView(this);title.setText("Alnmaa Live");title.setTextSize(30);title.setTextColor(0xff124739);root.addView(title);
-  TextView desc=new TextView(this);desc.setText("ابدأ المحادثة مرة واحدة، ثم انتقل لأي تطبيق. يُبث صوت الميكروفون إلى Gemini أثناء الجلسة. لا تُحفظ التسجيلات داخل التطبيق. أوقف المحادثة بقول وقف المساعد أو من الإشعار أو الزر أدناه. تتوقف الجلسة عند إطفاء الشاشة.");root.addView(desc);
+  TextView desc=new TextView(this);desc.setText("ابدأ المحادثة مرة واحدة، ثم انتقل لأي تطبيق. يُبث صوت الميكروفون والنص الذي تكتبه إلى Gemini ضمن الجلسة نفسها. ويمكنك الكتابة من الإشعار. لا تُحفظ التسجيلات داخل التطبيق. أوقف المحادثة بقول وقف المساعد أو من الإشعار أو الزر أدناه. تتوقف الجلسة عند إطفاء الشاشة.");root.addView(desc);
   state=new TextView(this);state.setTextSize(19);state.setPadding(0,24,0,24);root.addView(state);
+  lastUser=new TextView(this);lastUser.setTextIsSelectable(true);root.addView(lastUser);
+  lastAssistant=new TextView(this);lastAssistant.setTextIsSelectable(true);lastAssistant.setTextSize(17);root.addView(lastAssistant);
+  typed=new EditText(this);typed.setHint("اكتب طلبك أو أكمل المحادثة");typed.setMaxLines(4);typed.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});root.addView(typed);
+  send=new Button(this);send.setText("إرسال للمساعد");send.setOnClickListener(v->{if(LiveVoiceService.submitText(typed.getText().toString()))typed.setText("");else android.widget.Toast.makeText(this,"الجلسة غير جاهزة أو الطلب فارغ.",android.widget.Toast.LENGTH_SHORT).show();});root.addView(send);
   start=new Button(this);start.setText("ابدأ المحادثة المباشرة");start.setOnClickListener(v->confirmStart());root.addView(start);
   Switch auto=new Switch(this);auto.setText("بدء Live عند استدعاء المساعد بعد الموافقة الأولى");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());root.addView(auto);
   stop=new Button(this);stop.setText("إيقاف الميكروفون والمحادثة");stop.setOnClickListener(v->{stop.setEnabled(false);stopService(new Intent(this,LiveVoiceService.class));});root.addView(stop);
   Button leave=new Button(this);leave.setText("العودة للتطبيقات — المحادثة تبقى فعّالة");leave.setOnClickListener(v->finish());root.addView(leave);
   task=new TextView(this);task.setPadding(0,24,0,12);root.addView(task);
-  review=new Button(this);review.setText("مراجعة المهمة وتنفيذها");review.setOnClickListener(v->{
-   String command=LiveVoiceService.takeTask();
-   if(!command.isEmpty())startActivity(new Intent(this,LiveTaskActivity.class).putExtra("command",command));
-  });root.addView(review);
+  review=new Button(this);review.setText("مراجعة المهمة وتنفيذها");review.setOnClickListener(v->openReview());root.addView(review);
   Button settings=new Button(this);settings.setText("الأوامر والإعدادات السابقة");settings.setOnClickListener(v->startActivity(new Intent(this,MainActivity.class)));root.addView(settings);
   ScrollView scroll=new ScrollView(this);scroll.addView(root);setContentView(scroll);
+ }
+ private void openReview(){
+  if(!visible||isFinishing()||isDestroyed())return;
+  String command=LiveVoiceService.takeTask();
+  if(!command.isEmpty())startActivity(new Intent(this,LiveTaskActivity.class).putExtra("command",command));
  }
  private void confirmStart(){
   if(LiveVoiceService.running)return;
@@ -83,7 +96,7 @@ public final class LiveVoiceActivity extends Activity {
       &&(Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED))launch();
   }
  }
- @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);shortcutConsumed=false;handleShortcut();}
- @Override protected void onResume(){super.onResume();visible=true;ui.removeCallbacks(refresh);ui.post(refresh);if(pendingLaunch)launch();else handleShortcut();}
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);shortcutConsumed=false;reviewRequested=intent.getBooleanExtra("review_task",false);if(visible&&reviewRequested){reviewRequested=false;ui.post(this::openReview);}else handleShortcut();}
+ @Override protected void onResume(){super.onResume();visible=true;ui.removeCallbacks(refresh);ui.post(refresh);if(reviewRequested){reviewRequested=false;ui.post(this::openReview);}else if(pendingLaunch)launch();else handleShortcut();}
  @Override protected void onPause(){visible=false;ui.removeCallbacks(refresh);super.onPause();}
 }

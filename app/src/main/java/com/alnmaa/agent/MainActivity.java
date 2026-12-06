@@ -34,7 +34,7 @@ public class MainActivity extends Activity {
  private TextToSpeech tts; private boolean ttsReady=false, spokenTurn=false, resumed=false, followVoice=true;
  private String speechId=""; private boolean followAfterSpeech=false;
  private final Handler voiceHandler=new Handler(Looper.getMainLooper());
- @Override public void onCreate(Bundle b){super.onCreate(b); if(agentToken.isEmpty())agentToken=AgentSecrets.load(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,64,24,24); l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); l.setBackgroundColor(0xffeff5f2); TextView h=new TextView(this);h.setText("وكيل النماء الشخصي");h.setTextSize(27);h.setTextColor(0xff124739);l.addView(h);Button live=new Button(this);live.setText("Alnmaa Live — محادثة مستمرة");live.setOnClickListener(v->startActivity(new Intent(this,LiveVoiceActivity.class)));l.addView(live);TextView info=new TextView(this);info.setText("V2.0 Live تجريبي — الأوامر التقليدية — اختر النماء مساعداً افتراضياً مرة واحدة. استدعِ المساعد من اختصار Android ليبدأ استقبال الصوت مباشرة. فتح التطبيقات والمنبه والاتصال وSMS المدعومة تعمل من هنا؛ إرسال الرسائل يتطلب التأكيد. الجلسة الصوتية مرئية ويمكن إيقافها؛ للمحادثة بالخلفية استخدم زر Alnmaa Live. عند ربط AI تُرسل أوامرك والسياق التوضيحي المؤقت عبر Cloudflare إلى Gemini لفهمها. لا ترسل معلومات حساسة. التنفيذ حسب إمكانيات Android.");l.addView(info);Button assistant=new Button(this);assistant.setText("تعيين النماء مساعداً افتراضياً");assistant.setOnClickListener(v->chooseAssistant());l.addView(assistant);Button lab=new Button(this);lab.setText("Screen Lab / مختبر الشاشة");l.addView(lab);lab.setOnClickListener(v->startActivity(new Intent(this,ScreenLabActivity.class)));input=new EditText(this);input.setHint("اضبط المنبه الساعة 7 صباحا");l.addView(input);Button voice=new Button(this);voice.setText("أمر صوتي");l.addView(voice);voice.setOnClickListener(v->requestVoice());Button stop=new Button(this);stop.setText("إيقاف المساعد");stop.setOnClickListener(v->stopAssistant());l.addView(stop);Switch follow=new Switch(this);follow.setText("متابعة الحوار صوتياً داخل الجلسة");follow.setChecked(true);follow.setOnCheckedChangeListener((v,on)->{followVoice=on;if(!on){followAfterSpeech=false;voiceHandler.removeCallbacksAndMessages(null);}});l.addView(follow);Button lang=new Button(this);lang.setText("لغة التعرف الصوتي");lang.setOnClickListener(v->voiceLanguage());l.addView(lang);Button config=new Button(this);config.setText("ربط الذكاء الاصطناعي — AGENT_TOKEN");l.addView(config);config.setOnClickListener(v->configureAI());Button run=new Button(this);run.setText("نفّذ بالذكاء الاصطناعي");l.addView(run);run.setOnClickListener(v->{spokenTurn=false;cancelSpeechOutput();askAI(input.getText().toString());});Button local=new Button(this);local.setText("نفّذ الأمر المكتوب");l.addView(local);Button next=new Button(this);next.setText("متابعة الخطوة التالية");next.setOnClickListener(v->reviewNextStep());l.addView(next);Button cancel=new Button(this);cancel.setText("إلغاء الخطوات المتبقية");cancel.setOnClickListener(v->{clearSequence();resetAssistantCommand();say("أُلغيت الخطوات المتبقية.");});l.addView(cancel);local.setOnClickListener(v->{if(!aiBusy){spokenTurn=false;cancelSpeechOutput();routeVoice(input.getText().toString());}});status=new TextView(this);status.setTextSize(18);l.addView(status);TextView examples=new TextView(this);examples.setText("أمثلة:\nاتصل بمحمد\nحطلي منبه الساعة 6:30 الصبح\nابعت SMS لمحمد: سأصل بعد قليل\nاستخدم اسماً مطابقاً لجهات الاتصال أو رقماً مباشراً.");l.addView(examples);ScrollView sc=new ScrollView(this);sc.addView(l);setContentView(sc);initSpeechOutput();}
+ @Override public void onCreate(Bundle b){super.onCreate(b); if(agentToken.isEmpty())agentToken=AgentSecrets.load(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,64,24,24); l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); l.setBackgroundColor(0xffeff5f2); TextView h=new TextView(this);h.setText("وكيل النماء الشخصي");h.setTextSize(27);h.setTextColor(0xff124739);l.addView(h);Button live=new Button(this);live.setText("Alnmaa Live — محادثة مستمرة");live.setOnClickListener(v->startActivity(new Intent(this,LiveVoiceActivity.class)));l.addView(live);Button aliases=new Button(this);aliases.setText("مسح أسماء التطبيقات المتعلّمة");aliases.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("مسح الأسماء المتعلّمة؟").setNegativeButton("إلغاء",null).setPositiveButton("مسح",(d,w)->{AppDirectory.clearAliases(this);say("تم مسح الأسماء المخصصة فقط.");}).show());l.addView(aliases);TextView info=new TextView(this);info.setText("V2.0 Live تجريبي — الأوامر التقليدية — اختر النماء مساعداً افتراضياً مرة واحدة. استدعِ المساعد من اختصار Android ليبدأ استقبال الصوت مباشرة. فتح التطبيقات والمنبه والاتصال وSMS المدعومة تعمل من هنا؛ إرسال الرسائل يتطلب التأكيد. الجلسة الصوتية مرئية ويمكن إيقافها؛ للمحادثة بالخلفية استخدم زر Alnmaa Live. عند ربط AI تُرسل أوامرك والسياق التوضيحي المؤقت عبر Cloudflare إلى Gemini لفهمها. لا ترسل معلومات حساسة. التنفيذ حسب إمكانيات Android.");l.addView(info);Button assistant=new Button(this);assistant.setText("تعيين النماء مساعداً افتراضياً");assistant.setOnClickListener(v->chooseAssistant());l.addView(assistant);Button lab=new Button(this);lab.setText("Screen Lab / مختبر الشاشة");l.addView(lab);lab.setOnClickListener(v->startActivity(new Intent(this,ScreenLabActivity.class)));input=new EditText(this);input.setHint("اضبط المنبه الساعة 7 صباحا");l.addView(input);Button voice=new Button(this);voice.setText("أمر صوتي");l.addView(voice);voice.setOnClickListener(v->requestVoice());Button stop=new Button(this);stop.setText("إيقاف المساعد");stop.setOnClickListener(v->stopAssistant());l.addView(stop);Switch follow=new Switch(this);follow.setText("متابعة الحوار صوتياً داخل الجلسة");follow.setChecked(true);follow.setOnCheckedChangeListener((v,on)->{followVoice=on;if(!on){followAfterSpeech=false;voiceHandler.removeCallbacksAndMessages(null);}});l.addView(follow);Button lang=new Button(this);lang.setText("لغة التعرف الصوتي");lang.setOnClickListener(v->voiceLanguage());l.addView(lang);Button config=new Button(this);config.setText("ربط الذكاء الاصطناعي — AGENT_TOKEN");l.addView(config);config.setOnClickListener(v->configureAI());Button run=new Button(this);run.setText("نفّذ بالذكاء الاصطناعي");l.addView(run);run.setOnClickListener(v->{spokenTurn=false;cancelSpeechOutput();askAI(input.getText().toString());});Button local=new Button(this);local.setText("نفّذ الأمر المكتوب");l.addView(local);Button next=new Button(this);next.setText("متابعة الخطوة التالية");next.setOnClickListener(v->reviewNextStep());l.addView(next);Button cancel=new Button(this);cancel.setText("إلغاء الخطوات المتبقية");cancel.setOnClickListener(v->{clearSequence();resetAssistantCommand();say("أُلغيت الخطوات المتبقية.");});l.addView(cancel);local.setOnClickListener(v->{if(!aiBusy){spokenTurn=false;cancelSpeechOutput();routeVoice(input.getText().toString());}});status=new TextView(this);status.setTextSize(18);l.addView(status);TextView examples=new TextView(this);examples.setText("أمثلة:\nاتصل بمحمد\nحطلي منبه الساعة 6:30 الصبح\nابعت SMS لمحمد: سأصل بعد قليل\nاستخدم اسماً مطابقاً لجهات الاتصال أو رقماً مباشراً.");l.addView(examples);ScrollView sc=new ScrollView(this);sc.addView(l);setContentView(sc);initSpeechOutput();}
  void chooseAssistant(){
   try{
    if(Build.VERSION.SDK_INT>=29){
@@ -158,15 +158,7 @@ public class MainActivity extends Activity {
  }
  String appName(String x){return alarmWords(x).toLowerCase(Locale.ROOT);}
  String compactAppName(String x){return appName(x).replaceAll("[\\p{P}\\p{Z}\\s]","");}
- String knownAppPackage(String name){
-  String n=compactAppName(name);
-  if(Arrays.asList("whatsapp","whatsappmessenger","واتساب","وتساب","واتس","وتس","الواتس","الوتس","الواتساب","الوتساب","واتسابمسنجر").contains(n))return "com.whatsapp";
-  if(Arrays.asList("whatsappbusiness","واتساببزنس","وتساببزنس","واتسبيزنس","واتساباعمال","واتسابالاعمال").contains(n))return "com.whatsapp.w4b";
-  if(Arrays.asList("telegram","تلغرام","تيليغرام","تليغرام","تيلغرام","تليجرام").contains(n))return "org.telegram.messenger";
-  if(Arrays.asList("youtube","يوتيوب","اليوتيوب").contains(n))return "com.google.android.youtube";
-  if(Arrays.asList("chrome","googlechrome","كروم","غوغلكروم","جوجلكروم").contains(n))return "com.android.chrome";
-  return "";
- }
+ String knownAppPackage(String name){return AppDirectory.knownPackage(name);}
  boolean isWhatsAppPackage(String pkg){return "com.whatsapp".equals(pkg)||"com.whatsapp.w4b".equals(pkg);}
  void noteWhatsAppLaunch(String pkg){
   if(isWhatsAppPackage(pkg)){recentWhatsApp=pkg;recentWhatsAppAt=SystemClock.elapsedRealtime();}
@@ -177,20 +169,31 @@ public class MainActivity extends Activity {
   return age>=0&&age<120000&&isWhatsAppPackage(recentWhatsApp)?recentWhatsApp:"";
  }
  boolean tryOpenApp(String raw){
-  Matcher q=Pattern.compile("^(?:افتح|افتحلي|افتح لي|open|launch)\\s+(.+)$",Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE).matcher(appName(raw));
-  if(!q.matches())return false;
-  String wanted=q.group(1).replaceFirst("^(?:تطبيق|app)\\s+","").trim();
-  String known=knownAppPackage(wanted);
-  AppDirectory.Match match=AppDirectory.find(this,wanted,known);
-  if(match.entries.isEmpty()){say("لم أجد تطبيقاً مطابقاً. جرّب اسمه أو جزءاً منه.");return true;}
+  String wanted=AppNameMatcher.simpleOpen(raw);
+  return !wanted.isEmpty()&&openNamedApp(wanted,true);
+ }
+ boolean openNamedApp(String wanted,boolean allowPicker){
+  AppDirectory.Match match=AppDirectory.find(this,wanted,knownAppPackage(wanted));
+  if(match.entries.isEmpty()&&!allowPicker)return false;
+  clearClarifications();
   if(match.exact&&match.entries.size()==1){openDirectoryEntry(match.entries.get(0));return true;}
-  final int generation=commandGeneration;
-  String[] labels=new String[match.entries.size()];
-  for(int i=0;i<labels.length;i++)labels[i]=match.entries.get(i).label+" ("+match.entries.get(i).pkg+")";
-  new AlertDialog.Builder(this).setTitle("أي تطبيق تقصد؟")
-   .setItems(labels,(d,w)->{if(generation==commandGeneration&&!isFinishing()&&!isDestroyed())openDirectoryEntry(match.entries.get(w));})
-   .setNegativeButton("إلغاء",null).show();
+  showAppChoices(wanted,match.entries.isEmpty()?AppDirectory.list(this):match.entries,match.entries.isEmpty());
   return true;
+ }
+ void showAppChoices(String wanted,List<AppDirectory.Entry> entries,boolean all){
+  if(entries.isEmpty()){say("لم أجد تطبيقات متاحة للفتح.");return;}
+  final int generation=commandGeneration;
+  String[] labels=new String[entries.size()];
+  for(int i=0;i<labels.length;i++)labels[i]=entries.get(i).label+" ("+entries.get(i).pkg+")";
+  AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(all?"اختر التطبيق المقصود بـ "+wanted:"أي تطبيق تقصد؟ — "+wanted)
+   .setItems(labels,(dialog,i)->{
+    if(generation!=commandGeneration||isFinishing()||isDestroyed())return;
+    KeyguardManager guard=getSystemService(KeyguardManager.class);
+    if(guard==null||guard.isKeyguardLocked())return;
+    AppDirectory.Entry entry=entries.get(i);AppDirectory.remember(this,wanted,entry);openDirectoryEntry(entry);
+   }).setNegativeButton("إلغاء",null);
+  if(!all)builder.setNeutralButton("كل التطبيقات",(dialog,w)->{if(generation==commandGeneration&&!isFinishing()&&!isDestroyed())showAppChoices(wanted,AppDirectory.list(this),true);});
+  builder.show();say("اختر التطبيق مرة واحدة، وسأتذكر الاسم الذي تستخدمه.");
  }
  void openDirectoryEntry(AppDirectory.Entry entry){
   KeyguardManager guard=getSystemService(KeyguardManager.class);
@@ -229,11 +232,13 @@ public class MainActivity extends Activity {
  void askAI(String raw){
   if(isStopCommand(raw)){stopAssistant();return;}
   if(aiBusy)return;
-  if(agentToken.isEmpty()){configureAI();return;}
-  String command=raw.trim();
+  String command=raw==null?"":raw.trim();
   if(continuationCommand(command)){reviewNextStep();return;}
   if(command.isEmpty()||command.length()>600){say("اكتب أمراً بطول لا يتجاوز 600 حرف.");return;}
   clearSequence();
+  String simple=AppNameMatcher.simpleOpen(command);
+  if(!simple.isEmpty()&&openNamedApp(simple,agentToken.isEmpty()))return;
+  if(agentToken.isEmpty()){configureAI();return;}
   final String token=agentToken;
   final JSONArray prior=clarificationHistory();
   final int generation=++commandGeneration;
@@ -273,6 +278,8 @@ public class MainActivity extends Activity {
     clearClarifications();say("رد غير صالح من السيرفر.");return;
    }
    String message=((String)raw).trim();
+   String named=AppNameMatcher.simpleOpen(command);
+   if(!named.isEmpty()&&("clarify".equals(action)||"unsupported".equals(action))){openNamedApp(named,true);return;}
    if(action.equals("clarify")){
     try{
      clarificationHistory();
@@ -367,7 +374,7 @@ public class MainActivity extends Activity {
   KeyguardManager k=getSystemService(KeyguardManager.class);
   if(k==null||k.isKeyguardLocked()||isFinishing()||isDestroyed()){say("افتح قفل الهاتف أولاً.");return;}
   switch(action){
-   case "open_app":tryOpenApp("افتح "+required(p,"app",100));break;
+   case "open_app":openNamedApp(required(p,"app",100),true);break;
    case "web_search":{
     Uri uri=Uri.parse("https://www.google.com/search").buildUpon().appendQueryParameter("q",required(p,"query",500)).build();
     launch(new Intent(Intent.ACTION_VIEW,uri),"تم طلب فتح نتائج البحث.");break;
@@ -468,7 +475,41 @@ public class MainActivity extends Activity {
  m=Pattern.compile("^(?:ابعت|ابعث|أرسل|ارسل)\\s+(?:SMS|sms|رسالة نصية)\\s+ل?(.+?)\\s*[:：]\\s*(.+)$",Pattern.DOTALL).matcher(s);if(m.matches()){String who=m.group(1).trim(),msg=m.group(2);resolve(who,num->withPermission(Manifest.permission.SEND_SMS,()->new AlertDialog.Builder(this).setTitle("تأكيد إرسال SMS").setMessage(num+"\n"+msg).setNegativeButton("إلغاء",null).setPositiveButton("إرسال",(d,w)->send(num,msg)).show()));return;}say("الأمر غير مدعوم حالياً. استخدم أحد الأمثلة.");}
  void setAlarm(int h,int n){try{Intent i=new Intent(AlarmClock.ACTION_SET_ALARM);i.putExtra(AlarmClock.EXTRA_HOUR,h);i.putExtra(AlarmClock.EXTRA_MINUTES,n);i.putExtra(AlarmClock.EXTRA_SKIP_UI,true);startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));say("تم إرسال طلب ضبط المنبه عند "+String.format(Locale.ROOT,"%02d:%02d",h,n)+"؛ تحقق من تطبيق الساعة.");actionLaunched();}catch(Exception e){say("تعذر ضبط المنبه.");}}
  interface NumberAction{void accept(String n);}
- void resolve(String who,NumberAction a){String n=digits(who).replaceAll("[ ()-]", "");if(n.matches("\\+?[0-9]{7,15}")){a.accept(n);return;}withPermission(Manifest.permission.READ_CONTACTS,()->{Set<String> numbers=new LinkedHashSet<>();String[] cols={ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER};try(Cursor c=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,cols,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" = ?",new String[]{who},null)){if(c!=null)while(c.moveToNext()){String x=digits(c.getString(1)).replaceAll("[ ()-]", "");if(x.matches("\\+?[0-9]{7,15}"))numbers.add(x);}}catch(Exception e){say("تعذر قراءة جهات الاتصال");return;}if(numbers.size()!=1){say(numbers.isEmpty()?"لم أجد اسماً مطابقاً؛ اكتب الرقم أو الاسم الكامل.":"أكثر من رقم مطابق؛ اكتب الرقم المطلوب.");return;}a.accept(numbers.iterator().next());});}
+ void resolve(String who,NumberAction a){
+  String n=digits(who).replaceAll("[ ()-]","");
+  if(n.matches("\\+?[0-9]{7,15}")){a.accept(n);return;}
+  final int generation=commandGeneration;
+  withPermission(Manifest.permission.READ_CONTACTS,()->{
+   if(generation!=commandGeneration||isFinishing()||isDestroyed())return;
+   KeyguardManager guard=getSystemService(KeyguardManager.class);
+   if(guard==null||guard.isKeyguardLocked()){say("افتح قفل الهاتف أولاً.");return;}
+   if(AppNameMatcher.norm(who).length()<2){say("اذكر اسم جهة الاتصال أو رقمها.");return;}
+   Map<String,String> exact=new LinkedHashMap<>(),candidates=new LinkedHashMap<>();
+   Map<String,Integer> scores=new HashMap<>();
+   String[] cols={ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER};
+   try(Cursor c=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,cols,null,null,null)){
+    if(c!=null)while(c.moveToNext()){
+     String name=c.getString(0),raw=c.getString(1);if(name==null||raw==null)continue;
+     String number=digits(raw).replaceAll("[ ()-]","");if(!number.matches("\\+?[0-9]{7,15}"))continue;
+     String label=name+" — "+number;int score=AppNameMatcher.score(who,name);
+     if(score==0){exact.putIfAbsent(number,label);continue;}
+     for(String word:name.split("\\s+")){int partial=AppNameMatcher.score(who,word);if(partial<=3)score=Math.min(score,Math.max(2,partial+1));}
+     if(score<AppNameMatcher.NONE&&(!scores.containsKey(number)||score<scores.get(number))){scores.put(number,score);candidates.put(number,label);}
+    }
+   }catch(Exception e){say("تعذر قراءة جهات الاتصال.");return;}
+   if(exact.size()==1){a.accept(exact.keySet().iterator().next());return;}
+   List<String> numbers=new ArrayList<>(exact.isEmpty()?candidates.keySet():exact.keySet());
+   Map<String,String> display=exact.isEmpty()?candidates:exact;
+   if(exact.isEmpty())numbers.sort(Comparator.comparingInt((String x)->scores.get(x)).thenComparing(display::get));
+   if(numbers.isEmpty()){say("لم أجد جهة اتصال قريبة من الاسم. اذكر جزءاً آخر من الاسم أو الرقم.");return;}
+   final List<String> choices=numbers.size()>12?new ArrayList<>(numbers.subList(0,12)):numbers;
+   String[] labels=new String[choices.size()];for(int i=0;i<labels.length;i++)labels[i]=display.get(choices.get(i));
+   new AlertDialog.Builder(this).setTitle("تأكد من جهة الاتصال").setItems(labels,(dialog,i)->{
+    KeyguardManager k=getSystemService(KeyguardManager.class);
+    if(generation==commandGeneration&&!isFinishing()&&!isDestroyed()&&k!=null&&!k.isKeyguardLocked())a.accept(choices.get(i));
+   }).setNegativeButton("إلغاء",null).show();
+  });
+ }
  void send(String num,String msg){try{SmsManager sm=getSystemService(SmsManager.class);if(sm==null){say("خدمة SMS غير متاحة");return;}if(sm.divideMessage(msg).size()!=1){say("الرسالة طويلة؛ النسخة التجريبية تدعم جزءاً واحداً فقط.");return;}smsAction=getPackageName()+".SMS."+UUID.randomUUID();receiver=new BroadcastReceiver(){public void onReceive(Context c,Intent i){say(getResultCode()==RESULT_OK?"أكد النظام إرسال الرسالة (ليس استلامها).":"فشل إرسال الرسالة: "+getResultCode());unregisterReceiver(this);receiver=null;}};if(Build.VERSION.SDK_INT>=33)registerReceiver(receiver,new IntentFilter(smsAction),Context.RECEIVER_NOT_EXPORTED);else registerReceiver(receiver,new IntentFilter(smsAction));PendingIntent pi=PendingIntent.getBroadcast(this,0,new Intent(smsAction).setPackage(getPackageName()),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_ONE_SHOT);sm.sendTextMessage(num,null,msg,pi,null);say("طلب الإرسال قيد التحقق...");}catch(Exception e){if(receiver!=null){try{unregisterReceiver(receiver);}catch(Exception ignored){}receiver=null;}say("تعذر إرسال الرسالة: تحقق من الإذن والشريحة.");}}
  @Override protected void onDestroy(){cancelSpeechOutput();if(tts!=null){tts.shutdown();tts=null;}if(receiver!=null){try{unregisterReceiver(receiver);}catch(Exception ignored){}}super.onDestroy();}
 }
