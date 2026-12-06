@@ -17,8 +17,8 @@ public final class LiveVoiceActivity extends Activity {
  private String renderedHistory="";
  private EditText typed;
  private Button send;
- private boolean reviewRequested=false;
- private Button start,stop,review;
+ private String reviewRequested="",displayedTaskId="";
+ private Button start,stop,review,discard;
  private boolean visible=false,pendingLaunch=false,shortcutConsumed=false;
  private final Runnable refresh=new Runnable(){public void run(){
   if(!visible||isFinishing()||isDestroyed())return;
@@ -36,12 +36,14 @@ public final class LiveVoiceActivity extends Activity {
   }
   String command=LiveVoiceService.peekTask();
   task.setText(command.isEmpty()?"لا توجد مهمة بانتظار المراجعة.":"مهمة مقترحة: "+command);
-  review.setEnabled(running&&!command.isEmpty());
+  displayedTaskId=LiveVoiceService.pendingTaskId();
+  review.setEnabled(running&&!displayedTaskId.isEmpty());
+  discard.setEnabled(running&&!displayedTaskId.isEmpty());
   ui.postDelayed(this,400);
  }};
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
-  reviewRequested=b==null&&getIntent().getBooleanExtra("review_task",false);
+  reviewRequested=b==null?taskIdFrom(getIntent()):"";
   LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(28,56,28,28);
   root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(0xffeff5f2);
   TextView title=new TextView(this);title.setText("Alnmaa Live");title.setTextSize(30);title.setTextColor(0xff124739);root.addView(title);
@@ -58,14 +60,22 @@ public final class LiveVoiceActivity extends Activity {
   stop=new Button(this);stop.setText("إيقاف الميكروفون والمحادثة");stop.setOnClickListener(v->{stop.setEnabled(false);stopService(new Intent(this,LiveVoiceService.class));});root.addView(stop);
   Button leave=new Button(this);leave.setText("العودة للتطبيقات — المحادثة تبقى فعّالة");leave.setOnClickListener(v->finish());root.addView(leave);
   task=new TextView(this);task.setPadding(0,24,0,12);root.addView(task);
-  review=new Button(this);review.setText("مراجعة المهمة وتنفيذها");review.setOnClickListener(v->openReview());root.addView(review);
+  review=new Button(this);review.setText("مراجعة المهمة وتنفيذها");review.setOnClickListener(v->openReview(displayedTaskId));root.addView(review);
+  discard=new Button(this);discard.setText("إلغاء المهمة المقترحة");discard.setOnClickListener(v->LiveVoiceService.discardTask(displayedTaskId));root.addView(discard);
   Button settings=new Button(this);settings.setText("الأوامر والإعدادات السابقة");settings.setOnClickListener(v->startActivity(new Intent(this,MainActivity.class)));root.addView(settings);
   ScrollView scroll=new ScrollView(this);scroll.addView(root);setContentView(scroll);
  }
- private void openReview(){
+ private static String taskIdFrom(Intent intent){
+  String id=intent==null?null:intent.getStringExtra("review_id");
+  return id==null?"":id;
+ }
+ private void openReview(String id){
   if(!visible||isFinishing()||isDestroyed())return;
-  String command=LiveVoiceService.takeTask();
+  String command=LiveVoiceService.takeTask(id);
   if(!command.isEmpty())startActivity(new Intent(this,LiveTaskActivity.class).putExtra("command",command));
+ }
+ private void requestedReview(){
+  String id=reviewRequested;reviewRequested="";ui.post(()->openReview(id));
  }
  private void confirmStart(){
   if(LiveVoiceService.running)return;
@@ -105,7 +115,7 @@ public final class LiveVoiceActivity extends Activity {
       &&(Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED))launch();
   }
  }
- @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);shortcutConsumed=false;reviewRequested=intent.getBooleanExtra("review_task",false);if(visible&&reviewRequested){reviewRequested=false;ui.post(this::openReview);}else handleShortcut();}
- @Override protected void onResume(){super.onResume();visible=true;ui.removeCallbacks(refresh);ui.post(refresh);if(reviewRequested){reviewRequested=false;ui.post(this::openReview);}else if(pendingLaunch)launch();else handleShortcut();}
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);shortcutConsumed=false;reviewRequested=taskIdFrom(intent);if(visible&&!reviewRequested.isEmpty())requestedReview();else handleShortcut();}
+ @Override protected void onResume(){super.onResume();visible=true;ui.removeCallbacks(refresh);ui.post(refresh);if(!reviewRequested.isEmpty())requestedReview();else if(pendingLaunch)launch();else handleShortcut();}
  @Override protected void onPause(){visible=false;ui.removeCallbacks(refresh);super.onPause();}
 }
