@@ -16,7 +16,14 @@ test("unsupported task",async()=>{const r=await worker.fetch(request({command:"p
 
 const originalFetch=globalThis.fetch;
 var geminiPlan;
+var liveResponse={name:"auth_tokens/mock-token-123456"};
+var liveStatus=200,liveCalls=0,liveSetup;
 test.before(()=>{globalThis.fetch=async(url,options)=>{
+  if(String(url)==="https://generativelanguage.googleapis.com/v1beta/auth_tokens"){
+    liveCalls++;assert.equal(options.headers["x-goog-api-key"],"test-key-not-real");
+    assert.equal(options.method,"POST");assert.equal(options.redirect,"error");
+    liveSetup=JSON.parse(options.body);return Response.json(liveResponse,{status:liveStatus});
+  }
   assert.match(String(url),/^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\//);
   assert.equal(options.headers["x-goog-api-key"],"test-key-not-real");
   const body=JSON.parse(options.body);assert.equal(body.generationConfig.responseMimeType,"application/json");
@@ -67,3 +74,10 @@ test("screen navigation rejects nonsequential control IDs",async()=>{const r=awa
 test("screen navigation rejects too many controls",async()=>{const r=await worker.fetch(screenRequest("search",Array.from({length:33},(_,i)=>({id:i+1,label:"Button"}))),env({action:"click",id:1}));assert.equal(r.status,400);});
 test("screen navigation requires authentication",async()=>{const r=await worker.fetch(screenRequest("search",navigationControls,"wrong"),env({action:"click",id:1}));assert.equal(r.status,401);});
 test("screen navigation can ask for clarification",async()=>{const r=await worker.fetch(screenRequest("open it"),env({action:"clarify",message:"Which one?"}));assert.deepEqual(await r.json(),{action:"clarify",message:"Which one?"});});
+
+function liveRequest(body={},auth=token){return new Request("https://test.invalid/live-token",{method:"POST",headers:{Authorization:"Bearer "+auth},body:JSON.stringify(body)});}
+test("Live tokens require authentication",async()=>{const n=liveCalls;assert.equal((await worker.fetch(liveRequest({},"bad"),env({}))).status,401);assert.equal(liveCalls,n);});
+test("Live tokens reject caller-controlled settings",async()=>{const n=liveCalls;assert.equal((await worker.fetch(liveRequest({model:"different"}),env({}))).status,400);assert.equal(liveCalls,n);});
+test("Live token constrained to audio and single use",async()=>{const r=await worker.fetch(liveRequest(),env({}));assert.equal(r.status,200);assert.deepEqual(await r.json(),{token:"auth_tokens/mock-token-123456",model:"gemini-4-live",expires_in_seconds:1800});assert.equal(liveSetup.uses,1);assert.equal(liveSetup.bidiGenerateContentSetup.model,"models/gemini-4-live");assert.deepEqual(liveSetup.bidiGenerateContentSetup.generationConfig.responseModalities,["AUDIO"]);assert.deepEqual(liveSetup.bidiGenerateContentSetup.sessionResumption,{});assert.ok(Date.parse(liveSetup.expireTime)>Date.parse(liveSetup.newSessionExpireTime));assert.equal(r.headers.get("Cache-Control"),"no-store");});
+test("Live token failure does not expose provider body",async()=>{liveStatus=403;liveResponse={error:"private-provider-details"};try{const r=await worker.fetch(liveRequest(),env({}));assert.equal(r.status,502);assert.deepEqual(await r.json(),{error:"Live token unavailable",upstream_status:403});}finally{liveStatus=200;liveResponse={name:"auth_tokens/mock-token-123456"};}});
+test("Live token rejects malformed credential",async()=>{liveResponse={name:"invalid"};try{assert.equal((await worker.fetch(liveRequest(),env({}))).status,502);}finally{liveResponse={name:"auth_tokens/mock-token-123456"};}});
