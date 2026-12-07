@@ -284,7 +284,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  /** An explicit writing request affects only a current eligible empty text field.
   * Re-resolve immediately before mutation; do not retain a node or submit the draft. */
- String liveWriteDraft(String text,String liveId){
+ String liveWriteDraft(String text,String liveId,String callId){
   if(text==null||text.trim().isEmpty()||text.length()>2000)return "invalid_draft";
   String preparation=prepareForeground(liveId);
   if(!preparation.isEmpty())return preparation;
@@ -295,11 +295,62 @@ public class ScreenLabService extends AccessibilityService {
   try(LiveDraftInput.Selection selection=LiveDraftInput.select(first,pkg)){
    if(selection.node==null)return selection.status;
    if(!directAllowed(liveId)||!pkg.equals(target))return "draft_field_changed";
+   if("draft_hint_review_required".equals(selection.status))
+    return reviewDraftHint(selection,pkg,text,liveId,callId);
    AccessibilityNodeInfo fresh=root();
    if(fresh==null)return "draft_field_changed";
    try{return LiveDraftInput.write(fresh,pkg,selection,text);}
    finally{fresh.recycle();}
   }finally{first.recycle();}
+ }
+ private String reviewDraftHint(LiveDraftInput.Selection selection,String pkg,String text,String liveId,String callId){
+  if(!directAllowed(liveId)||panel==null||selection.node==null)return "draft_field_changed";
+  // Keep only local field identity, not a live AccessibilityNodeInfo during review.
+  final int window=selection.node.getWindowId();
+  final String fieldId=selection.node.getViewIdResourceName();
+  final String cls=String.valueOf(selection.node.getClassName());
+  final String hint=String.valueOf(selection.node.getText());
+  final android.graphics.Rect bounds=new android.graphics.Rect();
+  selection.node.getBoundsInScreen(bounds);
+  final int nodeHash=selection.node.hashCode();
+  final long id=++serial;
+  planBusy=true;clearChoices();panel.setVisibility(View.VISIBLE);
+  status.setText("قد تكون عبارة الحقل إرشادية. تأكد أنه فارغ قبل كتابة المسودة:\n"+text);
+  Button yes=new Button(this);yes.setText("الحقل فارغ — اكتب النص");
+  yes.setOnClickListener(v->{
+   if(id!=serial||!planBusy||!directAllowed(liveId)||!pkg.equals(target))return;
+   final long actionId=++serial;clearChoices();panel.setVisibility(View.GONE);
+   h.postDelayed(()->{
+    if(actionId!=serial||!planBusy||!directAllowed(liveId)||!pkg.equals(target))return;
+    String result="draft_field_changed";
+    AccessibilityNodeInfo r=root();
+    if(r!=null)try(LiveDraftInput.Selection current=LiveDraftInput.select(r,pkg)){
+     if(current.node!=null){
+      android.graphics.Rect now=new android.graphics.Rect();current.node.getBoundsInScreen(now);
+      // An identical window/field and unchanged placeholder are required.
+      if(current.node.getWindowId()==window&&Objects.equals(fieldId,current.node.getViewIdResourceName())&&
+         cls.equals(String.valueOf(current.node.getClassName()))&&current.node.hashCode()==nodeHash&&
+         now.equals(bounds)&&hint.equals(String.valueOf(current.node.getText()))&&
+         "draft_hint_review_required".equals(current.status)){
+       AccessibilityNodeInfo fresh=root();
+       if(fresh!=null)try{result=LiveDraftInput.write(fresh,pkg,current,text,true);}finally{fresh.recycle();}
+      }
+     }
+    }catch(RuntimeException ignored){}finally{r.recycle();}
+    planError(actionId,"draft_text_verified_not_sent".equals(result)?"تمت كتابة المسودة دون إرسال":"تعذر التحقق من الكتابة؛ لم يُرسل شيء");
+    LiveVoiceService.reportNavigationReview(liveId,callId,result);
+   },300);
+  });choices.addView(yes);
+  Button no=new Button(this);no.setText("إلغاء — الحفاظ على النص");
+  no.setOnClickListener(v->{
+   if(id!=serial||!planBusy)return;
+   planError(id,"أُلغيت الكتابة");LiveVoiceService.reportNavigationReview(liveId,callId,"draft_review_cancelled");
+  });choices.addView(no);
+  ((View)choices.getTag()).setVisibility(View.VISIBLE);
+  h.postDelayed(()->{
+   if(id==serial&&planBusy){planError(id,"انتهت مهلة مراجعة الكتابة");LiveVoiceService.reportNavigationReview(liveId,callId,"draft_review_expired");}
+  },40000);
+  return "draft_hint_review_required";
  }
  String liveNavigate(String operation,String value,String liveId,String callId){
   String preparation=prepareForeground(liveId);
