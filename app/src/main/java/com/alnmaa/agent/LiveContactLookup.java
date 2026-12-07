@@ -44,6 +44,24 @@ final class LiveContactLookup {
    int partial=AppNameMatcher.score(wanted,token);
    if(partial<=3)score=Math.min(score,Math.max(2,partial+1));
   }
+  // For a spoken first and last name, allow saved middle names or a reversed
+  // display order. These matches remain suggestions for local selection.
+  String[] parts=wanted.trim().split("\\s+");
+  if(score!=0&&parts.length>=2&&parts.length<=4){
+   String[] tokens=name.trim().split("\\s+");
+   boolean[] used=new boolean[tokens.length];
+   for(String part:parts){
+    int best=-1,bestScore=AppNameMatcher.NONE;
+    for(int i=0;i<tokens.length;i++){
+     if(used[i])continue;
+     int candidate=AppNameMatcher.score(part,tokens[i]);
+     if(candidate<bestScore){best=i;bestScore=candidate;}
+    }
+    if(best<0||bestScore>3)return score;
+    used[best]=true;
+   }
+   return Math.min(score,4);
+  }
   return score;
  }
  static Result search(Context c,String recipient){
