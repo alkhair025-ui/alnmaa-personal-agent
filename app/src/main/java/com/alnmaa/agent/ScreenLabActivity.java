@@ -17,9 +17,15 @@ public class ScreenLabActivity extends Activity {
   Button enable=new Button(this);enable.setText("فتح إعدادات إمكانية الوصول");l.addView(enable);
   enable.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("إذن قراءة الشاشة").setMessage("إذا وافقت، يمكنك تفعيل Alnmaa Screen Lab من إعدادات Android. قد يرفض جهازك منح الإذن. لا تحاول تجاوز قيود النظام.").setNegativeButton("إلغاء",null).setPositiveButton("أوافق",(d,w)->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))).show());
   Button choose=new Button(this);choose.setText("اختيار تطبيق للتجربة");l.addView(choose);choose.setOnClickListener(v->chooseApp());
+  Button direct=new Button(this);direct.setText("تفعيل التنقّل المباشر مع Live");l.addView(direct);
+  direct.setOnClickListener(v->{
+   if(!LiveVoiceService.voiceRunning()){Toast.makeText(this,"ابدأ الصوت أو Live من المحادثة أولاً.",Toast.LENGTH_LONG).show();return;}
+   chooseApp(true);
+  });
   ScrollView sc=new ScrollView(this);sc.addView(l);setContentView(sc);
  }
- void chooseApp(){
+ void chooseApp(){chooseApp(false);}
+ void chooseApp(boolean direct){
   if(ScreenLabService.active==null){new AlertDialog.Builder(this).setMessage("الخدمة غير مفعّلة. افتح إعدادات إمكانية الوصول أولاً.").setPositiveButton("OK",null).show();return;}
   Intent q=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
   Map<String,ResolveInfo> unique=new LinkedHashMap<>();
@@ -34,9 +40,10 @@ public class ScreenLabActivity extends Activity {
   for(int i=0;i<apps.size();i++){ResolveInfo r=apps.get(i);labels[i]=r.loadLabel(getPackageManager()).toString()+"\n"+r.activityInfo.packageName;}
   new AlertDialog.Builder(this).setTitle("اختر تطبيقاً غير حساس").setItems(labels,(d,i)->{
    ResolveInfo r=apps.get(i);String pkg=r.activityInfo.packageName;String label=r.loadLabel(getPackageManager()).toString();
-   new AlertDialog.Builder(this).setTitle("جلسة اختبار مرئية لمدة دقيقتين").setMessage("التطبيق: "+label+"\nتأكد من عدم وجود بيانات خاصة على الشاشة. اختر عناصر الواجهة بنفسك؛ لا تنفذ إجراءات دفع أو إرسال أو تغيير أذونات.").setNegativeButton("إلغاء",null).setPositiveButton("بدء الجلسة",(a,b)->{
+   new AlertDialog.Builder(this).setTitle(direct?"إذن تنقّل مباشر لمدة خمس دقائق":"جلسة اختبار مرئية لمدة دقيقتين").setMessage("التطبيق: "+label+(direct?"\nتسمح للمساعد أثناء المحادثة الحالية بطلب التمرير والضغط على أزرار التنقّل المحددة أو مفاتيح الحاسبة استجابة لأوامرك. لا إرسال رسائل أو دفع أو حذف أو كتابة بيانات تلقائياً. يمكنك الإيقاف من اللوحة في أي لحظة.":"\nتأكد من عدم وجود بيانات خاصة على الشاشة. اختر عناصر الواجهة بنفسك؛ لا تنفذ إجراءات دفع أو إرسال أو تغيير أذونات.")).setNegativeButton("إلغاء",null).setPositiveButton("بدء الجلسة",(a,b)->{
     ScreenLabService service=ScreenLabService.active;if(service==null)return;
-    try{if(service.begin(pkg,label)){startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(pkg,r.activityInfo.name));}}
+    try{if(service.begin(pkg,label,direct)){startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(pkg,r.activityInfo.name));}
+    else Toast.makeText(this,"التطبيق غير مؤهل للتنقّل المباشر أو الجلسة غير جاهزة.",Toast.LENGTH_LONG).show();}
     catch(Exception e){service.stopSession();Toast.makeText(this,"Cannot open app",Toast.LENGTH_LONG).show();}
    }).show();
   }).setNegativeButton("إلغاء",null).show();
