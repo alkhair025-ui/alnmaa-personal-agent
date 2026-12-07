@@ -19,6 +19,8 @@ public class ScreenLabService extends AccessibilityService {
  private final Runnable expiry=()->stopSession();
  private String target="";
  private long until=0, serial=0;
+ private boolean directNavigation=false;
+ private static final long DIRECT_SCOPE_MS=300000L;
  private boolean voicePending=false, planVoice=false, planBusy=false;
  private LinearLayout panel, choices;
  private TextView status;
@@ -34,13 +36,19 @@ public class ScreenLabService extends AccessibilityService {
  @Override public void onInterrupt(){stopSession();}
  @Override public boolean onUnbind(Intent i){stopSession();if(active==this)active=null;return super.onUnbind(i);}
  @Override public void onDestroy(){stopSession();if(active==this)active=null;super.onDestroy();}
- boolean begin(String pkg,String label){
+ boolean begin(String pkg,String label){return begin(pkg,label,false);}
+ boolean begin(String pkg,String label,boolean direct){
   stopSession();if(!allowed(pkg,getPackageName()))return false;
-  target=pkg;until=SystemClock.elapsedRealtime()+120000;
+  target=pkg;
+  // Direct execution is restricted to calculators and eligible non-sensitive apps.
+  if(direct&&!calculator()&&!genericNavigationAllowed()){stopSession();return false;}
+  directNavigation=direct;
+  long duration=direct?DIRECT_SCOPE_MS:120000L;
+  until=SystemClock.elapsedRealtime()+duration;
   try{
    wm=(WindowManager)getSystemService(WINDOW_SERVICE);
    panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(12,8,12,8);panel.setBackgroundColor(0xffe5f4eb);
-   status=new TextView(this);status.setTextColor(0xff123a2b);status.setText("Screen Lab • "+label+"\nLocal only • 2 min");panel.addView(status);
+   status=new TextView(this);status.setTextColor(0xff123a2b);status.setText("Screen Lab • "+label+(direct?"\nتنقّل مباشر محدود • 5 دقائق":"\nLocal only • 2 min"));panel.addView(status);
    LinearLayout row=new LinearLayout(this);
    Button scan=new Button(this);scan.setText("Read / اقرأ");scan.setOnClickListener(v->scanLater());row.addView(scan,new LinearLayout.LayoutParams(0,-2,1));
    Button stop=new Button(this);stop.setText("Stop / إيقاف");stop.setOnClickListener(v->stopSession());row.addView(stop,new LinearLayout.LayoutParams(0,-2,1));panel.addView(row);
@@ -49,12 +57,12 @@ public class ScreenLabService extends AccessibilityService {
    ScrollView sc=new ScrollView(this);choices=new LinearLayout(this);choices.setOrientation(1);sc.addView(choices);panel.addView(sc,new LinearLayout.LayoutParams(-1,dp(130)));sc.setVisibility(View.GONE);choices.setTag(sc);
    WindowManager.LayoutParams lp=new WindowManager.LayoutParams(Math.min(dp(340),getResources().getDisplayMetrics().widthPixels),-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
    lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
-   wm.addView(panel,lp);h.postDelayed(expiry,120000);return true;
+   wm.addView(panel,lp);h.postDelayed(expiry,duration);return true;
   }catch(Exception e){stopSession();return false;}
  }
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
  void stopSession(){
-  h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;planVoice=false;planBusy=false;
+  h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;planVoice=false;planBusy=false;directNavigation=false;
   if(wm!=null&&panel!=null)try{wm.removeView(panel);}catch(Exception ignored){}
   panel=null;choices=null;status=null;wm=null;
  }
@@ -235,6 +243,77 @@ public class ScreenLabService extends AccessibilityService {
   List<Item> controls=new ArrayList<>();
   for(Item item:all){if(navigationCandidate(item))controls.add(item);if(controls.size()==32)break;}
   return controls;
+ }
+ /** A short, explicitly authorized scope for deterministic navigation.
+  * No raw coordinate taps, typing, sending, purchases, or permission changes. */
+ String liveNavigate(String operation,String value,String liveId){
+  if(!LiveVoiceService.isLiveSession(liveId))return "live_session_unavailable";
+  if(!session()||!directNavigation||panel==null)return "navigation_scope_required";
+  if(planBusy||voicePending)return "screen_lab_busy";
+  if(!calculator()&&!genericNavigationAllowed())return "app_not_eligible";
+  AccessibilityNodeInfo r=root();
+  if(r==null)return "selected_app_not_visible";
+  try{
+   if("click".equals(operation)){
+    if(value==null||value.trim().isEmpty()||value.length()>80)return "invalid_button_label";
+    String wanted=normalize(value);
+    List<Item> items=new ArrayList<>();collect(r,new int[0],items,new int[]{0});
+    List<Item> matches=new ArrayList<>();
+    for(Item item:items){
+     String actual=normalize(item.label);
+     boolean permitted=calculator()?!calcKey(item.label).isEmpty():
+       LiveNavigationPolicy.knownNavigation(actual)&&navigationCandidate(item);
+     if(permitted&&actual.equals(wanted))matches.add(item);
+    }
+    if(matches.size()!=1){
+     if(matches.size()>1)return "button_ambiguous";
+     return "button_not_found_or_requires_review";
+    }
+    // Re-resolve the exact node in the selected package immediately before clicking.
+    if(!LiveVoiceService.isLiveSession(liveId)||!directNavigation)return "navigation_scope_required";
+    boolean ok=verifiedClick(matches.get(0));
+    if(status!=null)status.setText(ok?"طُلب الضغط على الزر — تحقق من الشاشة":"تغير الزر أو تعذر الضغط");
+    return ok?"navigation_click_requested_not_verified":"navigation_control_changed";
+   }
+   if("scroll".equals(operation)&&LiveNavigationPolicy.scrollDirection(value)){
+    List<int[]> paths=new ArrayList<>();
+    collectScrollable(r,new int[0],paths,new int[]{0});
+    if(paths.size()!=1)return paths.isEmpty()?"scroll_control_not_found":"scroll_control_ambiguous";
+    boolean ok=verifiedScroll(paths.get(0),value,liveId);
+    if(status!=null)status.setText(ok?"طُلب تمرير الصفحة — تحقق من الشاشة":"تعذر تمرير الصفحة");
+    return ok?"navigation_scroll_requested_not_verified":"navigation_control_changed";
+   }
+   return "navigation_operation_unsupported";
+  }finally{r.recycle();}
+ }
+ private void collectScrollable(AccessibilityNodeInfo node,int[] path,List<int[]> out,int[] budget){
+  if(budget[0]++>=MAX_NODES||path.length>16||out.size()>1||blocked(node)||!node.isVisibleToUser())return;
+  if(node.isEnabled()&&node.isScrollable()){
+   out.add(path);return; // prefer the outermost visible scroll container
+  }
+  for(int i=0;i<node.getChildCount()&&budget[0]<MAX_NODES&&out.size()<=1;i++){
+   AccessibilityNodeInfo child=node.getChild(i);if(child==null)continue;
+   int[] next=Arrays.copyOf(path,path.length+1);next[path.length]=i;
+   try{collectScrollable(child,next,out,budget);}finally{child.recycle();}
+  }
+ }
+ private boolean verifiedScroll(int[] path,String direction,String liveId){
+  if(!directNavigation||!LiveVoiceService.isLiveSession(liveId)||!session())return false;
+  AccessibilityNodeInfo node=root();if(node==null)return false;
+  try{
+   for(int index:path){
+    if(blocked(node))return false;
+    AccessibilityNodeInfo child=node.getChild(index);node.recycle();node=child;
+    if(node==null)return false;
+   }
+   if(blocked(node)||!node.isVisibleToUser()||!node.isEnabled()||!node.isScrollable()||!session()||!directNavigation||!LiveVoiceService.isLiveSession(liveId))return false;
+   int action="down".equals(direction)?AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId():AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.getId();
+   for(AccessibilityNodeInfo.AccessibilityAction a:node.getActionList())if(a.getId()==action)return node.performAction(action);
+   int fallback="down".equals(direction)?AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+   for(AccessibilityNodeInfo.AccessibilityAction a:node.getActionList())if(a.getId()==fallback)return node.performAction(fallback);
+   return false;
+  }catch(RuntimeException ignored){return false;}
+  finally{if(node!=null)node.recycle();}
  }
  /** Live can request one locally matched button in a user-selected, timed lab session.
   * The model cannot inspect the accessibility tree or execute the click itself. */
