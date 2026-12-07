@@ -257,7 +257,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  /** A short, explicitly authorized scope for deterministic navigation.
   * No raw coordinate taps, typing, sending, purchases, or permission changes. */
- String liveNavigate(String operation,String value,String liveId){
+ String liveNavigate(String operation,String value,String liveId,String callId){
   if(!LiveVoiceService.isLiveSession(liveId))return "live_session_unavailable";
   if(!directAllowed(liveId)||panel==null)return "navigation_scope_required";
   if(planBusy||voicePending)return "screen_lab_busy";
@@ -266,11 +266,11 @@ public class ScreenLabService extends AccessibilityService {
   if(r==null)return "selected_app_not_visible";
   try{
    if("open".equals(operation)){
-    return reviewVisibleTarget(r,value,liveId);
+    return reviewVisibleTarget(r,value,liveId,callId);
    }
    if("click".equals(operation)){
     // Messaging is local review only, not unrestricted automatic clicking.
-    if(localMessagingNavigation())return reviewVisibleTarget(r,value,liveId);
+    if(localMessagingNavigation())return reviewVisibleTarget(r,value,liveId,callId);
     if(value==null||value.trim().isEmpty()||value.length()>80)return "invalid_button_label";
     String wanted=normalize(value);
     List<Item> items=new ArrayList<>();collect(r,new int[0],items,new int[]{0});
@@ -283,7 +283,7 @@ public class ScreenLabService extends AccessibilityService {
     }
     if(matches.size()!=1){
      if(matches.size()>1)return "button_ambiguous";
-     if(!calculator())return reviewVisibleTarget(r,value,liveId);
+     if(!calculator())return reviewVisibleTarget(r,value,liveId,callId);
      return "button_not_found_or_requires_review";
     }
     // Re-resolve the exact node in the selected package immediately before clicking.
@@ -305,7 +305,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  /** Resolve an exact visible label (including nested text in a row or card).
   * Unknown controls always require review, and private labels stay on device. */
- private String reviewVisibleTarget(AccessibilityNodeInfo r,String requested,String liveId){
+ private String reviewVisibleTarget(AccessibilityNodeInfo r,String requested,String liveId,String callId){
   if(!directAllowed(liveId)||requested==null||!LiveVisibleTargets.permittedLabel(requested))
    return "visible_target_not_permitted";
   LiveVisibleTargets.Result result=LiveVisibleTargets.find(r,target,requested);
@@ -328,15 +328,17 @@ public class ScreenLabService extends AccessibilityService {
     if(fresh!=null)try{ok=LiveVisibleTargets.click(fresh,pkg,requested,item);}
     catch(RuntimeException ignored){}finally{fresh.recycle();}
     planError(id,ok?"طُلب فتح العنصر؛ تحقق من الشاشة.":"تغيّر العنصر أو تعذر فتحه.");
+    LiveVoiceService.reportNavigationReview(liveId,callId,ok?"visible_target_click_requested_not_verified":"navigation_control_changed");
    },220);
   });choices.addView(yes);
   Button no=new Button(this);no.setText("إلغاء");no.setOnClickListener(v->{
    if(id!=serial||!planBusy)return;
    planError(id,"أُلغي طلب فتح العنصر");
+   LiveVoiceService.reportNavigationReview(liveId,callId,"visible_target_cancelled");
   });choices.addView(no);
   ((View)choices.getTag()).setVisibility(View.VISIBLE);
   h.postDelayed(()->{
-   if(id==serial&&planBusy)planError(id,"انتهت مهلة مراجعة العنصر.");
+   if(id==serial&&planBusy){planError(id,"انتهت مهلة مراجعة العنصر.");LiveVoiceService.reportNavigationReview(liveId,callId,"visible_target_review_expired");}
   },20000);
   return "visible_target_review_required";
  }
