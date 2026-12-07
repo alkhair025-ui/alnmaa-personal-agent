@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.alnmaa.agent'; compileSdk 35
- defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 40; versionName '2.2.0-live-preview' }
+ defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 41; versionName '2.2.1-live-preview' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
