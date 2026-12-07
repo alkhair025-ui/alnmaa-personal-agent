@@ -55,7 +55,7 @@ public final class LiveVoiceService extends Service {
  }
  private void initializeSession(){
   sessionNonce=UUID.randomUUID().toString();lastUserText="";lastAssistantText="";newOutput=true;conversation.clear();hadReady=false;
-  stableVoice=getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE).getBoolean(STABLE_VOICE,true);
+  stableVoice=true; // V2.1.9: prioritize half-duplex stability.
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;
   active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();
  }
@@ -120,10 +120,18 @@ public final class LiveVoiceService extends Service {
  static final String AUDIO_PREFS="live_audio_options",STABLE_VOICE="stable_voice";
  private volatile boolean stableVoice=true;
  private volatile long speakerPlaybackEnd=0;
+ private volatile boolean speakerChunkPending=false;
+ private volatile long audioGeneration=0;
+ private final LiveTurnGate turnGate=new LiveTurnGate();
+ private boolean audioCurrent(int e,long generation){
+  return current(e)&&ready&&audioRunning&&!textOnly&&audioGeneration==generation;
+ }
+ private void audioFailure(int e,long generation,String message){
+  main.post(()->{if(audioCurrent(e,generation))retry(e,message);});
+ }
  private volatile int serverInterruptions=0,completedTurns=0;
  private boolean speakerGuardActive(){
-  long end=speakerPlaybackEnd;
-  return (end>0&&SystemClock.elapsedRealtime()<end+220)||playback.sizeBytes()>0;
+  return turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
  }
  static String voiceStatus(){
   LiveVoiceService service=instance;
@@ -167,7 +175,7 @@ public final class LiveVoiceService extends Service {
   if(textOnly&&textAwaiting)return false;
   try{
    if(!socket.send(new JSONObject().put("realtimeInput",new JSONObject().put("text",text)).toString()))return false;
-   interruptPlayback();conversation.message(true,text);lastUserText=text;lastAssistantText="";newOutput=false;
+   interruptPlayback();if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());conversation.message(true,text);lastUserText=text;lastAssistantText="";newOutput=false;
    if(textOnly){
     textAwaiting=true;final long turn=++textTurn;final int e=epoch;
     publish("جاري إعداد الرد…");
@@ -331,7 +339,7 @@ public final class LiveVoiceService extends Service {
    return START_NOT_STICKY;
   }
   textOnly=false;textAwaiting=false;
-  stableVoice=getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE).getBoolean(STABLE_VOICE,true);
+  stableVoice=true; // V2.1.9: prioritize half-duplex stability.
   if(upgrade){
    if(ready&&socket!=null){if(!startAudio(epoch,socket)){end("تعذر تشغيل الميكروفون أو الصوت.",true);return START_NOT_STICKY;}publish("متصل — الميكروفون يعمل.");}
    else publish("جاري الاتصال بخدمة Live...");
@@ -471,11 +479,12 @@ public final class LiveVoiceService extends Service {
    }
    JSONObject server=msg.optJSONObject("serverContent");
    if(server!=null){
-    if(server.optBoolean("interrupted")){serverInterruptions++;interruptPlayback();conversation.finish();newOutput=true;}
+    if(server.optBoolean("interrupted")){serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
     JSONObject out=server.optJSONObject("outputTranscription");
     if(out!=null){
      String chunk=out.optString("text","");
      if(!chunk.isEmpty()){
+      if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());
       if(newOutput){lastAssistantText="";newOutput=false;}
       if(lastAssistantText.length()+chunk.length()<=4000)lastAssistantText+=chunk;
       conversation.append(false,chunk);
@@ -487,12 +496,6 @@ public final class LiveVoiceService extends Service {
      if(transcript.length()+t.length()<=1200){transcript.append(t);lastUserText=transcript.toString();conversation.append(true,t);}
      if(in.optBoolean("finished")&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
     }
-    if(server.optBoolean("turnComplete")){
-     completedTurns++;
-     if(textOnly){textAwaiting=false;publish("متصل — محادثة كتابية");}
-     if(stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
-     transcript.setLength(0);conversation.finish();newOutput=true;
-    }
     JSONObject turn=server.optJSONObject("modelTurn");JSONArray parts=turn==null?null:turn.optJSONArray("parts");
     if(parts!=null&&audioRunning)for(int i=0;i<parts.length();i++){
      JSONObject part=parts.optJSONObject(i);JSONObject blob=part==null?null:part.optJSONObject("inlineData");
@@ -500,14 +503,23 @@ public final class LiveVoiceService extends Service {
      String data=blob.optString("data","");if(data.length()>180000)continue;
      byte[] pcm=Base64.decode(data,Base64.DEFAULT);
      if(pcm.length>0&&(pcm.length%2==0)){
+      if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());
       if(!playback.offer(pcm)){
        playbackOverflows++;
        // Do not erase the entire spoken reply when a single chunk cannot fit.
       }
      }
     }
+    // Completion must follow the last audio chunk, including when both arrive in one message.
+    if(server.optBoolean("turnComplete")){
+     turnGate.complete(SystemClock.elapsedRealtime());
+     completedTurns++;
+     if(textOnly){textAwaiting=false;publish("متصل — محادثة كتابية");}
+     if(stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
+     transcript.setLength(0);conversation.finish();newOutput=true;
+    }
    }
-   JSONObject call=msg.optJSONObject("toolCall");if(call!=null&&ready)handleCalls(e,ws,call.optJSONArray("functionCalls"));
+   JSONObject call=msg.optJSONObject("toolCall");if(call!=null&&ready){if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());handleCalls(e,ws,call.optJSONArray("functionCalls"));}
    if(msg.has("goAway")&&current(e))retry(e,"جاري تجديد اتصال المحادثة...");
   }catch(Exception ignored){/* Never log model content, audio, tokens or private text. */}
  }
@@ -675,59 +687,71 @@ public final class LiveVoiceService extends Service {
  }
  private boolean startAudio(int e,WebSocket ws){
   stopAudio();
+  final long generation=audioGeneration;
   try{
    int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
    int outMin=AudioTrack.getMinBufferSize(24000,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT);
-   if(min<=0||outMin<=0)return false;
+   if(min<=0||outMin<=0){stopAudio();return false;}
    recorder=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,12800));
-   if(recorder.getState()!=AudioRecord.STATE_INITIALIZED)return false;
+   if(recorder.getState()!=AudioRecord.STATE_INITIALIZED){stopAudio();return false;}
    if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(recorder.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}
    player=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
      .setAudioFormat(new AudioFormat.Builder().setSampleRate(24000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
      .setBufferSizeInBytes(Math.max(outMin*2,19200)).setTransferMode(AudioTrack.MODE_STREAM).build();
-   if(player.getState()!=AudioTrack.STATE_INITIALIZED)return false;
+   if(player.getState()!=AudioTrack.STATE_INITIALIZED){stopAudio();return false;}
    // Avoid waiting for an entire hardware buffer on short spoken replies.
    if(Build.VERSION.SDK_INT>=31)try{player.setStartThresholdInFrames(1);}catch(RuntimeException ignored){}
    final AudioRecord mic=recorder;final AudioTrack speaker=player;
-   mic.startRecording();if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)return false;
+   mic.startRecording();if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING){stopAudio();return false;}
    audioRunning=true;
    captureThread=new Thread(()->{
     try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);}catch(RuntimeException ignored){}
-    byte[] buffer=new byte[1280];
-    while(current(e)&&ready&&audioRunning){
+    byte[] buffer=new byte[1280];int emptyReads=0;
+    while(audioCurrent(e,generation)){
      try{
+      boolean blockedBeforeRead=speakerGuardActive();
       int n=mic.read(buffer,0,buffer.length);
-      if(n<=0){main.post(()->{if(current(e))end("تعذر قراءة الميكروفون.",true);});break;}
-      if(ws.queueSize()>262144){main.post(()->{if(current(e))retry(e,"الاتصال الصوتي بطيء؛ إعادة الاتصال.");});break;}
-      // In stable mode, silence replaces microphone samples while the device is speaking.
-      // This prevents the model hearing its own voice without closing the Live connection.
-      if(stableVoice&&speakerGuardActive())Arrays.fill(buffer,0,n,(byte)0);
-      String data=Base64.encodeToString(buffer,0,n,Base64.NO_WRAP);
-      if(!ws.send(new JSONObject().put("realtimeInput",new JSONObject().put("audio",new JSONObject().put("mimeType","audio/pcm;rate=16000").put("data",data))).toString())){
-       main.post(()->{if(current(e))retry(e,"تعذر إرسال الصوت؛ إعادة الاتصال.");});break;
+      if(!audioCurrent(e,generation))break;
+      if(n<0){audioFailure(e,generation,"تعذر قراءة الميكروفون (رمز "+n+").");break;}
+      if(n==0){
+       if(++emptyReads>=20){audioFailure(e,generation,"توقفت قراءة الميكروفون مؤقتاً.");break;}
+       Thread.sleep(10);continue;
       }
-     }catch(Exception ex){main.post(()->{if(current(e))retry(e,"انقطع بث الصوت.");});break;}
+      emptyReads=0;
+      if(turnGate.timedOut(SystemClock.elapsedRealtime())){audioFailure(e,generation,"انتهت مهلة الرد الصوتي.");break;}
+      if(ws.queueSize()>262144){audioFailure(e,generation,"الاتصال الصوتي بطيء؛ إعادة الاتصال.");break;}
+      // Gate both ends of the read so a frame crossing the end of speech cannot leak echo.
+      if(blockedBeforeRead||speakerGuardActive())Arrays.fill(buffer,0,n,(byte)0);
+      String data=Base64.encodeToString(buffer,0,n,Base64.NO_WRAP);
+      if(!audioCurrent(e,generation))break;
+      if(!ws.send(new JSONObject().put("realtimeInput",new JSONObject().put("audio",new JSONObject().put("mimeType","audio/pcm;rate=16000").put("data",data))).toString())){
+       audioFailure(e,generation,"تعذر إرسال الصوت؛ إعادة الاتصال.");break;
+      }
+     }catch(InterruptedException ex){break;}
+      catch(Exception ex){audioFailure(e,generation,"انقطع بث الصوت.");break;}
     }
    },"alnmaa-live-capture");
    playThread=new Thread(()->{
     try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);}catch(RuntimeException ignored){}
     boolean needsBuffer=true;
-    while(current(e)&&audioRunning){
+    while(audioCurrent(e,generation)){
      try{
       LiveAudioQueue.Chunk chunk=playback.take(200);
+      if(!audioCurrent(e,generation))break;
       if(chunk==null){needsBuffer=true;continue;}
+      speakerChunkPending=true;
       // Stable mode trades a small startup delay for better network-jitter tolerance.
       if(needsBuffer||speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING){
-       int bufferMs=stableVoice?360:120;
+       int bufferMs=600;
        long deadline=SystemClock.elapsedRealtime()+bufferMs;
-       while(playback.current(chunk)&&current(e)&&audioRunning&&
+       while(playback.current(chunk)&&audioCurrent(e,generation)&&
           chunk.pcm.length+playback.sizeBytes()<bufferMs*48&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(8);
       }
       int off=0;
-      while(off<chunk.pcm.length&&current(e)&&audioRunning){
+      while(off<chunk.pcm.length&&audioCurrent(e,generation)){
        int n;
        synchronized(outputLock){
-        if(!playback.current(chunk)||!current(e)||!audioRunning)break;
+        if(!playback.current(chunk)||!audioCurrent(e,generation))break;
         boolean start=speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING;
         n=speaker.write(chunk.pcm,off,chunk.pcm.length-off,AudioTrack.WRITE_NON_BLOCKING);
         if(n>0){
@@ -736,13 +760,13 @@ public final class LiveVoiceService extends Service {
         }
         if(start&&n>=0)speaker.play();
        }
-       if(n<0){main.post(()->{if(current(e))retry(e,"تعذر تشغيل الصوت؛ إعادة الاتصال.");});return;}
+       if(n<0){audioFailure(e,generation,"تعذر تشغيل الصوت؛ إعادة الاتصال.");return;}
        if(n==0)Thread.sleep(4);else {off+=n;needsBuffer=false;}
       }
-      synchronized(outputLock){if(current(e)&&audioRunning&&speaker==player)outputUnderruns=speaker.getUnderrunCount();}
+      synchronized(outputLock){if(audioCurrent(e,generation)&&speaker==player)outputUnderruns=speaker.getUnderrunCount();}
      }catch(InterruptedException ex){break;}catch(Exception ex){
-      main.post(()->{if(current(e))retry(e,"انقطع تشغيل الصوت؛ إعادة الاتصال.");});break;
-     }
+      audioFailure(e,generation,"انقطع تشغيل الصوت؛ إعادة الاتصال.");break;
+     }finally{if(audioGeneration==generation)speakerChunkPending=false;}
     }
    },"alnmaa-live-output");
    captureThread.start();playThread.start();return true;
@@ -755,7 +779,8 @@ public final class LiveVoiceService extends Service {
   }
  }
  private void stopAudio(){
-  audioRunning=false;
+  ++audioGeneration;audioRunning=false;
+  turnGate.reset();speakerChunkPending=false;
   synchronized(outputLock){playback.reset();speakerPlaybackEnd=0;}
   if(recorder!=null)try{recorder.stop();}catch(Exception ignored){}
   if(captureThread!=null)captureThread.interrupt();if(playThread!=null)playThread.interrupt();
@@ -784,7 +809,7 @@ public final class LiveVoiceService extends Service {
  private void end(String message,boolean error){
   if(floating!=null)floating.hide();
   boolean wasText=textOnly;textAwaiting=false;textOnly=false;
-  active=false;stopScreen(false);running=false;ready=false;++epoch;state=message;lastUserText="";lastAssistantText="";conversation.clear();clearTask();resumeHandle="";transcript.setLength(0);actionHistory.clear();
+  active=false;stopScreen(false);running=false;ready=false;++epoch;state=message;lastUserText="";lastAssistantText="";if(error)conversation.finish();else conversation.clear();clearTask();resumeHandle="";transcript.setLength(0);actionHistory.clear();
   main.removeCallbacksAndMessages(null);WebSocket ws=socket;socket=null;if(ws!=null)ws.cancel();stopAudio();
   stopForeground(STOP_FOREGROUND_REMOVE);
   if(error&&!wasText)try{getSystemService(NotificationManager.class).notify(STATUS_NOTIFICATION,new Notification.Builder(this,ERROR_CHANNEL)
@@ -795,7 +820,7 @@ public final class LiveVoiceService extends Service {
  @Override public void onDestroy(){
   if(floating!=null)floating.hide();
   if(active)state="تم إيقاف المحادثة.";
-  if(instance==this){instance=null;conversation.clear();actionHistory.clear();}lastUserText="";lastAssistantText="";
+  if(instance==this){instance=null;conversation.finish();actionHistory.clear();}lastUserText="";lastAssistantText="";
   active=false;stopScreen(false);running=false;ready=false;++epoch;clearTask();main.removeCallbacksAndMessages(null);
   if(socket!=null){socket.cancel();socket=null;}stopAudio();network.shutdownNow();http.dispatcher().cancelAll();
   if(screenOff!=null)try{unregisterReceiver(screenOff);}catch(Exception ignored){}
