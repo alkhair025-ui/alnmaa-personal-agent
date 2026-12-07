@@ -121,7 +121,7 @@ final class LiveVisibleTargets {
   if(raw==null||String.valueOf(n.getClassName()).endsWith("Button"))return primary(raw);
   String s=raw.toString();
   int end=s.length();
-  for(char delimiter:new char[]{',','،','\\n','\\r','\\u2028','\\u2029'}){
+  for(char delimiter:new char[]{',','،','\n','\r','\u2028','\u2029'}){
    int at=s.indexOf(delimiter);
    if(at>=0)end=Math.min(end,at);
   }
