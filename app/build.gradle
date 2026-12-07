@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.alnmaa.agent'; compileSdk 35
- defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 39; versionName '2.1.9-live-preview' }
+ defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 40; versionName '2.2.0-live-preview' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -31,3 +31,16 @@ tasks.register('compileLiveTurnGateTest', JavaCompile) {
     options.release = 17
 }
 tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveTurnGateTest' }
+
+tasks.register('liveSpeechTurnTest', JavaExec) {
+    dependsOn 'compileLiveSpeechTurnTest'
+    classpath = files(layout.buildDirectory.dir('live-speech-turn-test'))
+    mainClass = 'com.alnmaa.agent.LiveSpeechTurnTest'
+}
+tasks.register('compileLiveSpeechTurnTest', JavaCompile) {
+    source = files('src/main/java/com/alnmaa/agent/LiveSpeechTurn.java', '../tests/LiveSpeechTurnTest.java')
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir('live-speech-turn-test')
+    options.release = 17
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveSpeechTurnTest' }
