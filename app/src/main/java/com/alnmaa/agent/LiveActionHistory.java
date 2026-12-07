@@ -61,6 +61,7 @@ final class LiveActionHistory {
    case "propose_screen_button":return "اختيار زر للتنفيذ";
    case "live_navigate":return "التنقّل داخل التطبيق";
    case "live_write_draft":return "كتابة داخل التطبيق المفتوح";
+   case "cancel_pending_recipient":return "إلغاء الطلب المعلّق";
    default:return "";
   }
  }
@@ -88,6 +89,8 @@ final class LiveActionHistory {
   if(result.equals("foreground_app_protected"))return "هذه الواجهة محمية";
   if(result.equals("foreground_app_unavailable"))return "افتح التطبيق المقصود على الشاشة";
   if(result.equals("draft_text_verified_not_sent"))return "تمت كتابة النص والتحقق منه؛ لم يُرسل";
+  if(result.equals("draft_appended_verified_not_sent"))return "تمت إضافة النص إلى المسودة والتحقق منه؛ لم يُرسل";
+  if(result.equals("draft_length_limit_preserved"))return "بلغ الحقل حد طول النص؛ تم الحفاظ على المسودة";
   if(result.equals("draft_text_requested_not_verified"))return "طُلبت كتابة النص؛ لم يتم التحقق منها أو إرساله";
   if(result.equals("draft_field_focus_required")||result.equals("draft_field_ambiguous"))return "اضغط على حقل الكتابة المقصود";
   if(result.equals("draft_hint_review_required"))return "تأكد أن حقل الرسالة فارغ — النص المطلوب محفوظ";
@@ -112,6 +115,8 @@ final class LiveActionHistory {
   if(result.equals("draft_launch_requested_not_sent"))return "طُلب فتح المسودة؛ لم تُرسل";
   if(result.equals("recipient_selection_required"))return "اختر المستلم — الطلب محفوظ";
   if(result.equals("recipient_selection_in_progress"))return "اختيار المستلم قيد التنفيذ؛ لا تعِد الطلب";
+  if(result.equals("recipient_review_cancelled"))return "تم إلغاء الطلب المعلّق؛ المحادثة مستمرة";
+  if(result.equals("no_pending_recipient_review"))return "لا يوجد طلب اختيار مستلم معلّق";
   if(result.equals("another_task_waiting_for_review"))return "توجد مهمة أخرى بانتظار الاختيار";
   if(result.equals("contact_selection_cancelled"))return "أُلغي اختيار المستلم؛ لم تُرسل رسالة";
   if(result.equals("contact_selection_expired"))return "انتهت مهلة اختيار المستلم";
