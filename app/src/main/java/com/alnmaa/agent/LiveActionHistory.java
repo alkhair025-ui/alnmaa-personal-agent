@@ -47,6 +47,8 @@ final class LiveActionHistory {
    case "map_search":return "بحث في الخرائط";
    case "show_alarms":return "عرض المنبهات";
    case "set_alarm":return "ضبط منبه";
+   case "open_contacts":return "فتح جهات الاتصال";
+   case "open_contact":return "فتح جهة اتصال";
    case "dial_contact":return "تجهيز الاتصال";
    case "compose_sms":return "مسودة SMS";
    case "prepare_whatsapp_draft":return "مسودة واتساب";
@@ -73,6 +75,11 @@ final class LiveActionHistory {
   if(result.equals("button_not_found"))return "لم يُعثر على زر مطابق";
   if(result.equals("selected_app_not_visible"))return "التطبيق المختار غير ظاهر";
   if(result.equals("draft_launch_requested_not_sent"))return "طُلب فتح المسودة؛ لم تُرسل";
+  if(result.equals("contact_permission_required"))return "فعّل إذن جهات الاتصال من إعدادات المساعد";
+  if(result.equals("contact_review_required"))return "يلزم تحديد اسم جهة الاتصال المحفوظ أو الاختيار بين الأسماء المتشابهة";
+  if(result.equals("whatsapp_app_review_required"))return "حدد واتساب الشخصي أو واتساب الأعمال";
+  if(result.equals("contact_card_launch_requested_not_verified"))return "طُلب فتح بطاقة جهة الاتصال؛ النتيجة غير مؤكدة";
+  if(result.equals("contact_chat_launch_requested_not_verified"))return "طُلب فتح محادثة واتساب؛ لم تُرسل رسالة";
   if(result.equals("dialer_requested_not_called"))return "طُلب فتح الاتصال؛ لم يُجرَ الاتصال";
   if(result.endsWith("_not_verified"))return "طُلب التنفيذ؛ لم يتحقق النظام من النتيجة";
   if(result.equals("queued_for_user_review_not_executed"))return "اقتُرحت للمراجعة؛ لم تُنفذ";
