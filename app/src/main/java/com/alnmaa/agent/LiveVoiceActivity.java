@@ -86,6 +86,7 @@ public final class LiveVoiceActivity extends Activity {
   displayedTaskId=LiveVoiceService.pendingTaskId();
   taskCard.setVisibility(running&&!displayedTaskId.isEmpty()?View.VISIBLE:View.GONE);
   task.setText(command);
+  review.setText(LiveVoiceService.isRecipientTask(displayedTaskId)?"اختيار المستلم":"مراجعة وتنفيذ");
   if(diagnostics!=null)diagnostics.setText(LiveVoiceService.voiceStatus()+"\n"+LiveVoiceService.screenStatus());
   renderMessages(LiveVoiceService.conversationMessages());
   ui.postDelayed(this,300);
@@ -250,6 +251,10 @@ public final class LiveVoiceActivity extends Activity {
  }
  private void openReview(String id){
   if(!visible||isFinishing()||isDestroyed())return;
+  if(LiveVoiceService.isRecipientTask(id)){
+   startActivity(new Intent(this,LiveRecipientReviewActivity.class).putExtra("review_id",id));
+   return;
+  }
   String command=LiveVoiceService.takeTask(id);
   if(!command.isEmpty())startActivity(new Intent(this,LiveTaskActivity.class).putExtra("command",command));
  }
