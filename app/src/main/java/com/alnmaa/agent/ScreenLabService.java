@@ -70,7 +70,15 @@ public class ScreenLabService extends AccessibilityService {
   }catch(Exception e){stopSession();return false;}
  }
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
+ private AccessibilityNodeInfo lastDraftEditor;
+ private String lastDraftValue;
+ boolean lastDraftUnavailable(){return lastDraftEditor==null;}
+ private void forgetDraft(){
+  if(lastDraftEditor!=null)lastDraftEditor.recycle();
+  lastDraftEditor=null;lastDraftValue=null;
+ }
  void stopSession(){
+  forgetDraft();
   h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;planVoice=false;planBusy=false;directNavigation=false;directSessionId="";
   if(wm!=null&&panel!=null)try{wm.removeView(panel);}catch(Exception ignored){}
   panel=null;choices=null;status=null;wm=null;
@@ -284,6 +292,16 @@ public class ScreenLabService extends AccessibilityService {
  }
  /** An explicit writing request affects only a current eligible empty text field.
   * Re-resolve immediately before mutation; do not retain a node or submit the draft. */
+ private String writeAndRemember(AccessibilityNodeInfo fresh,String pkg,LiveDraftInput.Selection field,String text){
+  String result=LiveDraftInput.write(fresh,pkg,field,text);
+  forgetDraft();
+  if(("draft_text_verified_not_sent".equals(result)||"draft_appended_verified_not_sent".equals(result))
+     &&field.node.refresh()&&field.node.getText()!=null){
+   lastDraftEditor=AccessibilityNodeInfo.obtain(field.node);
+   lastDraftValue=field.node.getText().toString();
+  }
+  return result;
+ }
  String liveWriteDraft(String text,String liveId,String callId){
   if(!LiveDraftInput.validRequest(text))return "invalid_draft";
   String preparation=prepareForeground(liveId);
@@ -297,9 +315,22 @@ public class ScreenLabService extends AccessibilityService {
    if(!directAllowed(liveId)||!pkg.equals(target))return "draft_field_changed";
    AccessibilityNodeInfo fresh=root();
    if(fresh==null)return "draft_field_changed";
-   try{return LiveDraftInput.write(fresh,pkg,selection,text);}
-   finally{fresh.recycle();}
+   try{return writeAndRemember(fresh,pkg,selection,text);}finally{fresh.recycle();}
   }finally{first.recycle();}
+ }
+ String continueDraft(String text,String liveId,String callId){
+  String preparation=prepareForeground(liveId);
+  if(!preparation.isEmpty())return preparation;
+  if(planBusy||voicePending||!directAllowed(liveId))return "screen_lab_busy";
+  AccessibilityNodeInfo tree=root();
+  if(tree==null)return "foreground_app_unavailable";
+  try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,target)){
+   if(lastDraftEditor==null||field.node==null||!lastDraftEditor.equals(field.node)
+      ||field.showingHint||!field.existing.equals(lastDraftValue))return "draft_field_changed";
+   AccessibilityNodeInfo fresh=root();
+   if(fresh==null)return "draft_field_changed";
+   try{return writeAndRemember(fresh,target,field,text);}finally{fresh.recycle();}
+  }finally{tree.recycle();}
  }
  String liveNavigate(String operation,String value,String liveId,String callId){
   String preparation=prepareForeground(liveId);
