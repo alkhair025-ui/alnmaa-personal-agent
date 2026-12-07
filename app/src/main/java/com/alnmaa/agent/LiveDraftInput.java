@@ -66,6 +66,20 @@ final class LiveDraftInput {
   CharSequence raw=n.getText();
   return raw==null||n.isShowingHintText()?"":raw.toString();
  }
+ private static boolean whatsappEmptyComposer(AccessibilityNodeInfo root,AccessibilityNodeInfo editor,String pkg,String value){
+  if(!("com.whatsapp".equals(pkg)||"com.whatsapp.w4b".equals(pkg))
+     ||!(pkg+":id/entry").equals(editor.getViewIdResourceName())
+     ||!COMPOSERS.contains(norm(value))||editor.getTextSelectionEnd()>0)return false;
+  // WhatsApp displays its voice-note control in place of Send for an empty composer.
+  List<AccessibilityNodeInfo> controls=root.findAccessibilityNodeInfosByViewId(pkg+":id/voice_note_btn");
+  if(controls==null)return false;
+  boolean visible=false;
+  for(AccessibilityNodeInfo control:controls){
+   try{if(control.isVisibleToUser()&&control.isEnabled()&&sameWindow(control,pkg,editor.getWindowId()))visible=true;}
+   finally{control.recycle();}
+  }
+  return visible;
+ }
  private static String merge(String before,String addition){
   if(before.isEmpty())return addition;
   char last=before.charAt(before.length()-1),first=addition.charAt(0);
@@ -128,8 +142,7 @@ final class LiveDraftInput {
   if(expected==null||current==null||!expected.equals(current)||expected.getWindowId()!=current.getWindowId()
    ||!Objects.equals(expected.getViewIdResourceName(),current.getViewIdResourceName())
    ||!Objects.equals(expected.getClassName(),current.getClassName()))return false;
-  Rect a=new Rect(),b=new Rect();expected.getBoundsInScreen(a);current.getBoundsInScreen(b);
-  return a.equals(b);
+  return true; // The same editor can move when its keyboard or line count changes.
  }
  static String write(AccessibilityNodeInfo fresh,String pkg,Selection expected,String text){
   if(!validRequest(text))return "invalid_draft";
@@ -144,7 +157,9 @@ final class LiveDraftInput {
    if(!expected.existing.equals(actual)||!current.existing.equals(actual)
       ||expected.showingHint!=current.node.isShowingHintText()
       ||current.showingHint!=current.node.isShowingHintText())return "draft_field_changed";
-   String before=value(current.node),combined=merge(before,text);
+   String before=value(current.node);
+   if(!before.isEmpty()&&whatsappEmptyComposer(fresh,current.node,pkg,before))before="";
+   String combined=merge(before,text);
    int max=current.node.getMaxTextLength();
    if(combined.length()>MAX_DRAFT||(max>=0&&combined.length()>max))
     return "draft_length_limit_preserved";
