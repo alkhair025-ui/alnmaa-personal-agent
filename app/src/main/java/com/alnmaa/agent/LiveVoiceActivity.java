@@ -24,6 +24,7 @@ public final class LiveVoiceActivity extends Activity {
  private Button send,voice,shareScreen,review,discard;
  private String reviewRequested="",displayedTaskId="";
  private boolean visible=false,pendingLaunch=false,shortcutConsumed=false;
+ private long pendingScreenUntil=0;
  private static volatile LiveVoiceActivity visibleChat;
  static boolean chatVisible(){LiveVoiceActivity a=visibleChat;return a!=null&&a.visible&&!a.isFinishing()&&!a.isDestroyed()&&a.hasWindowFocus();}
  private void contactPermission(){
@@ -70,8 +71,16 @@ public final class LiveVoiceActivity extends Activity {
   voice.setContentDescription(voiceOn?"إيقاف المحادثة الصوتية":"بدء المحادثة الصوتية المباشرة");
   send.setEnabled(pendingText.isEmpty()&&!LiveVoiceService.waitingForTextReply());
   typed.setHint("اسألني أو اطلب تنفيذ أمر…");
-  shareScreen.setEnabled(sharing||LiveVoiceService.screenReady());
-  shareScreen.setText(sharing?"▣  إيقاف الشاشة":"▣  الشاشة");
+  if(pendingScreenUntil>0){
+   if(SystemClock.elapsedRealtime()>=pendingScreenUntil){
+    pendingScreenUntil=0;Toast.makeText(LiveVoiceActivity.this,"تعذر تجهيز Live. يمكنك المحاولة مرة أخرى.",Toast.LENGTH_SHORT).show();
+   }else if(LiveVoiceService.screenReady()&&hasWindowFocus()){
+    pendingScreenUntil=0;requestScreen();
+   }
+  }
+  shareScreen.setEnabled(true);
+  shareScreen.setText(sharing?"إيقاف Live":pendingScreenUntil>0?"إلغاء Live":"▣ Live");
+  shareScreen.setContentDescription(sharing?"إيقاف مشاركة الشاشة مع استمرار الصوت":"Live: محادثة صوتية مع مشاركة الشاشة");
   latestAction.setText(LiveVoiceService.latestActionLabel());
   String command=LiveVoiceService.peekTask();
   displayedTaskId=LiveVoiceService.pendingTaskId();
@@ -177,8 +186,8 @@ public final class LiveVoiceActivity extends Activity {
   typed.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
   typed.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});
   typed.setHint("اكتب طلبك…");composer.addView(typed,new LinearLayout.LayoutParams(-1,-2));
-  LinearLayout controls=row();shareScreen=button("▣ الشاشة",false,this::requestScreen);shareScreen.setContentDescription("مشاركة الشاشة أو إيقافها");
-  voice=button("◉ بدء الصوت",true,()->{if(LiveVoiceService.voiceRunning()){if(!LiveVoiceService.returnToText())startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.STOP));}else confirmStart();});
+  LinearLayout controls=row();shareScreen=button("▣ Live",false,this::requestLive);shareScreen.setContentDescription("Live: محادثة صوتية مع مشاركة الشاشة");
+  voice=button("◉ بدء الصوت",true,()->{if(LiveVoiceService.voiceRunning()){pendingScreenUntil=0;if(!LiveVoiceService.returnToText())startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.STOP));}else confirmStart();});
   send=button("↑",true,this::sendMessage);
   send.setTextSize(23);send.setContentDescription("إرسال الطلب المكتوب");weighted(controls,shareScreen);weighted(controls,voice);controls.addView(send,new LinearLayout.LayoutParams(dp(46),dp(46)));
   composer.addView(controls);audioIndicator=text("الميكروفون متوقف",12,muted);audioIndicator.setPadding(dp(8),dp(4),dp(8),dp(2));composer.addView(audioIndicator);bottom.addView(composer,new LinearLayout.LayoutParams(-1,-2));
@@ -187,10 +196,20 @@ public final class LiveVoiceActivity extends Activity {
   root.requestApplyInsets();renderMessages(LiveVoiceService.conversationMessages());
   bound=bindService(new Intent(this,LiveVoiceService.class),chatConnection,Context.BIND_AUTO_CREATE);
  }
+ private void requestLive(){
+  if(LiveVoiceService.screenSharing()){requestScreen();return;}
+  if(pendingScreenUntil>0){pendingScreenUntil=0;return;}
+  if(LiveVoiceService.screenReady()){requestScreen();return;}
+  if(LiveVoiceService.voiceRunning()){
+   pendingScreenUntil=SystemClock.elapsedRealtime()+45000;
+   return;
+  }
+  confirmStart(true);
+ }
  private void requestScreen(){
   if(LiveVoiceService.screenSharing()){startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.SCREEN_STOP));return;}
-  if(!LiveVoiceService.screenReady()){Toast.makeText(this,"ابدأ محادثة Live أولاً.",Toast.LENGTH_SHORT).show();return;}
-  new AlertDialog.Builder(this).setTitle("مشاركة الشاشة مع Gemini")
+  if(!LiveVoiceService.screenReady()){Toast.makeText(this,"الاتصال الصوتي غير جاهز.",Toast.LENGTH_SHORT).show();return;}
+  new AlertDialog.Builder(this).setTitle("Live — مشاركة الشاشة")
    .setMessage("ستُرسل صور الشاشة إلى Google أثناء المشاركة. اختر تطبيقاً واحداً إن أمكن، وتجنب البيانات الحساسة وكلمات المرور. يمكنك إيقافها من الإشعار. قد تزيد تكلفة API.")
    .setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->{
     android.media.projection.MediaProjectionManager manager=getSystemService(android.media.projection.MediaProjectionManager.class);
@@ -215,7 +234,7 @@ public final class LiveVoiceActivity extends Activity {
   SharedPreferences prefs=getSharedPreferences(LiveVoiceService.AUDIO_PREFS,MODE_PRIVATE);
   Switch stable=new Switch(this);stable.setText("وضع الصوت المستقر");stable.setChecked(true);stable.setEnabled(false);content.addView(stable);
   TextView note=new TextView(this);note.setText("مفعّل في هذا الإصدار لتقليل الصدى والتكرار. انتظر انتهاء رد المساعد وظهور حالة الاستماع قبل التحدث. المقاطعة الصوتية متوقفة مؤقتاً.");note.setTextSize(13);content.addView(note);gap(content,10);
-  Switch auto=new Switch(this);auto.setText("بدء Live عند استدعاء المساعد");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());content.addView(auto);
+  Switch auto=new Switch(this);auto.setText("بدء الصوت عند استدعاء المساعد");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());content.addView(auto);
   String[] labels={"إظهار اللوحة فوق التطبيقات","إخفاء اللوحة العائمة","التحكم داخل التطبيقات — Screen Lab","إذن جهات الاتصال","إعدادات الربط والأوامر التقليدية","العودة للتطبيقات"};
   Runnable[] actions={this::showFloatingPanel,LiveVoiceService::hideFloating,()->startActivity(new Intent(this,ScreenLabActivity.class)),this::contactPermission,()->startActivity(new Intent(this,MainActivity.class)),this::finish};
   for(int i=0;i<labels.length;i++){final Runnable action=actions[i];Button b=new Button(this);b.setAllCaps(false);b.setText(labels[i]);b.setOnClickListener(v->{if(options!=null)options.dismiss();action.run();});content.addView(b);}
@@ -237,13 +256,14 @@ public final class LiveVoiceActivity extends Activity {
  private void requestedReview(){
   String id=reviewRequested;reviewRequested="";ui.post(()->openReview(id));
  }
- private void confirmStart(){
+ private void confirmStart(){confirmStart(false);}
+ private void confirmStart(boolean withScreen){
   if(LiveVoiceService.voiceRunning())return;
   String token=AgentSecrets.load(this);if(token.isEmpty())token=MainActivity.agentToken;
   if(token==null||token.length()<32){LiveVoiceService.state="اربط مفتاح AGENT_TOKEN من الإعدادات أولاً.";return;}
-  new AlertDialog.Builder(this).setTitle("بدء محادثة Live")
+  new AlertDialog.Builder(this).setTitle(withScreen?"بدء Live — الصوت والشاشة":"بدء محادثة صوتية")
     .setMessage("الميكروفون سيبقى فعالاً حتى أثناء الانتقال بين التطبيقات، ويرسل الصوت مباشرة إلى Google. ستظهر إشارة الميكروفون وإشعار إيقاف. لا تستخدمه قرب محادثات خاصة دون إذن أصحابها. قد تُحسب تكلفة API.")
-    .setNegativeButton("إلغاء",null).setPositiveButton("ابدأ",(d,w)->{getPreferences(MODE_PRIVATE).edit().putBoolean("live_consent",true).apply();checkPermissions();}).show();
+    .setNegativeButton("إلغاء",null).setPositiveButton("ابدأ",(d,w)->{pendingScreenUntil=withScreen?SystemClock.elapsedRealtime()+45000:0;getPreferences(MODE_PRIVATE).edit().putBoolean("live_consent",true).apply();checkPermissions();}).show();
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
@@ -263,8 +283,8 @@ public final class LiveVoiceActivity extends Activity {
   super.onRequestPermissionsResult(request,names,results);
   if(request==47){Toast.makeText(this,results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED?"تم منح إذن جهات الاتصال.":"لم يُمنح إذن جهات الاتصال.",Toast.LENGTH_SHORT).show();return;}
   if(request!=41)return;
-  if(results.length==0){LiveVoiceService.state="لم تُمنح الصلاحيات.";return;}
-  for(int result:results)if(result!=PackageManager.PERMISSION_GRANTED){LiveVoiceService.state="يلزم إذن الميكروفون والإشعار المرئي.";return;}
+  if(results.length==0){pendingScreenUntil=0;LiveVoiceService.state="لم تُمنح الصلاحيات.";return;}
+  for(int result:results)if(result!=PackageManager.PERMISSION_GRANTED){pendingScreenUntil=0;LiveVoiceService.state="يلزم إذن الميكروفون والإشعار المرئي.";return;}
   launch();
  }
  private void launch(){
@@ -272,7 +292,7 @@ public final class LiveVoiceActivity extends Activity {
   if(!visible){pendingLaunch=true;return;}
   pendingLaunch=false;
   try{LiveVoiceService.state="جاري بدء المحادثة...";startForegroundService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.START));}
-  catch(Exception e){LiveVoiceService.state="تعذر بدء خدمة المحادثة. تحقق من الصلاحيات.";}
+  catch(Exception e){pendingScreenUntil=0;LiveVoiceService.state="تعذر بدء خدمة المحادثة. تحقق من الصلاحيات.";}
  }
  private void handleShortcut(){
   if(shortcutConsumed||!getIntent().getBooleanExtra("assistant_shortcut",false)||!visible)return;
@@ -287,5 +307,5 @@ public final class LiveVoiceActivity extends Activity {
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);shortcutConsumed=false;reviewRequested=taskIdFrom(intent);if(visible&&!reviewRequested.isEmpty())requestedReview();else handleShortcut();}
  @Override protected void onResume(){super.onResume();visible=true;visibleChat=this;ui.removeCallbacks(refresh);ui.post(refresh);if(!reviewRequested.isEmpty())requestedReview();else if(pendingLaunch)launch();else handleShortcut();}
  @Override protected void onPause(){visible=false;if(visibleChat==this)visibleChat=null;ui.removeCallbacks(refresh);super.onPause();}
- @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);pendingText="";if(bound){unbindService(chatConnection);bound=false;}super.onDestroy();}
+ @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);pendingText="";pendingScreenUntil=0;if(bound){unbindService(chatConnection);bound=false;}super.onDestroy();}
 }
