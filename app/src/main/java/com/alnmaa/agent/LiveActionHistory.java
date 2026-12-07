@@ -71,6 +71,14 @@ final class LiveActionHistory {
   if(result.matches("volume_limited_percent:[0-9]{1,3}"))return "المستوى المتاح: "+result.substring(result.indexOf(':')+1)+"%";
   if(result.matches("media_volume_percent:[0-9]{1,3}"))return "مستوى الصوت: "+result.substring(result.indexOf(':')+1)+"%";
   if(result.matches("battery_percent:[0-9]{1,3};charging:(true|false)"))return "البطارية: "+result.substring(result.indexOf(':')+1,result.indexOf(';'))+"%"+(result.endsWith("true")?" — قيد الشحن":"");
+  if(result.equals("visible_target_review_required"))return "تم تحديد العنصر؛ بانتظار تأكيد فتحه";
+  if(result.equals("visible_target_click_requested_not_verified"))return "طُلب فتح العنصر؛ تحقق من الشاشة";
+  if(result.equals("visible_target_not_found"))return "العنصر المطلوب غير ظاهر أو غير قابل للقراءة";
+  if(result.equals("visible_target_scan_incomplete"))return "لم تكتمل قراءة عناصر الشاشة";
+  if(result.equals("visible_target_ambiguous"))return "يوجد أكثر من عنصر مطابق";
+  if(result.equals("visible_target_not_permitted"))return "هذا الإجراء غير مسموح في التنقّل";
+  if(result.equals("visible_target_cancelled"))return "ألغى المستخدم فتح العنصر";
+  if(result.equals("visible_target_review_expired"))return "انتهت مهلة تأكيد فتح العنصر";
   if(result.equals("navigation_scope_required"))return "فعّل التنقّل المباشر واختر التطبيق";
   if(result.equals("navigation_click_requested_not_verified"))return "طلب الضغط مقبول؛ تحقق من الشاشة";
   if(result.equals("navigation_scroll_requested_not_verified"))return "طلب التمرير مقبول؛ تحقق من الشاشة";
