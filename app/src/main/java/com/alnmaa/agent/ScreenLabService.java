@@ -282,6 +282,25 @@ public class ScreenLabService extends AccessibilityService {
   if(!begin(pkg,pkg,true))return "foreground_app_unavailable";
   return "";
  }
+ /** An explicit writing request affects only a current eligible empty text field.
+  * Re-resolve immediately before mutation; do not retain a node or submit the draft. */
+ String liveWriteDraft(String text,String liveId){
+  if(text==null||text.trim().isEmpty()||text.length()>2000)return "invalid_draft";
+  String preparation=prepareForeground(liveId);
+  if(!preparation.isEmpty())return preparation;
+  if(!directAllowed(liveId)||planBusy||voicePending)return "screen_lab_busy";
+  String pkg=target;
+  AccessibilityNodeInfo first=root();
+  if(first==null)return "foreground_app_unavailable";
+  try(LiveDraftInput.Selection selection=LiveDraftInput.select(first,pkg)){
+   if(selection.node==null)return selection.status;
+   if(!directAllowed(liveId)||!pkg.equals(target))return "draft_field_changed";
+   AccessibilityNodeInfo fresh=root();
+   if(fresh==null)return "draft_field_changed";
+   try{return LiveDraftInput.write(fresh,pkg,selection,text);}
+   finally{fresh.recycle();}
+  }finally{first.recycle();}
+ }
  String liveNavigate(String operation,String value,String liveId,String callId){
   String preparation=prepareForeground(liveId);
   if(!preparation.isEmpty())return preparation;
