@@ -229,6 +229,7 @@ public final class LiveVoiceService extends Service {
   if(textOnly&&textAwaiting)return false;
   if(!textOnly&&speakerGuardActive()){publish("انتظر اكتمال الدور الصوتي قبل إرسال النص.");return false;}
   try{
+   if(!utteranceActive&&appendIfRequested(text,true))return true;
    if(!textOnly&&utteranceActive){
     if(!sendRealtime(socket,new JSONObject().put("audioStreamEnd",true)))return false;
     utteranceActive=false;
@@ -498,7 +499,7 @@ public final class LiveVoiceService extends Service {
  private boolean current(int e){return active&&epoch==e;}
  private void connect(){
   if(!active)return;
-  int e=++epoch;ready=false;transcript.setLength(0);
+  int e=++epoch;turnActionAttempted=false;ready=false;transcript.setLength(0);
   publish(textOnly?"جاري الاتصال للمحادثة الكتابية...":"جاري الاتصال بخدمة الصوت...");
   network.execute(()->{
    try{
@@ -672,12 +673,31 @@ public final class LiveVoiceService extends Service {
      completedTurns++;
      if(textOnly){textAwaiting=false;publish("متصل — محادثة كتابية");}
      if(stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
+     if(!turnActionAttempted&&!msg.has("toolCall")&&transcript.length()>0)appendIfRequested(transcript.toString(),false);
+     turnActionAttempted=false;
      transcript.setLength(0);conversation.finish();newOutput=true;
     }
    }
    JSONObject call=msg.optJSONObject("toolCall");if(call!=null&&ready){if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());handleCalls(e,ws,call.optJSONArray("functionCalls"));}
    if(msg.has("goAway")&&current(e))retry(e,"جاري تجديد اتصال المحادثة...");
   }catch(Exception ignored){invalidServerMessages++;/* Count only; never log model content or tokens. */}
+ }
+ private boolean turnActionAttempted;
+ private boolean appendIfRequested(String raw,boolean typed){
+  if(textOnly||!unlocked())return false;
+  String[] parts=raw.trim().split("\\s+",2);
+  if(parts.length!=2||!Arrays.asList("ضيف","اضف","زيد","append").contains(AppDirectory.norm(parts[0])))return false;
+  ScreenLabService lab=ScreenLabService.active;
+  String scope=navigationSessionId();
+  if(lab==null||scope.isEmpty()||lab.lastDraftUnavailable())return false;
+  String id=UUID.randomUUID().toString();
+  if(!actionHistory.reserve(id,"live_write_draft"))return false;
+  String result=lab.continueDraft(parts[1],scope,id);
+  actionHistory.finish(id,result);
+  if(typed){lastUserText=raw;conversation.message(true,raw);}
+  String feedback="draft_appended_verified_not_sent".equals(result)?"أضفت النص للمسودة.":"تعذّر تأكيد الإضافة إلى المسودة الحالية.";
+  lastAssistantText=feedback;conversation.message(false,feedback);publish(feedback);
+  return true;
  }
  private boolean stopPhrase(String raw){
   String x=AppDirectory.norm(raw);
@@ -754,7 +774,7 @@ public final class LiveVoiceService extends Service {
     replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result",skipped)));
     continue;
    }
-   if(!readOnly)handled=true;
+   if(!readOnly){handled=true;turnActionAttempted=true;}
    String result="unsupported";
    if(!unlocked())result="phone_locked";
    else if("run_ordered_steps".equals(name)){
