@@ -41,6 +41,8 @@ final class LiveScreenCapture {
  private volatile int captured,encoded,queued,networkSkips,encodeFailures;
  private volatile long lastQueuedAt;
  private volatile boolean contentVisible=true;
+ private volatile String stopReason="غير محدد";
+ String stopReason(){return stopReason;}
  String status(){
   long at=lastQueuedAt;
   String age=at==0?"لا توجد صورة مرسلة":("آخر صورة في طابور الإرسال قبل "+Math.max(0,(SystemClock.elapsedRealtime()-at)/1000)+" ث");
@@ -49,10 +51,10 @@ final class LiveScreenCapture {
     +"\n"+age+" | تأجيل الشبكة: "+networkSkips+" | أخطاء الصور: "+encodeFailures;
  }
  private final MediaProjection.Callback callback=new MediaProjection.Callback(){
-  @Override public void onStop(){close();sink.stopped();}
+  @Override public void onStop(){if(!active)return;stopReason="أنهى Android جلسة مشاركة الشاشة (لم يحدد السبب)";close();sink.stopped();}
   @Override public void onCapturedContentVisibilityChanged(boolean visible){contentVisible=visible;}
   @Override public void onCapturedContentResize(int w,int h){
-   if(active)try{resize(w,h);}catch(RuntimeException e){close();sink.stopped();}
+   if(active&&w>0&&h>0)try{resize(w,h);}catch(RuntimeException e){stopReason="تعذر تغيير أبعاد التقاط الشاشة: "+e.getClass().getSimpleName();close();sink.stopped();}
   }
  };
  LiveScreenCapture(Context context,Sink sink){this.context=context;this.sink=sink;}
@@ -61,13 +63,13 @@ final class LiveScreenCapture {
   try{
    worker.start();frames=new Handler(worker.getLooper());
    MediaProjectionManager manager=context.getSystemService(MediaProjectionManager.class);
-   if(manager==null||grant==null){close();return false;}
+   if(manager==null||grant==null){stopReason="إذن التقاط الشاشة غير متاح";close();return false;}
    projection=manager.getMediaProjection(Activity.RESULT_OK,grant);
-   if(projection==null){close();return false;}
+   if(projection==null){stopReason="لم يمنح Android جلسة التقاط الشاشة";close();return false;}
    projection.registerCallback(callback,main);
    DisplayMetrics m=new DisplayMetrics();
    WindowManager wm=context.getSystemService(WindowManager.class);
-   if(wm==null){close();return false;}
+   if(wm==null){stopReason="تعذر الوصول إلى أبعاد الشاشة";close();return false;}
    wm.getDefaultDisplay().getRealMetrics(m);dpi=m.densityDpi;
    Point p=dimensions(m.widthPixels,m.heightPixels);
    width=p.x;height=p.y;
@@ -75,9 +77,9 @@ final class LiveScreenCapture {
    active=true;
    display=projection.createVirtualDisplay("Alnmaa Live screen",width,height,dpi,
     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,main);
-   if(display==null){close();return false;}
+   if(display==null){stopReason="تعذر إنشاء شاشة التقاط افتراضية";close();return false;}
    return true;
-  }catch(RuntimeException e){close();return false;}
+  }catch(RuntimeException e){stopReason="تعذر بدء الالتقاط: "+e.getClass().getSimpleName();close();return false;}
  }
  private static Point dimensions(int w,int h){
   if(w<=0||h<=0)throw new IllegalArgumentException("size");
