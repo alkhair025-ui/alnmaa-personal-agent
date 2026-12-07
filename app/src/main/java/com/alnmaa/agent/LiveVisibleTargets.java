@@ -17,12 +17,14 @@ final class LiveVisibleTargets {
   final String label,id,cls;
   final Rect bounds;
   final int score,window;
-  Target(int[] p,String l,int rank,AccessibilityNodeInfo n){
+  final boolean chatTitle;
+  Target(int[] p,String l,int rank,AccessibilityNodeInfo n,boolean chatTitle){
+   this.chatTitle=chatTitle;
    path=p.clone();label=l;score=rank;id=n.getViewIdResourceName();cls=String.valueOf(n.getClassName());window=n.getWindowId();
    bounds=new Rect();n.getBoundsInScreen(bounds);
   }
   boolean same(Target o){
-   return o!=null&&window==o.window&&Arrays.equals(path,o.path)&&label.equals(o.label)&&
+   return o!=null&&chatTitle==o.chatTitle&&window==o.window&&Arrays.equals(path,o.path)&&label.equals(o.label)&&
      Objects.equals(id,o.id)&&cls.equals(o.cls)&&bounds.equals(o.bounds);
   }
  }
@@ -147,7 +149,7 @@ final class LiveVisibleTargets {
   for(int i=0;i<result.matches.size();i++){
    Target old=result.matches.get(i);
    if(Arrays.equals(old.path,t.path)){
-    if(t.score<old.score)result.matches.set(i,t);
+    if(t.score<old.score||(t.score==old.score&&t.chatTitle&&!old.chatTitle))result.matches.set(i,t);
     return;
    }
   }
@@ -167,7 +169,11 @@ final class LiveVisibleTargets {
   Match match=matchLabel(n,wanted);
   if(candidate!=null&&candidatePath!=null&&path.length-candidatePath.length<=MAX_ANCESTOR_DISTANCE&&
      match!=null&&allowedAncestor(candidate)){
-   record(result,new Target(candidatePath,match.label,match.score,candidate));
+   boolean chatTitle=(pkg.equals("com.whatsapp")||pkg.equals("com.whatsapp.w4b"))
+     &&(pkg+":id/conversations_row_contact_name").equals(n.getViewIdResourceName())
+     &&normalize(match.label).equals(normalize(primary(n.getText())))
+     &&!String.valueOf(candidate.getClassName()).endsWith("Button");
+   record(result,new Target(candidatePath,match.label,match.score,candidate,chatTitle));
   }
   for(int i=0;i<n.getChildCount()&&!result.incomplete;i++){
    AccessibilityNodeInfo child=n.getChild(i);if(child==null)continue;
@@ -199,6 +205,14 @@ final class LiveVisibleTargets {
   if(!result.matches.isEmpty()&&result.matches.get(0).score==0)
    result.matches.removeIf(t->t.score!=0);
   return result;
+ }
+ static boolean directChatTitle(String label,String requested){
+  String actual=normalize(label),wanted=conversationTitle(normalize(requested));
+  if(actual.equals(wanted))return true;
+  for(String suffix:new String[]{" (انت)"," (you)"}){
+   if(actual.endsWith(suffix)&&actual.substring(0,actual.length()-suffix.length()).equals(wanted))return true;
+  }
+  return false;
  }
  static boolean click(AccessibilityNodeInfo root,String pkg,String requested,Target expected){
   Result scan=find(root,pkg,requested);
