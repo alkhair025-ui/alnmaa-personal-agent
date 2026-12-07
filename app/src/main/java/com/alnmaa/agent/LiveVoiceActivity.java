@@ -24,6 +24,14 @@ public final class LiveVoiceActivity extends Activity {
  private Button send,voice,shareScreen,review,discard;
  private String reviewRequested="",displayedTaskId="";
  private boolean visible=false,pendingLaunch=false,shortcutConsumed=false;
+ private static volatile LiveVoiceActivity visibleChat;
+ static boolean chatVisible(){LiveVoiceActivity a=visibleChat;return a!=null&&a.visible&&!a.isFinishing()&&!a.isDestroyed()&&a.hasWindowFocus();}
+ private void contactPermission(){
+  if(checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED){Toast.makeText(this,"إذن جهات الاتصال مفعّل.",Toast.LENGTH_SHORT).show();return;}
+  new AlertDialog.Builder(this).setTitle("جهات الاتصال")
+   .setMessage("يستخدم المساعد جهات الاتصال على هاتفك فقط للعثور على الاسم الذي تطلبه. لا يرفع قائمة الأسماء أو الأرقام إلى السيرفر.")
+   .setNegativeButton("إلغاء",null).setPositiveButton("السماح",(d,w)->requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},47)).show();
+ }
  private List<LiveConversation.Message> rendered=new ArrayList<>();
  private AlertDialog options;
  private boolean bound=false,connected=false;
@@ -208,8 +216,8 @@ public final class LiveVoiceActivity extends Activity {
   stable.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(LiveVoiceService.STABLE_VOICE,on).apply());content.addView(stable);
   TextView note=new TextView(this);note.setText("أوقف الجلسة لتغيير الوضع. الوضع المستقر يمنع إرسال صوت الميكروفون مؤقتاً أثناء الرد؛ لتعطيله استخدم المحادثة المتزامنة.");note.setTextSize(13);content.addView(note);gap(content,10);
   Switch auto=new Switch(this);auto.setText("بدء Live عند استدعاء المساعد");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());content.addView(auto);
-  String[] labels={"إظهار اللوحة فوق التطبيقات","إخفاء اللوحة العائمة","التحكم داخل التطبيقات — Screen Lab","إعدادات الربط والأوامر التقليدية","العودة للتطبيقات"};
-  Runnable[] actions={this::showFloatingPanel,LiveVoiceService::hideFloating,()->startActivity(new Intent(this,ScreenLabActivity.class)),()->startActivity(new Intent(this,MainActivity.class)),this::finish};
+  String[] labels={"إظهار اللوحة فوق التطبيقات","إخفاء اللوحة العائمة","التحكم داخل التطبيقات — Screen Lab","إذن جهات الاتصال","إعدادات الربط والأوامر التقليدية","العودة للتطبيقات"};
+  Runnable[] actions={this::showFloatingPanel,LiveVoiceService::hideFloating,()->startActivity(new Intent(this,ScreenLabActivity.class)),this::contactPermission,()->startActivity(new Intent(this,MainActivity.class)),this::finish};
   for(int i=0;i<labels.length;i++){final Runnable action=actions[i];Button b=new Button(this);b.setAllCaps(false);b.setText(labels[i]);b.setOnClickListener(v->{if(options!=null)options.dismiss();action.run();});content.addView(b);}
   TextView title=new TextView(this);title.setText("تشخيص الصوت والشاشة");title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);gap(content,12);content.addView(title);
   diagnostics=new TextView(this);diagnostics.setText(LiveVoiceService.voiceStatus()+"\n"+LiveVoiceService.screenStatus());diagnostics.setTextSize(12);content.addView(diagnostics);
@@ -252,7 +260,9 @@ public final class LiveVoiceActivity extends Activity {
   launch();
  }
  @Override public void onRequestPermissionsResult(int request,String[] names,int[] results){
-  super.onRequestPermissionsResult(request,names,results);if(request!=41)return;
+  super.onRequestPermissionsResult(request,names,results);
+  if(request==47){Toast.makeText(this,results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED?"تم منح إذن جهات الاتصال.":"لم يُمنح إذن جهات الاتصال.",Toast.LENGTH_SHORT).show();return;}
+  if(request!=41)return;
   if(results.length==0){LiveVoiceService.state="لم تُمنح الصلاحيات.";return;}
   for(int result:results)if(result!=PackageManager.PERMISSION_GRANTED){LiveVoiceService.state="يلزم إذن الميكروفون والإشعار المرئي.";return;}
   launch();
@@ -275,7 +285,7 @@ public final class LiveVoiceActivity extends Activity {
   }
  }
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);shortcutConsumed=false;reviewRequested=taskIdFrom(intent);if(visible&&!reviewRequested.isEmpty())requestedReview();else handleShortcut();}
- @Override protected void onResume(){super.onResume();visible=true;ui.removeCallbacks(refresh);ui.post(refresh);if(!reviewRequested.isEmpty())requestedReview();else if(pendingLaunch)launch();else handleShortcut();}
- @Override protected void onPause(){visible=false;ui.removeCallbacks(refresh);super.onPause();}
+ @Override protected void onResume(){super.onResume();visible=true;visibleChat=this;ui.removeCallbacks(refresh);ui.post(refresh);if(!reviewRequested.isEmpty())requestedReview();else if(pendingLaunch)launch();else handleShortcut();}
+ @Override protected void onPause(){visible=false;if(visibleChat==this)visibleChat=null;ui.removeCallbacks(refresh);super.onPause();}
  @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);pendingText="";if(bound){unbindService(chatConnection);bound=false;}super.onDestroy();}
 }
