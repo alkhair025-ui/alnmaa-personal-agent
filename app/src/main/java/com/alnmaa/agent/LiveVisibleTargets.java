@@ -175,10 +175,24 @@ final class LiveVisibleTargets {
    try{walk(child,pkg,wanted,next,candidate,candidatePath,result);}finally{child.recycle();}
   }
  }
+ static String conversationTitle(String normalized){
+  for(String prefix:new String[]{"محادثه مع ","دردشه مع ","محادثه ","دردشه ","شات مع ","شات ","chat with ","conversation with "}){
+   if(normalized.startsWith(prefix))return normalized.substring(prefix.length()).trim();
+  }
+  return normalized;
+ }
  static Result find(AccessibilityNodeInfo root,String pkg,String requested){
   Result result=new Result();
   if(root==null||pkg==null||!permittedLabel(requested)){result.incomplete=true;return result;}
-  walk(root,pkg,normalize(requested),new int[0],null,null,result);
+  String wanted=normalize(requested);
+  walk(root,pkg,wanted,new int[0],null,null,result);
+  if(!result.incomplete&&result.matches.isEmpty()){
+   String title=conversationTitle(wanted);
+   if(!title.equals(wanted)&&permittedLabel(title)){
+    result=new Result();
+    walk(root,pkg,title,new int[0],null,null,result);
+   }
+  }
   result.matches.sort(Comparator.comparingInt((Target t)->t.score).thenComparingInt(t->t.bounds.top).thenComparingInt(t->t.bounds.left));
   // A full exact title has priority over approximate matches. Other plausible
   // alternatives are retained for explicit user choice.
