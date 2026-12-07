@@ -58,6 +58,7 @@ final class LiveActionHistory {
    case "get_battery_status":return "قراءة البطارية";
    case "open_settings":return "فتح الإعدادات";
    case "propose_screen_button":return "اختيار زر للتنفيذ";
+   case "live_navigate":return "التنقّل داخل التطبيق";
    default:return "";
   }
  }
@@ -70,6 +71,14 @@ final class LiveActionHistory {
   if(result.matches("volume_limited_percent:[0-9]{1,3}"))return "المستوى المتاح: "+result.substring(result.indexOf(':')+1)+"%";
   if(result.matches("media_volume_percent:[0-9]{1,3}"))return "مستوى الصوت: "+result.substring(result.indexOf(':')+1)+"%";
   if(result.matches("battery_percent:[0-9]{1,3};charging:(true|false)"))return "البطارية: "+result.substring(result.indexOf(':')+1,result.indexOf(';'))+"%"+(result.endsWith("true")?" — قيد الشحن":"");
+  if(result.equals("navigation_scope_required"))return "فعّل التنقّل المباشر واختر التطبيق";
+  if(result.equals("navigation_click_requested_not_verified"))return "طلب الضغط مقبول؛ تحقق من الشاشة";
+  if(result.equals("navigation_scroll_requested_not_verified"))return "طلب التمرير مقبول؛ تحقق من الشاشة";
+  if(result.equals("navigation_control_changed"))return "تغيّر العنصر أو تعذر التنفيذ";
+  if(result.equals("button_not_found_or_requires_review"))return "الزر غير مطابق أو يحتاج مراجعة";
+  if(result.equals("scroll_control_not_found"))return "لم يُعثر على عنصر قابل للتمرير";
+  if(result.equals("scroll_control_ambiguous"))return "أكثر من عنصر قابل للتمرير";
+  if(result.equals("app_not_eligible"))return "التطبيق غير مؤهل للتنقّل المباشر";
   if(result.equals("button_review_visible_not_clicked"))return "بانتظار تأكيد الضغط";
   if(result.equals("screen_lab_consent_required"))return "اختر التطبيق وأذن بالتنقل أولاً";
   if(result.equals("button_not_found"))return "لم يُعثر على زر مطابق";
