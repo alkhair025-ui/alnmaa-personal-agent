@@ -354,27 +354,26 @@ public class ScreenLabService extends AccessibilityService {
   LiveVisibleTargets.Result result=LiveVisibleTargets.find(r,target,requested);
   if(result.incomplete)return "visible_target_scan_incomplete";
   if(result.matches.isEmpty())return "visible_target_not_found";
-  if(result.matches.size()!=1)return "visible_target_ambiguous";
-  LiveVisibleTargets.Target item=result.unique();
-  if(item==null)return "visible_target_not_found";
   final String pkg=target;
   final long id=++serial;planBusy=true;
   clearChoices();
   panel.setVisibility(View.VISIBLE);
-  status.setText("فتح العنصر في "+pkg+"\n"+item.label+"\nراجع الاسم قبل الضغط");
-  Button yes=new Button(this);yes.setText("فتح العنصر");
-  yes.setOnClickListener(v->{
-   if(id!=serial||!planBusy||!directAllowed(liveId)||!pkg.equals(target))return;
-   clearChoices();
-   h.postDelayed(()->{
+  status.setText(result.matches.size()==1
+   ?"وجدت: "+result.matches.get(0).label+"\nاضغط لفتح العنصر"
+   :"وجدت "+result.matches.size()+" عناصر محتملة. اختر المطلوب دون إعادة الأمر.");
+  int index=0;
+  for(LiveVisibleTargets.Target item:result.matches){
+   Button yes=new Button(this);yes.setAllCaps(false);
+   yes.setText(result.matches.size()==1?"فتح "+item.label:(++index)+". "+item.label);
+   yes.setOnClickListener(v->{
     if(id!=serial||!planBusy||!directAllowed(liveId)||!pkg.equals(target))return;
-    AccessibilityNodeInfo fresh=root();boolean ok=false;
-    if(fresh!=null)try{ok=LiveVisibleTargets.click(fresh,pkg,requested,item);}
-    catch(RuntimeException ignored){}finally{fresh.recycle();}
-    planError(id,ok?"طُلب فتح العنصر؛ تحقق من الشاشة.":"تغيّر العنصر أو تعذر فتحه.");
-    LiveVoiceService.reportNavigationReview(liveId,callId,ok?"visible_target_click_requested_not_verified":"navigation_control_changed");
-   },220);
-  });choices.addView(yes);
+    // Dismiss the accessibility overlay before asking Android for the foreground
+    // app's tree again. The selection is tied to this exact window and node.
+    final long actionId=++serial;
+    clearChoices();panel.setVisibility(View.GONE);
+    h.postDelayed(()->completeVisibleChoice(actionId,pkg,requested,item,liveId,callId,0),280);
+   });choices.addView(yes);
+  }
   Button no=new Button(this);no.setText("إلغاء");no.setOnClickListener(v->{
    if(id!=serial||!planBusy)return;
    planError(id,"أُلغي طلب فتح العنصر");
@@ -382,9 +381,23 @@ public class ScreenLabService extends AccessibilityService {
   });choices.addView(no);
   ((View)choices.getTag()).setVisibility(View.VISIBLE);
   h.postDelayed(()->{
-   if(id==serial&&planBusy){planError(id,"انتهت مهلة مراجعة العنصر.");LiveVoiceService.reportNavigationReview(liveId,callId,"visible_target_review_expired");}
-  },20000);
+   if(id==serial&&planBusy){planError(id,"انتهت مهلة اختيار العنصر.");LiveVoiceService.reportNavigationReview(liveId,callId,"visible_target_review_expired");}
+  },40000);
   return "visible_target_review_required";
+ }
+ private void completeVisibleChoice(long id,String pkg,String requested,LiveVisibleTargets.Target item,
+                                    String liveId,String callId,int attempt){
+  if(id!=serial||!planBusy||!directAllowed(liveId)||!pkg.equals(target))return;
+  AccessibilityNodeInfo fresh=root();
+  // Retry tree acquisition only. Never repeat an actual click.
+  if(fresh==null&&attempt<3){
+   h.postDelayed(()->completeVisibleChoice(id,pkg,requested,item,liveId,callId,attempt+1),180);return;
+  }
+  boolean ok=false;
+  if(fresh!=null)try{ok=LiveVisibleTargets.click(fresh,pkg,requested,item);}
+  catch(RuntimeException ignored){}finally{fresh.recycle();}
+  planError(id,ok?"طُلب فتح العنصر؛ تحقق من الشاشة.":"تغيّر العنصر أو تعذر فتحه.");
+  LiveVoiceService.reportNavigationReview(liveId,callId,ok?"visible_target_click_requested_not_verified":"navigation_control_changed");
  }
  private void collectScrollable(AccessibilityNodeInfo node,int[] path,List<int[]> out,int[] budget){
   if(budget[0]++>=MAX_NODES||path.length>16||out.size()>1||blocked(node)||!node.isVisibleToUser())return;
