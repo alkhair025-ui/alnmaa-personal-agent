@@ -45,8 +45,8 @@ public class ScreenLabService extends AccessibilityService {
  boolean begin(String pkg,String label,boolean direct){
   stopSession();if(!allowed(pkg,getPackageName()))return false;
   target=pkg;
-  // Direct execution is restricted to calculators and eligible non-sensitive apps.
-  if(direct&&!calculator()&&!genericNavigationAllowed()){stopSession();return false;}
+  // Messaging apps are eligible only for local, reviewed visible-target navigation.
+  if(direct&&!calculator()&&!genericNavigationAllowed()&&!localMessagingNavigation()){stopSession();return false;}
   directSessionId=direct?LiveVoiceService.navigationSessionId():"";
   if(direct&&directSessionId.isEmpty()){stopSession();return false;}
   directNavigation=direct;
@@ -59,8 +59,9 @@ public class ScreenLabService extends AccessibilityService {
    LinearLayout row=new LinearLayout(this);
    Button scan=new Button(this);scan.setText("Read / اقرأ");scan.setOnClickListener(v->scanLater());row.addView(scan,new LinearLayout.LayoutParams(0,-2,1));
    Button stop=new Button(this);stop.setText("Stop / إيقاف");stop.setOnClickListener(v->stopSession());row.addView(stop,new LinearLayout.LayoutParams(0,-2,1));panel.addView(row);
-   Button voice=new Button(this);voice.setText("🎙 أمر صوتي / Voice");voice.setOnClickListener(v->startVoice(false));panel.addView(voice);
-   if(calculator()||genericNavigationAllowed()){Button task=new Button(this);task.setText(calculator()?"AI Task / مهمة حسابية":"تنقّل ذكي داخل التطبيق");task.setOnClickListener(v->startVoice(true));panel.addView(task);TextView note=new TextView(this);note.setText(calculator()?"AI: sends your spoken command and standard calculator symbols.":"تنقّل ذكي: راجع أسماء الأزرار قبل إرسالها إلى AI؛ ثم أكد الضغطة المقترحة. لا إجراءات حساسة.");panel.addView(note);}
+   if(!direct){Button voice=new Button(this);voice.setText("🎙 أمر صوتي / Voice");voice.setOnClickListener(v->startVoice(false));panel.addView(voice);}
+   if(direct){scan.setVisibility(View.GONE);status.setText("التنقّل المباشر • "+label+"\nاطلب الأمر من المحادثة الحالية");}
+   if(!direct&&(calculator()||genericNavigationAllowed())){Button task=new Button(this);task.setText(calculator()?"AI Task / مهمة حسابية":"تنقّل ذكي داخل التطبيق");task.setOnClickListener(v->startVoice(true));panel.addView(task);TextView note=new TextView(this);note.setText(calculator()?"AI: sends your spoken command and standard calculator symbols.":"تنقّل ذكي: راجع أسماء الأزرار قبل إرسالها إلى AI؛ ثم أكد الضغطة المقترحة. لا إجراءات حساسة.");panel.addView(note);}
    ScrollView sc=new ScrollView(this);choices=new LinearLayout(this);choices.setOrientation(1);sc.addView(choices);panel.addView(sc,new LinearLayout.LayoutParams(-1,dp(130)));sc.setVisibility(View.GONE);choices.setTag(sc);
    WindowManager.LayoutParams lp=new WindowManager.LayoutParams(Math.min(dp(340),getResources().getDisplayMetrics().widthPixels),-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
    lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
@@ -160,7 +161,7 @@ public class ScreenLabService extends AccessibilityService {
   Button no=new Button(this);no.setText("إلغاء / Cancel");no.setOnClickListener(v->{clearChoices();status.setText("تم الإلغاء / Cancelled");});choices.addView(no);
   ((View)choices.getTag()).setVisibility(View.VISIBLE);
  }
- void scanLater(){if(!session()||planBusy||voicePending)return;choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);status.setText("Reading selected app...");h.postDelayed(()->scan(),220);}
+ void scanLater(){if(!session()||directNavigation||planBusy||voicePending)return;choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);status.setText("Reading selected app...");h.postDelayed(()->scan(),220);}
  void scan(){
   if(!session())return;
   AccessibilityNodeInfo r=root();if(r==null){if(status!=null)status.setText("Selected app must be visible; screen may be protected. Tap the app then Read.");return;}
@@ -226,6 +227,9 @@ public class ScreenLabService extends AccessibilityService {
   if(id!=serial||!session())return;
   planBusy=false;clearChoices();status.setText(message);
  }
+ boolean localMessagingNavigation(){
+  return Arrays.asList("com.whatsapp","com.whatsapp.w4b","org.telegram.messenger","org.telegram.messenger.web","org.thoughtcrime.securesms").contains(target);
+ }
  boolean genericNavigationAllowed(){
   if(!allowed(target,getPackageName()))return false;
   // No AI screen upload in common private communication, authentication,
@@ -257,11 +261,16 @@ public class ScreenLabService extends AccessibilityService {
   if(!LiveVoiceService.isLiveSession(liveId))return "live_session_unavailable";
   if(!directAllowed(liveId)||panel==null)return "navigation_scope_required";
   if(planBusy||voicePending)return "screen_lab_busy";
-  if(!calculator()&&!genericNavigationAllowed())return "app_not_eligible";
+  if(!calculator()&&!genericNavigationAllowed()&&!localMessagingNavigation())return "app_not_eligible";
   AccessibilityNodeInfo r=root();
   if(r==null)return "selected_app_not_visible";
   try{
+   if("open".equals(operation)){
+    return reviewVisibleTarget(r,value,liveId);
+   }
    if("click".equals(operation)){
+    // Messaging is local review only, not unrestricted automatic clicking.
+    if(localMessagingNavigation())return reviewVisibleTarget(r,value,liveId);
     if(value==null||value.trim().isEmpty()||value.length()>80)return "invalid_button_label";
     String wanted=normalize(value);
     List<Item> items=new ArrayList<>();collect(r,new int[0],items,new int[]{0});
@@ -274,6 +283,7 @@ public class ScreenLabService extends AccessibilityService {
     }
     if(matches.size()!=1){
      if(matches.size()>1)return "button_ambiguous";
+     if(!calculator())return reviewVisibleTarget(r,value,liveId);
      return "button_not_found_or_requires_review";
     }
     // Re-resolve the exact node in the selected package immediately before clicking.
@@ -292,6 +302,43 @@ public class ScreenLabService extends AccessibilityService {
    }
    return "navigation_operation_unsupported";
   }finally{r.recycle();}
+ }
+ /** Resolve an exact visible label (including nested text in a row or card).
+  * Unknown controls always require review, and private labels stay on device. */
+ private String reviewVisibleTarget(AccessibilityNodeInfo r,String requested,String liveId){
+  if(!directAllowed(liveId)||requested==null||!LiveVisibleTargets.permittedLabel(requested))
+   return "visible_target_not_permitted";
+  LiveVisibleTargets.Result result=LiveVisibleTargets.find(r,target,requested);
+  if(result.incomplete)return "visible_target_scan_incomplete";
+  if(result.matches.isEmpty())return "visible_target_not_found";
+  if(result.matches.size()!=1)return "visible_target_ambiguous";
+  LiveVisibleTargets.Target item=result.unique();
+  if(item==null)return "visible_target_not_found";
+  final String pkg=target;
+  final long id=++serial;planBusy=true;
+  clearChoices();
+  status.setText("فتح العنصر في "+pkg+"\n"+item.label+"\nراجع الاسم قبل الضغط");
+  Button yes=new Button(this);yes.setText("فتح العنصر");
+  yes.setOnClickListener(v->{
+   if(id!=serial||!planBusy||!directAllowed(liveId)||!pkg.equals(target))return;
+   clearChoices();
+   h.postDelayed(()->{
+    if(id!=serial||!planBusy||!directAllowed(liveId)||!pkg.equals(target))return;
+    AccessibilityNodeInfo fresh=root();boolean ok=false;
+    if(fresh!=null)try{ok=LiveVisibleTargets.click(fresh,pkg,requested,item);}
+    catch(RuntimeException ignored){}finally{fresh.recycle();}
+    planError(id,ok?"طُلب فتح العنصر؛ تحقق من الشاشة.":"تغيّر العنصر أو تعذر فتحه.");
+   },220);
+  });choices.addView(yes);
+  Button no=new Button(this);no.setText("إلغاء");no.setOnClickListener(v->{
+   if(id!=serial||!planBusy)return;
+   planError(id,"أُلغي طلب فتح العنصر");
+  });choices.addView(no);
+  ((View)choices.getTag()).setVisibility(View.VISIBLE);
+  h.postDelayed(()->{
+   if(id==serial&&planBusy)planError(id,"انتهت مهلة مراجعة العنصر.");
+  },20000);
+  return "visible_target_review_required";
  }
  private void collectScrollable(AccessibilityNodeInfo node,int[] path,List<int[]> out,int[] budget){
   if(budget[0]++>=MAX_NODES||path.length>16||out.size()>1||blocked(node)||!node.isVisibleToUser())return;
