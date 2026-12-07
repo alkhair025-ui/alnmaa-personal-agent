@@ -79,7 +79,7 @@ public final class LiveVoiceActivity extends Activity {
    }
   }
   shareScreen.setEnabled(true);
-  shareScreen.setText(sharing?"إيقاف Live":pendingScreenUntil>0?"إلغاء Live":"▣ Live");
+  shareScreen.setText(sharing?"إيقاف الشاشة":pendingScreenUntil>0?"إلغاء الطلب":"▣ Live");
   shareScreen.setContentDescription(sharing?"إيقاف مشاركة الشاشة مع استمرار الصوت":"Live: محادثة صوتية مع مشاركة الشاشة");
   latestAction.setText(LiveVoiceService.latestActionLabel());
   String command=LiveVoiceService.peekTask();
@@ -91,6 +91,13 @@ public final class LiveVoiceActivity extends Activity {
   renderMessages(LiveVoiceService.conversationMessages());
   ui.postDelayed(this,300);
  }};
+ private String installedVersion(){
+  try{
+   android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),0);
+   long code=Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
+   return info.versionName+" ("+code+")";
+  }catch(PackageManager.NameNotFoundException ex){return "غير معروف";}
+ }
  private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private void palette(){
   boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
@@ -166,7 +173,7 @@ public final class LiveVoiceActivity extends Activity {
    v.setPadding(0,top,0,bottom);return insets;
   });
   LinearLayout header=row();header.setPadding(dp(16),dp(8),dp(16),dp(8));
-  LinearLayout brand=column();brand.addView(strong("Alnmaa",23,ink));state=text("جاهز",12,muted);state.setMaxLines(2);brand.addView(state);
+  LinearLayout brand=column();brand.addView(strong("Alnmaa",23,ink));brand.addView(text("V"+installedVersion(),10,muted));state=text("جاهز",12,muted);state.setMaxLines(2);brand.addView(state);
   header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
   Button menu=button("⋯",false,this::showOptions);menu.setContentDescription("خيارات وإعدادات المساعد");header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(44)));
   root.addView(header,new LinearLayout.LayoutParams(-1,-2));
@@ -211,7 +218,7 @@ public final class LiveVoiceActivity extends Activity {
   if(LiveVoiceService.screenSharing()){startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.SCREEN_STOP));return;}
   if(!LiveVoiceService.screenReady()){Toast.makeText(this,"الاتصال الصوتي غير جاهز.",Toast.LENGTH_SHORT).show();return;}
   new AlertDialog.Builder(this).setTitle("Live — مشاركة الشاشة")
-   .setMessage("ستُرسل صور الشاشة إلى Google أثناء المشاركة. اختر تطبيقاً واحداً إن أمكن، وتجنب البيانات الحساسة وكلمات المرور. يمكنك إيقافها من الإشعار. قد تزيد تكلفة API.")
+   .setMessage("ستُرسل صور الشاشة إلى Google أثناء المشاركة. إذا أردت التنقّل بين عدة تطبيقات، اختر مشاركة الشاشة بالكامل في نافذة Android. اختر تطبيقاً واحداً إذا كنت تريد حصر المشاركة فيه. تجنب البيانات الحساسة وكلمات المرور. قد يوقف Android المشاركة عند بدء تسجيل شاشة آخر أو قفل الهاتف؛ عندها يبقى الصوت ويمكنك إعادة طلب المشاركة. يمكنك إيقافها من الإشعار. قد تزيد تكلفة API.")
    .setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->{
     android.media.projection.MediaProjectionManager manager=getSystemService(android.media.projection.MediaProjectionManager.class);
     if(manager!=null&&LiveVoiceService.screenReady())try{startActivityForResult(manager.createScreenCaptureIntent(),SCREEN_REQUEST);}
@@ -232,12 +239,14 @@ public final class LiveVoiceActivity extends Activity {
  private void showOptions(){
   LinearLayout content=column();content.setPadding(dp(18),dp(12),dp(18),dp(18));
   content.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+  TextView version=new TextView(this);version.setText("الإصدار المثبّت: "+installedVersion());content.addView(version);
+  Button control=new Button(this);control.setAllCaps(false);control.setText("التنقّل العام: "+(LiveControlPreferences.enabled(this)?"مفعّل":"متوقف")+" — إعدادات واستثناءات");control.setOnClickListener(v->{if(options!=null)options.dismiss();startActivity(new Intent(this,ScreenLabActivity.class));});content.addView(control);
   SharedPreferences prefs=getSharedPreferences(LiveVoiceService.AUDIO_PREFS,MODE_PRIVATE);
   Switch stable=new Switch(this);stable.setText("وضع الصوت المستقر");stable.setChecked(true);stable.setEnabled(false);content.addView(stable);
   TextView note=new TextView(this);note.setText("مفعّل في هذا الإصدار لتقليل الصدى والتكرار. انتظر انتهاء رد المساعد وظهور حالة الاستماع قبل التحدث. المقاطعة الصوتية متوقفة مؤقتاً.");note.setTextSize(13);content.addView(note);gap(content,10);
   Switch auto=new Switch(this);auto.setText("بدء الصوت عند استدعاء المساعد");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());content.addView(auto);
-  String[] labels={"إظهار اللوحة فوق التطبيقات","إخفاء اللوحة العائمة","التحكم داخل التطبيقات — Screen Lab","إذن جهات الاتصال","إعدادات الربط والأوامر التقليدية","العودة للتطبيقات"};
-  Runnable[] actions={this::showFloatingPanel,LiveVoiceService::hideFloating,()->startActivity(new Intent(this,ScreenLabActivity.class)),this::contactPermission,()->startActivity(new Intent(this,MainActivity.class)),this::finish};
+  String[] labels={"إظهار اللوحة فوق التطبيقات","إخفاء اللوحة العائمة","إذن جهات الاتصال","إعدادات الربط والأوامر التقليدية","العودة للتطبيقات"};
+  Runnable[] actions={this::showFloatingPanel,LiveVoiceService::hideFloating,this::contactPermission,()->startActivity(new Intent(this,MainActivity.class)),this::finish};
   for(int i=0;i<labels.length;i++){final Runnable action=actions[i];Button b=new Button(this);b.setAllCaps(false);b.setText(labels[i]);b.setOnClickListener(v->{if(options!=null)options.dismiss();action.run();});content.addView(b);}
   TextView title=new TextView(this);title.setText("تشخيص الصوت والشاشة");title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);gap(content,12);content.addView(title);
   diagnostics=new TextView(this);diagnostics.setText(LiveVoiceService.voiceStatus()+"\n"+LiveVoiceService.screenStatus());diagnostics.setTextSize(12);content.addView(diagnostics);
