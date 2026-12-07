@@ -70,10 +70,11 @@ public final class LiveVoiceService extends Service {
   active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();
  }
  private volatile LiveScreenCapture screen;
+ private volatile String lastScreenStop="";
  private volatile long screenGeneration;
  static String screenStatus(){
   LiveVoiceService service=instance;LiveScreenCapture capture=service==null?null:service.screen;
-  return capture==null?"مشاركة الشاشة متوقفة":capture.status();
+  return capture==null?"مشاركة الشاشة متوقفة"+(service==null||service.lastScreenStop.isEmpty()?"":" — "+service.lastScreenStop):capture.status();
  }
  static boolean screenSharing(){
   LiveVoiceService service=instance;LiveScreenCapture capture=service==null?null:service.screen;
@@ -91,6 +92,7 @@ public final class LiveVoiceService extends Service {
  private void startScreen(Intent grant){
   if(!active||textOnly||!ready||!unlocked()||grant==null||screen!=null)return;
   final long generation=++screenGeneration;
+  lastScreenStop="";
   try{
    if(Build.VERSION.SDK_INT>=30)startForeground(NOTIFICATION,notification("جاري بدء مشاركة الشاشة..."),
      ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE|ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
@@ -108,12 +110,12 @@ public final class LiveVoiceService extends Service {
       new JSONObject().put("mimeType","image/jpeg").put("data",Base64.encodeToString(jpeg,Base64.NO_WRAP)))).toString());}
      catch(Exception ignored){return false;}
     }
-    public void stopped(){main.post(()->{if(active&&screenGeneration==generation)stopScreen(true);});}
+    public void stopped(){main.post(()->{if(active&&screenGeneration==generation&&screen!=null){lastScreenStop=screen.stopReason();stopScreen(false);publish(lastScreenStop+"؛ الصوت مستمر. لإعادة المشاركة اضغط Live وامنح الإذن.");}});}
    });
    screen=capture;
-   if(!capture.start(grant)){stopScreen(false);publish("تعذر بدء مشاركة الشاشة. امنح الإذن مجدداً.");return;}
+   if(!capture.start(grant)){lastScreenStop=capture.stopReason();stopScreen(false);publish(lastScreenStop+"؛ امنح الإذن مجدداً.");return;}
    publish("مشاركة الشاشة نشطة — تُرسل الصور إلى Gemini. أوقفها من الإشعار.");
-  }catch(RuntimeException ex){stopScreen(false);publish("تعذر بدء مشاركة الشاشة.");}
+  }catch(RuntimeException ex){lastScreenStop="تعذر بدء مشاركة الشاشة: "+ex.getClass().getSimpleName();stopScreen(false);publish(lastScreenStop);}
  }
  private void stopScreen(boolean announce){
   ++screenGeneration;
@@ -121,7 +123,8 @@ public final class LiveVoiceService extends Service {
   if(capture!=null)capture.close();
   if(active&&capture!=null){
    if(Build.VERSION.SDK_INT>=30)try{startForeground(NOTIFICATION,notification("المحادثة الصوتية مستمرة"),ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);}catch(RuntimeException ignored){}
-   if(announce)publish("توقفت مشاركة الشاشة؛ المحادثة الصوتية مستمرة.");
+   if(announce){lastScreenStop="تم إيقاف المشاركة من المساعد أو الإشعار";publish("توقفت مشاركة الشاشة؛ المحادثة الصوتية مستمرة.");}
+   else if(lastScreenStop.isEmpty())lastScreenStop="انتهت مشاركة الشاشة مع انتقال حالة الجلسة";
   }
  }
  static final int NOTIFICATION=201,STATUS_NOTIFICATION=202;
