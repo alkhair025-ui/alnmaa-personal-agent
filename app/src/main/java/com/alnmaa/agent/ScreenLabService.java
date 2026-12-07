@@ -20,6 +20,11 @@ public class ScreenLabService extends AccessibilityService {
  private String target="";
  private long until=0, serial=0;
  private boolean directNavigation=false;
+ private String directSessionId="";
+ void revokeDirectNavigation(){if(directNavigation)stopSession();}
+ private boolean directAllowed(String liveId){
+  return directNavigation&&!directSessionId.isEmpty()&&directSessionId.equals(liveId)&&liveId.equals(LiveVoiceService.navigationSessionId())&&session();
+ }
  private static final long DIRECT_SCOPE_MS=300000L;
  private boolean voicePending=false, planVoice=false, planBusy=false;
  private LinearLayout panel, choices;
@@ -42,6 +47,8 @@ public class ScreenLabService extends AccessibilityService {
   target=pkg;
   // Direct execution is restricted to calculators and eligible non-sensitive apps.
   if(direct&&!calculator()&&!genericNavigationAllowed()){stopSession();return false;}
+  directSessionId=direct?LiveVoiceService.navigationSessionId():"";
+  if(direct&&directSessionId.isEmpty()){stopSession();return false;}
   directNavigation=direct;
   long duration=direct?DIRECT_SCOPE_MS:120000L;
   until=SystemClock.elapsedRealtime()+duration;
@@ -62,7 +69,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
  void stopSession(){
-  h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;planVoice=false;planBusy=false;directNavigation=false;
+  h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;planVoice=false;planBusy=false;directNavigation=false;directSessionId="";
   if(wm!=null&&panel!=null)try{wm.removeView(panel);}catch(Exception ignored){}
   panel=null;choices=null;status=null;wm=null;
  }
@@ -248,7 +255,7 @@ public class ScreenLabService extends AccessibilityService {
   * No raw coordinate taps, typing, sending, purchases, or permission changes. */
  String liveNavigate(String operation,String value,String liveId){
   if(!LiveVoiceService.isLiveSession(liveId))return "live_session_unavailable";
-  if(!session()||!directNavigation||panel==null)return "navigation_scope_required";
+  if(!directAllowed(liveId)||panel==null)return "navigation_scope_required";
   if(planBusy||voicePending)return "screen_lab_busy";
   if(!calculator()&&!genericNavigationAllowed())return "app_not_eligible";
   AccessibilityNodeInfo r=root();
@@ -270,7 +277,7 @@ public class ScreenLabService extends AccessibilityService {
      return "button_not_found_or_requires_review";
     }
     // Re-resolve the exact node in the selected package immediately before clicking.
-    if(!LiveVoiceService.isLiveSession(liveId)||!directNavigation)return "navigation_scope_required";
+    if(!directAllowed(liveId))return "navigation_scope_required";
     boolean ok=verifiedClick(matches.get(0));
     if(status!=null)status.setText(ok?"طُلب الضغط على الزر — تحقق من الشاشة":"تغير الزر أو تعذر الضغط");
     return ok?"navigation_click_requested_not_verified":"navigation_control_changed";
@@ -298,7 +305,7 @@ public class ScreenLabService extends AccessibilityService {
   }
  }
  private boolean verifiedScroll(int[] path,String direction,String liveId){
-  if(!directNavigation||!LiveVoiceService.isLiveSession(liveId)||!session())return false;
+  if(!directAllowed(liveId))return false;
   AccessibilityNodeInfo node=root();if(node==null)return false;
   try{
    for(int index:path){
@@ -306,9 +313,12 @@ public class ScreenLabService extends AccessibilityService {
     AccessibilityNodeInfo child=node.getChild(index);node.recycle();node=child;
     if(node==null)return false;
    }
-   if(blocked(node)||!node.isVisibleToUser()||!node.isEnabled()||!node.isScrollable()||!session()||!directNavigation||!LiveVoiceService.isLiveSession(liveId))return false;
+   if(blocked(node)||!node.isVisibleToUser()||!node.isEnabled()||!node.isScrollable()||!directAllowed(liveId))return false;
    int action="down".equals(direction)?AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId():AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.getId();
    for(AccessibilityNodeInfo.AccessibilityAction a:node.getActionList())if(a.getId()==action)return node.performAction(action);
+   // Forward/backward may be horizontal; do not guess the axis of a generic container.
+   String cls=String.valueOf(node.getClassName());
+   if(!cls.endsWith("ScrollView")||cls.endsWith("HorizontalScrollView"))return false;
    int fallback="down".equals(direction)?AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
    for(AccessibilityNodeInfo.AccessibilityAction a:node.getActionList())if(a.getId()==fallback)return node.performAction(fallback);
    return false;
