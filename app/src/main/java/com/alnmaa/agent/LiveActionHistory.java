@@ -73,7 +73,7 @@ final class LiveActionHistory {
   if(result.matches("volume_limited_percent:[0-9]{1,3}"))return "المستوى المتاح: "+result.substring(result.indexOf(':')+1)+"%";
   if(result.matches("media_volume_percent:[0-9]{1,3}"))return "مستوى الصوت: "+result.substring(result.indexOf(':')+1)+"%";
   if(result.matches("battery_percent:[0-9]{1,3};charging:(true|false)"))return "البطارية: "+result.substring(result.indexOf(':')+1,result.indexOf(';'))+"%"+(result.endsWith("true")?" — قيد الشحن":"");
-  if(result.equals("visible_target_review_required"))return "تم تحديد العنصر؛ بانتظار تأكيد فتحه";
+  if(result.equals("visible_target_review_required"))return "اختر العنصر المطابق من اللوحة — الطلب محفوظ";
   if(result.equals("visible_target_click_requested_not_verified"))return "طُلب فتح العنصر؛ تحقق من الشاشة";
   if(result.equals("visible_target_not_found"))return "العنصر المطلوب غير ظاهر أو غير قابل للقراءة";
   if(result.equals("visible_target_scan_incomplete"))return "لم تكتمل قراءة عناصر الشاشة";
@@ -90,6 +90,9 @@ final class LiveActionHistory {
   if(result.equals("draft_text_verified_not_sent"))return "تمت كتابة النص والتحقق منه؛ لم يُرسل";
   if(result.equals("draft_text_requested_not_verified"))return "طُلبت كتابة النص؛ لم يتم التحقق منها أو إرساله";
   if(result.equals("draft_field_focus_required")||result.equals("draft_field_ambiguous"))return "اضغط على حقل الكتابة المقصود";
+  if(result.equals("draft_hint_review_required"))return "تأكد أن حقل الرسالة فارغ — النص المطلوب محفوظ";
+  if(result.equals("draft_review_cancelled"))return "ألغيت الكتابة؛ تم الحفاظ على النص الموجود";
+  if(result.equals("draft_review_expired"))return "انتهت مهلة تأكيد الكتابة";
   if(result.equals("draft_field_nonempty"))return "تم الحفاظ على النص الموجود";
   if(result.equals("draft_field_protected"))return "حقل الكتابة محمي";
   if(result.equals("draft_field_changed"))return "تغيّر حقل الكتابة؛ لم يُكتب النص";
