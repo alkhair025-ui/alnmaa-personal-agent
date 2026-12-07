@@ -3,22 +3,26 @@ package com.alnmaa.agent;
 import android.graphics.Rect;
 import android.os.Build;
 import android.view.accessibility.AccessibilityNodeInfo;
+import java.text.Normalizer;
 import java.util.*;
 
-/** Match a user-requested visible label to its nearest clickable ancestor.
- * Local only. Unknown controls require explicit review. No gesture or coordinate fallback. */
+/** Visible labels and collection rows: ranked local name matching, followed by
+ * explicit local review and fresh-node validation. No arbitrary gestures,
+ * screen coordinates, submission, or extraction of message previews. */
 final class LiveVisibleTargets {
- private static final int MAX_NODES=700,MAX_DEPTH=20,MAX_MATCHES=16;
+ private static final int MAX_NODES=1200,MAX_DEPTH=28,MAX_MATCHES=24,MAX_ANCESTOR_DISTANCE=7;
+ private static final String[] BLOCKED={"send","submit","publish","purchase","buy","pay","delete","remove","erase","reset","confirm","approve","allow","accept","install","uninstall","transfer","password","permission","security","sign in","log in","register","share","ارسال","ابعت","ابعث","نشر","شراء","دفع","حذف","ازاله","مسح","تاكيد","موافق","سماح","تثبيت","تحويل","كلمه المرور","صلاحيات","امان","مشاركه","تسجيل الدخول"};
  static final class Target {
   final int[] path;
   final String label,id,cls;
   final Rect bounds;
-  Target(int[] p,String l,AccessibilityNodeInfo n){
-   path=p;label=l;id=n.getViewIdResourceName();cls=String.valueOf(n.getClassName());
+  final int score,window;
+  Target(int[] p,String l,int rank,AccessibilityNodeInfo n){
+   path=p.clone();label=l;score=rank;id=n.getViewIdResourceName();cls=String.valueOf(n.getClassName());window=n.getWindowId();
    bounds=new Rect();n.getBoundsInScreen(bounds);
   }
   boolean same(Target o){
-   return o!=null&&Arrays.equals(path,o.path)&&label.equals(o.label)&&
+   return o!=null&&window==o.window&&Arrays.equals(path,o.path)&&label.equals(o.label)&&
      Objects.equals(id,o.id)&&cls.equals(o.cls)&&bounds.equals(o.bounds);
   }
  }
@@ -35,52 +39,129 @@ final class LiveVisibleTargets {
  }
  private static boolean clickable(AccessibilityNodeInfo n){
   String c=String.valueOf(n.getClassName());
-  return n.isClickable()&&!n.isCheckable()&&!n.isSelected()&&!c.endsWith("Switch")&&
-   !c.endsWith("CheckBox")&&!c.endsWith("RadioButton")&&!c.endsWith("ToggleButton");
+  if(!n.isClickable()||n.isScrollable()||n.isCheckable()||n.isSelected()||n.getCollectionInfo()!=null)return false;
+  return !c.endsWith("Switch")&&!c.endsWith("CheckBox")&&!c.endsWith("RadioButton")&&!c.endsWith("ToggleButton");
  }
  static String normalize(String s){
   if(s==null)return "";
-  return s.toLowerCase(Locale.ROOT).replaceAll("[\\p{M}\\u0640]","")
-   .replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي')
-   .replaceAll("\\s+"," ").trim();
+  String x=Normalizer.normalize(s,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)
+   .replaceAll("[\\p{M}\\u0640\\p{Cf}]","")
+   .replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي').replace('ؤ','و').replace('ئ','ي');
+  StringBuilder b=new StringBuilder();
+  for(int i=0;i<x.length();i++){
+   char c=x.charAt(i);int d=Character.digit(c,10);
+   b.append(d>=0?(char)('0'+d):c);
+  }
+  return b.toString().replaceAll("\\s+"," ").trim();
+ }
+ private static boolean blockedLabel(String s){
+  String x=" "+normalize(s).replaceAll("[^\\p{L}\\p{N}]+"," ").trim()+" ";
+  for(String word:BLOCKED){
+   String w=normalize(word);
+   if(x.contains(" "+w+" "))return true;
+  }
+  // Arabic commands may carry an attached article or pronoun.
+  for(String prefix:new String[]{"ارسال","الارسال","احذف","الحذف","حذف","تثبيت","الدفع","دفع","شراء","الشراء","ابعت","ابعث","السماح","سماح","تاكيد","التاكيد","كلمه المرور","رمز التحقق","مشاركه","المشاركه"})
+   if(x.startsWith(" "+prefix+" ")||x.startsWith(" "+prefix+":"))return true;
+  return false;
  }
  static boolean permittedLabel(String raw){
+  if(raw==null||raw.indexOf('\n')>=0||raw.indexOf('\r')>=0)return false;
   String s=normalize(raw);
-  if(s.isEmpty()||s.length()>120||raw.indexOf('\n')>=0||raw.indexOf('\r')>=0)return false;
-  for(String word:new String[]{"send","submit","publish","purchase","buy","pay","delete","remove","erase","reset","confirm","approve","allow","accept","install","uninstall","transfer","password","permission","security","sign in","log in","register","share","ارسال","ابعت","ابعث","نشر","شراء","دفع","حذف","ازاله","مسح","تاكيد","موافق","سماح","تثبيت","تحويل","كلمه المرور","صلاحيات","امان","مشاركه","تسجيل الدخول"})
-   if(s.contains(word))return false;
+  return !s.isEmpty()&&s.length()<=120&&!blockedLabel(s);
+ }
+ /** Composite accessibility descriptions frequently contain the title on the first
+  * line followed by a preview or time. Never match the remaining lines. */
+ private static String primary(CharSequence raw){
+  if(raw==null)return "";
+  String s=raw.toString().trim();
+  int end=s.length();
+  for(char separator:new char[]{'\n','\r','\u2028','\u2029'}){
+   int p=s.indexOf(separator);if(p>=0)end=Math.min(end,p);
+  }
+  s=s.substring(0,end).trim();
+  return permittedLabel(s)?s:"";
+ }
+ private static boolean hasLabel(CharSequence raw){return raw!=null&&raw.length()>0;}
+ private static boolean allowedAncestor(AccessibilityNodeInfo n){
+  String cls=String.valueOf(n.getClassName());
+  for(CharSequence raw:new CharSequence[]{n.getText(),n.getContentDescription()}){
+   if(!hasLabel(raw))continue;
+   String s=raw.toString();
+   if(permittedLabel(s))continue;
+   // Permit a composite title only on a non-button row. A multiline control
+   // must not turn a forbidden action into a navigable item.
+   if(cls.endsWith("Button")||cls.endsWith("ImageButton")||primary(s).isEmpty()||
+      !(s.contains("\n")||s.contains("\r")||s.indexOf('\u2028')>=0||s.indexOf('\u2029')>=0))return false;
+  }
   return true;
  }
- private static String matchLabel(AccessibilityNodeInfo n,String wanted){
+ private static String numbers(String x){
+  java.util.regex.Matcher m=java.util.regex.Pattern.compile("[0-9]+").matcher(x);
+  StringBuilder b=new StringBuilder();while(m.find())b.append('|').append(m.group());return b.toString();
+ }
+ private static int rank(String actual,String wanted){
+  String a=normalize(actual),b=normalize(wanted);
+  if(a.equals(b))return 0;
+  // Do not blur the digits in a person's name, contact number, or file name.
+  if(!numbers(b).isEmpty()&&!numbers(b).equals(numbers(a)))return AppNameMatcher.NONE;
+  if(!numbers(a).isEmpty()&&!numbers(b).isEmpty()&&!numbers(a).equals(numbers(b)))return AppNameMatcher.NONE;
+  if(a.length()<3||b.length()<3)return AppNameMatcher.NONE;
+  String aa=a.replaceAll("[^\\p{L}\\p{N}]+"," ").trim(),bb=b.replaceAll("[^\\p{L}\\p{N}]+"," ").trim();
+  if(!bb.isEmpty()&&(" "+aa+" ").contains(" "+bb+" "))return 6;
+  int score=AppNameMatcher.score(a,b);
+  return score==AppNameMatcher.NONE?score:score+1;
+ }
+ private static final class Match {
+  final String label;final int score;
+  Match(String l,int s){label=l;score=s;}
+ }
+ private static Match matchLabel(AccessibilityNodeInfo n,String wanted){
+  Match best=null;
   for(CharSequence raw:new CharSequence[]{n.getText(),n.getContentDescription()}){
-   if(raw==null)continue;
-   String s=raw.toString().trim();
-   if(permittedLabel(s)&&normalize(s).equals(wanted))return s;
+   String title=primary(raw);
+   if(title.isEmpty())continue;
+   int score=rank(title,wanted);
+   if(score<AppNameMatcher.NONE&&(best==null||score<best.score))best=new Match(title,score);
+   // Some list providers put title and secondary details on one comma-separated line.
+   // Treat only the leading segment as a possible title, never the trailing preview.
+   int comma=title.indexOf(", ");
+   int arabic=title.indexOf("، ");
+   if(arabic>=0&&(comma<0||arabic<comma))comma=arabic;
+   if(comma>0&&!String.valueOf(n.getClassName()).endsWith("Button")){
+    String prefix=title.substring(0,comma).trim();
+    if(permittedLabel(prefix)){
+     int r=rank(prefix,wanted);if(r==0&&(best==null||best.score>1))best=new Match(prefix,1);
+    }
+   }
   }
-  return "";
+  return best;
+ }
+ private static void record(Result result,Target t){
+  for(int i=0;i<result.matches.size();i++){
+   Target old=result.matches.get(i);
+   if(Arrays.equals(old.path,t.path)){
+    if(t.score<old.score)result.matches.set(i,t);
+    return;
+   }
+  }
+  if(result.matches.size()>=MAX_MATCHES){result.incomplete=true;return;}
+  if(!t.bounds.isEmpty())result.matches.add(t);
  }
  private static void walk(AccessibilityNodeInfo n,String pkg,String wanted,int[] path,
                           AccessibilityNodeInfo parent,int[] parentPath,Result result){
   if(++result.visited>MAX_NODES||path.length>MAX_DEPTH){result.incomplete=true;return;}
   if(!safe(n,pkg))return;
-  AccessibilityNodeInfo candidate=clickable(n)?n:parent;
-  int[] candidatePath=clickable(n)?path:parentPath;
-  String l=matchLabel(n,wanted);
-  if(candidate!=null&&!l.isEmpty()){
-   // Refuse explicit sensitive labels on the clickable ancestor, even if its child matches.
-   CharSequence a=candidate.getText(),b=candidate.getContentDescription();
-   if((a==null||a.length()==0||permittedLabel(a.toString()))&&
-      (b==null||b.length()==0||permittedLabel(b.toString()))){
-    boolean exists=false;
-    for(Target t:result.matches)if(Arrays.equals(t.path,candidatePath)){exists=true;break;}
-    if(!exists){
-     Target t=new Target(candidatePath,l,candidate);
-     if(!t.bounds.isEmpty()){
-      if(result.matches.size()>=MAX_MATCHES){result.incomplete=true;return;}
-      result.matches.add(t);
-     }
-    }
-   }
+  boolean direct=path.length>0&&clickable(n);
+  // Never walk a label through a checkable control or a scrollable/list container
+  // to an unrelated clickable ancestor.
+  boolean boundary=n.isCheckable()||n.isScrollable()||n.getCollectionInfo()!=null;
+  AccessibilityNodeInfo candidate=direct?n:boundary?null:parent;
+  int[] candidatePath=direct?path:boundary?null:parentPath;
+  Match match=matchLabel(n,wanted);
+  if(candidate!=null&&candidatePath!=null&&path.length-candidatePath.length<=MAX_ANCESTOR_DISTANCE&&
+     match!=null&&allowedAncestor(candidate)){
+   record(result,new Target(candidatePath,match.label,match.score,candidate));
   }
   for(int i=0;i<n.getChildCount()&&!result.incomplete;i++){
    AccessibilityNodeInfo child=n.getChild(i);if(child==null)continue;
@@ -90,20 +171,29 @@ final class LiveVisibleTargets {
  }
  static Result find(AccessibilityNodeInfo root,String pkg,String requested){
   Result result=new Result();
-  if(root==null||pkg==null||requested==null||!permittedLabel(requested)){result.incomplete=true;return result;}
-  walk(root,pkg,normalize(requested),new int[0],null,null,result);return result;
+  if(root==null||pkg==null||!permittedLabel(requested)){result.incomplete=true;return result;}
+  walk(root,pkg,normalize(requested),new int[0],null,null,result);
+  result.matches.sort(Comparator.comparingInt((Target t)->t.score).thenComparingInt(t->t.bounds.top).thenComparingInt(t->t.bounds.left));
+  // A full exact title has priority over approximate matches. Other plausible
+  // alternatives are retained for explicit user choice.
+  if(!result.matches.isEmpty()&&result.matches.get(0).score==0)
+   result.matches.removeIf(t->t.score!=0);
+  return result;
  }
  static boolean click(AccessibilityNodeInfo root,String pkg,String requested,Target expected){
-  Target fresh=find(root,pkg,requested).unique();
-  if(fresh==null||!fresh.same(expected))return false;
+  Result scan=find(root,pkg,requested);
+  if(scan.incomplete||expected==null)return false;
+  Target fresh=null;
+  for(Target t:scan.matches)if(t.same(expected)){if(fresh!=null)return false;fresh=t;}
+  if(fresh==null)return false;
   AccessibilityNodeInfo n=AccessibilityNodeInfo.obtain(root);
   try{
    for(int i:fresh.path){
     if(!safe(n,pkg))return false;
     AccessibilityNodeInfo child=n.getChild(i);n.recycle();n=child;if(n==null)return false;
    }
-   if(!safe(n,pkg)||!clickable(n)||!Objects.equals(fresh.id,n.getViewIdResourceName())||
-      !fresh.cls.equals(String.valueOf(n.getClassName())))return false;
+   if(!safe(n,pkg)||!clickable(n)||!allowedAncestor(n)||n.getWindowId()!=fresh.window||
+      !Objects.equals(fresh.id,n.getViewIdResourceName())||!fresh.cls.equals(String.valueOf(n.getClassName())))return false;
    Rect b=new Rect();n.getBoundsInScreen(b);
    return fresh.bounds.equals(b)&&n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
   }finally{if(n!=null)n.recycle();}
