@@ -19,7 +19,7 @@ public final class LiveVoiceActivity extends Activity {
  private static final int SCREEN_REQUEST=46;
  private TextView state,latestAction,task,diagnostics;
  private LinearLayout messages,taskCard;
- private ScrollView historyScroll;
+ private ChatHistoryScroll historyScroll;
  private EditText typed;
  private Button send,voice,shareScreen,review,discard;
  private String reviewRequested="",displayedTaskId="";
@@ -36,7 +36,7 @@ public final class LiveVoiceActivity extends Activity {
   String value=typed.getText().toString().trim();
   if(value.isEmpty()||!pendingText.isEmpty()||LiveVoiceService.waitingForTextReply())return;
   if(LiveVoiceService.chatReady()){
-   if(LiveVoiceService.submitText(value))typed.setText("");
+   if(LiveVoiceService.submitText(value)){typed.setText("");historyScroll.followLatest();}
    else Toast.makeText(this,"تعذر إرسال الطلب.",Toast.LENGTH_SHORT).show();
    return;
   }
@@ -52,7 +52,7 @@ public final class LiveVoiceActivity extends Activity {
   if(!visible||isFinishing()||isDestroyed())return;
   boolean running=LiveVoiceService.running,sharing=LiveVoiceService.screenSharing(),voiceOn=LiveVoiceService.voiceRunning();
   if(!pendingText.isEmpty()&&LiveVoiceService.chatReady()&&!LiveVoiceService.waitingForTextReply()){
-   String request=pendingText;pendingText="";if(LiveVoiceService.submitText(request)&&typed.getText().toString().trim().equals(request))typed.setText("");
+   String request=pendingText;pendingText="";if(LiveVoiceService.submitText(request)){if(typed.getText().toString().trim().equals(request))typed.setText("");historyScroll.followLatest();}
   }
   state.setText(running?LiveVoiceService.state:"جاهز • ابدأ محادثة");
   state.setTextColor(running?accentInk:muted);
@@ -104,7 +104,6 @@ public final class LiveVoiceActivity extends Activity {
  private void weighted(LinearLayout r,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),0,dp(3),0);r.addView(v,p);}
  private void renderMessages(List<LiveConversation.Message> next){
   if(next.equals(rendered)&&messages.getChildCount()>0)return;
-  boolean bottom=historyScroll.getChildAt(0).getHeight()-historyScroll.getHeight()-historyScroll.getScrollY()<dp(100);
   boolean initial=rendered.isEmpty();
   int common=0;
   while(common<rendered.size()&&common<next.size()&&rendered.get(common).equals(next.get(common)))common++;
@@ -135,7 +134,7 @@ public final class LiveVoiceActivity extends Activity {
    group.addView(body,new LinearLayout.LayoutParams(-2,-2));messages.addView(group,new LinearLayout.LayoutParams(-1,-2));
   }
   rendered=new ArrayList<>(next);
-  if(bottom||initial)historyScroll.post(()->historyScroll.fullScroll(View.FOCUS_DOWN));
+  historyScroll.requestLayout();
  }
  @Override public void onCreate(Bundle b){
   super.onCreate(b);palette();
@@ -153,7 +152,7 @@ public final class LiveVoiceActivity extends Activity {
   Button menu=button("⋯",false,this::showOptions);menu.setContentDescription("خيارات وإعدادات المساعد");header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(44)));
   root.addView(header,new LinearLayout.LayoutParams(-1,-2));
   View divider=new View(this);divider.setBackgroundColor(line);root.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
-  historyScroll=new ScrollView(this);historyScroll.setFillViewport(true);historyScroll.setClipToPadding(false);
+  historyScroll=new ChatHistoryScroll(this);historyScroll.setFillViewport(true);historyScroll.setClipToPadding(false);
   messages=column();messages.setPadding(dp(20),dp(12),dp(20),dp(16));historyScroll.addView(messages,new ScrollView.LayoutParams(-1,-2));
   root.addView(historyScroll,new LinearLayout.LayoutParams(-1,0,1));
   taskCard=column();taskCard.setBackground(rounded(surface,16,true));taskCard.setPadding(dp(12),dp(10),dp(12),dp(10));
