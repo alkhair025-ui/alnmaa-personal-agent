@@ -17,7 +17,7 @@ import java.util.*;
 public final class LiveVoiceActivity extends Activity {
  private final Handler ui=new Handler(Looper.getMainLooper());
  private static final int SCREEN_REQUEST=46;
- private TextView state,latestAction,task,diagnostics;
+ private TextView state,latestAction,task,diagnostics,audioIndicator;
  private LinearLayout messages,taskCard;
  private ChatHistoryScroll historyScroll;
  private EditText typed;
@@ -65,7 +65,8 @@ public final class LiveVoiceActivity extends Activity {
   state.setText(running?LiveVoiceService.state:"جاهز • ابدأ محادثة");
   state.setTextColor(running?accentInk:muted);
   if(!running&&!LiveVoiceService.state.equals("متوقف"))state.setText(LiveVoiceService.state);
-  voice.setText(voiceOn?"■  إيقاف":"◉  Live");
+  voice.setText(voiceOn?"■ إيقاف الصوت":"◉ بدء الصوت");
+  audioIndicator.setText(LiveVoiceService.voiceIndicator());
   voice.setContentDescription(voiceOn?"إيقاف المحادثة الصوتية":"بدء المحادثة الصوتية المباشرة");
   send.setEnabled(pendingText.isEmpty()&&!LiveVoiceService.waitingForTextReply());
   typed.setHint("اسألني أو اطلب تنفيذ أمر…");
@@ -177,10 +178,10 @@ public final class LiveVoiceActivity extends Activity {
   typed.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1000)});
   typed.setHint("اكتب طلبك…");composer.addView(typed,new LinearLayout.LayoutParams(-1,-2));
   LinearLayout controls=row();shareScreen=button("▣ الشاشة",false,this::requestScreen);shareScreen.setContentDescription("مشاركة الشاشة أو إيقافها");
-  voice=button("◉ Live",true,()->{if(LiveVoiceService.voiceRunning()){if(!LiveVoiceService.returnToText())startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.STOP));}else confirmStart();});
+  voice=button("◉ بدء الصوت",true,()->{if(LiveVoiceService.voiceRunning()){if(!LiveVoiceService.returnToText())startService(new Intent(this,LiveVoiceService.class).setAction(LiveVoiceService.STOP));}else confirmStart();});
   send=button("↑",true,this::sendMessage);
   send.setTextSize(23);send.setContentDescription("إرسال الطلب المكتوب");weighted(controls,shareScreen);weighted(controls,voice);controls.addView(send,new LinearLayout.LayoutParams(dp(46),dp(46)));
-  composer.addView(controls);bottom.addView(composer,new LinearLayout.LayoutParams(-1,-2));
+  composer.addView(controls);audioIndicator=text("الميكروفون متوقف",12,muted);audioIndicator.setPadding(dp(8),dp(4),dp(8),dp(2));composer.addView(audioIndicator);bottom.addView(composer,new LinearLayout.LayoutParams(-1,-2));
   TextView footer=text("جلسة مؤقتة • التنفيذ بحسب صلاحيات الهاتف",11,muted);footer.setGravity(Gravity.CENTER);gap(bottom,6);bottom.addView(footer);root.addView(bottom,new LinearLayout.LayoutParams(-1,-2));
   root.setFocusableInTouchMode(true);setContentView(root);root.requestFocus();
   root.requestApplyInsets();renderMessages(LiveVoiceService.conversationMessages());
