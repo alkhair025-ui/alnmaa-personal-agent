@@ -19,7 +19,7 @@ final class LivePhoneActions {
  private static boolean canLaunch(Context c){
   KeyguardManager k=c.getSystemService(KeyguardManager.class);
   RoleManager r=Build.VERSION.SDK_INT>=29?c.getSystemService(RoleManager.class):null;
-  return k!=null&&!k.isKeyguardLocked()&&r!=null&&r.isRoleHeld(RoleManager.ROLE_ASSISTANT);
+  return k!=null&&!k.isKeyguardLocked()&&(LiveVoiceActivity.chatVisible()||(r!=null&&r.isRoleHeld(RoleManager.ROLE_ASSISTANT)));
  }
  static String mediaVolume(Context c){
   android.media.AudioManager audio=c.getSystemService(android.media.AudioManager.class);
@@ -108,6 +108,42 @@ final class LivePhoneActions {
   try{c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return result;}
   catch(RuntimeException e){return "review_required";}
  }
+ /** Local contact lookup: only a unique normalized exact match may open automatically.
+  *  No contact identifiers, telephone numbers or other directory contents are returned to AI.
+  */
+ static String openContacts(Context c){
+  return launch(c,new Intent(Intent.ACTION_VIEW,ContactsContract.Contacts.CONTENT_URI),"contacts_launch_requested_not_verified");
+ }
+ static String openContact(Context c,String recipient,String destination){
+  if(recipient==null||recipient.trim().isEmpty()||recipient.length()>120)return "invalid_contact";
+  if(!Arrays.asList("contacts","whatsapp_personal","whatsapp_business","whatsapp_unspecified").contains(destination))return "invalid_contact_destination";
+  if(!canLaunch(c))return "review_required";
+  if(!"contacts".equals(destination)){
+   String app=destination.substring("whatsapp_".length());
+   String pkg=whatsappPackage(c,app);
+   if(pkg.isEmpty())return "whatsapp_app_review_required";
+   String number=resolveNumber(c,recipient,true);
+   if(number.isEmpty())return c.checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED?"contact_permission_required":"contact_review_required";
+   Uri link=Uri.parse("https://wa.me/").buildUpon().appendPath(number.substring(1)).build();
+   return launch(c,new Intent(Intent.ACTION_VIEW,link).setPackage(pkg),"contact_chat_launch_requested_not_verified");
+  }
+  if(c.checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)return "contact_permission_required";
+  String wanted=AppNameMatcher.norm(recipient);
+  if(wanted.length()<2||!recipient.matches(".*\\p{L}.*"))return "contact_review_required";
+  Uri match=null;
+  String[] columns={ContactsContract.Contacts._ID,ContactsContract.Contacts.LOOKUP_KEY,ContactsContract.Contacts.DISPLAY_NAME_PRIMARY};
+  try(Cursor cursor=c.getContentResolver().query(ContactsContract.Contacts.CONTENT_URI,columns,null,null,null)){
+   if(cursor==null)return "contacts_unavailable";
+   while(cursor.moveToNext()){
+    if(!wanted.equals(AppNameMatcher.norm(cursor.getString(2))))continue;
+    Uri candidate=ContactsContract.Contacts.getLookupUri(cursor.getLong(0),cursor.getString(1));
+    if(candidate==null)return "contact_review_required";
+    if(match!=null&&!match.equals(candidate))return "contact_review_required";
+    match=candidate;
+   }
+  }catch(RuntimeException ex){return "contacts_unavailable";}
+  return match==null?"contact_review_required":launch(c,new Intent(Intent.ACTION_VIEW,match),"contact_card_launch_requested_not_verified");
+ }
  static String dial(Context c,String recipient){
   if(!canLaunch(c))return "review_required";
   String number=resolveNumber(c,recipient,false);
@@ -165,9 +201,7 @@ final class LivePhoneActions {
   }catch(RuntimeException e){return "";}
   return !unresolved&&matches.size()==1?matches.iterator().next():"";
  }
- static String whatsapp(Context c,String recipient,String text,String app){
-  if(recipient.isEmpty()||recipient.length()>120||text.trim().isEmpty()||text.length()>400)return "invalid_draft";
-  if(!canLaunch(c))return "review_required";
+ private static String whatsappPackage(Context c,String app){
   List<String> packages=new ArrayList<>();
   Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
   for(ResolveInfo info:c.getPackageManager().queryIntentActivities(launcher,0)){
@@ -179,8 +213,14 @@ final class LivePhoneActions {
   if("business".equals(app))pkg="com.whatsapp.w4b";
   else if("personal".equals(app))pkg="com.whatsapp";
   else if("unspecified".equals(app)&&packages.size()==1)pkg=packages.get(0);
-  else return "review_required";
-  if(!packages.contains(pkg))return "review_required";
+  else return "";
+  return packages.contains(pkg)?pkg:"";
+ }
+ static String whatsapp(Context c,String recipient,String text,String app){
+  if(recipient.isEmpty()||recipient.length()>120||text.trim().isEmpty()||text.length()>400)return "invalid_draft";
+  if(!canLaunch(c))return "review_required";
+  String pkg=whatsappPackage(c,app);
+  if(pkg.isEmpty())return "review_required";
   String number=resolveNumber(c,recipient,true);
   if(number.isEmpty())return "contact_review_required";
   if(!canLaunch(c))return "review_required";
