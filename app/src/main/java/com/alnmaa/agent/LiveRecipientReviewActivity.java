@@ -98,7 +98,7 @@ public final class LiveRecipientReviewActivity extends Activity {
     }
     status.setText("اختر جهة الاتصال الصحيحة. الأرقام والأسماء لا تُرسل إلى السيرفر.");
     for(LiveContactLookup.Entry entry:result.entries){
-     Button button=new Button(this);button.setAllCaps(false);button.setText(entry.name+"\n"+entry.number);
+     Button button=new Button(this);button.setAllCaps(false);button.setText((request.text.isEmpty()?"فتح محادثة ":"")+entry.name+"\n"+entry.number);
      button.setOnClickListener(v->chooseApp(entry));choices.addView(button);
     }
    });
@@ -129,6 +129,7 @@ public final class LiveRecipientReviewActivity extends Activity {
  private static String appName(String pkg){return "com.whatsapp.w4b".equals(pkg)?"WhatsApp Business":"WhatsApp";}
  private void confirm(LiveContactLookup.Entry entry,String pkg){
   if(!valid()||busy)return;
+  if(request.text.isEmpty()){launch(entry,pkg);return;}
   new AlertDialog.Builder(this).setTitle("فتح "+appName(pkg))
    .setMessage(entry.name+"\n"+entry.number+(request.text.isEmpty()?"":"\n\n"+request.text+"\n\nلن تُرسل الرسالة تلقائياً."))
    .setNegativeButton("إلغاء",null)
