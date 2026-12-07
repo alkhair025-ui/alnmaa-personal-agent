@@ -22,6 +22,7 @@ final class LiveActionHistory {
   if(before==null)return;
   Receipt receipt=new Receipt(before.name,result);
   calls.put(id,receipt);
+  recent.remove(before);
   if(!actionLabel(receipt.name).isEmpty()){
    recent.addLast(receipt);
    while(recent.size()>MAX_RECENT)recent.removeFirst();
@@ -92,6 +93,11 @@ final class LiveActionHistory {
   if(result.equals("button_not_found"))return "لم يُعثر على زر مطابق";
   if(result.equals("selected_app_not_visible"))return "التطبيق المختار غير ظاهر";
   if(result.equals("draft_launch_requested_not_sent"))return "طُلب فتح المسودة؛ لم تُرسل";
+  if(result.equals("recipient_selection_required"))return "اختر المستلم — الطلب محفوظ";
+  if(result.equals("recipient_selection_in_progress"))return "اختيار المستلم قيد التنفيذ؛ لا تعِد الطلب";
+  if(result.equals("another_task_waiting_for_review"))return "توجد مهمة أخرى بانتظار الاختيار";
+  if(result.equals("contact_selection_cancelled"))return "أُلغي اختيار المستلم؛ لم تُرسل رسالة";
+  if(result.equals("contact_selection_expired"))return "انتهت مهلة اختيار المستلم";
   if(result.equals("contact_permission_required"))return "فعّل إذن جهات الاتصال من إعدادات المساعد";
   if(result.equals("contact_review_required"))return "يلزم تحديد اسم جهة الاتصال المحفوظ أو الاختيار بين الأسماء المتشابهة";
   if(result.equals("whatsapp_app_review_required"))return "حدد واتساب الشخصي أو واتساب الأعمال";
