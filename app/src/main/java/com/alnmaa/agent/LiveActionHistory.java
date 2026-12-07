@@ -60,6 +60,7 @@ final class LiveActionHistory {
    case "open_settings":return "فتح الإعدادات";
    case "propose_screen_button":return "اختيار زر للتنفيذ";
    case "live_navigate":return "التنقّل داخل التطبيق";
+   case "live_write_draft":return "كتابة داخل التطبيق المفتوح";
    default:return "";
   }
  }
@@ -80,7 +81,20 @@ final class LiveActionHistory {
   if(result.equals("visible_target_not_permitted"))return "هذا الإجراء غير مسموح في التنقّل";
   if(result.equals("visible_target_cancelled"))return "ألغى المستخدم فتح العنصر";
   if(result.equals("visible_target_review_expired"))return "انتهت مهلة تأكيد فتح العنصر";
-  if(result.equals("navigation_scope_required"))return "فعّل التنقّل المباشر واختر التطبيق";
+  if(result.equals("navigation_scope_required")||result.equals("live_session_unavailable"))return "ابدأ جلسة Live نشطة";
+  if(result.equals("global_navigation_disabled"))return "فعّل التنقّل العام مرة واحدة من الإعدادات";
+  if(result.equals("accessibility_service_required"))return "فعّل خدمة Alnmaa Screen Lab في إمكانية الوصول";
+  if(result.equals("foreground_app_excluded"))return "التطبيق مستثنى من التنقّل العام";
+  if(result.equals("foreground_app_protected"))return "هذه الواجهة محمية";
+  if(result.equals("foreground_app_unavailable"))return "افتح التطبيق المقصود على الشاشة";
+  if(result.equals("draft_text_verified_not_sent"))return "تمت كتابة النص والتحقق منه؛ لم يُرسل";
+  if(result.equals("draft_text_requested_not_verified"))return "طُلبت كتابة النص؛ لم يتم التحقق منها أو إرساله";
+  if(result.equals("draft_field_focus_required")||result.equals("draft_field_ambiguous"))return "اضغط على حقل الكتابة المقصود";
+  if(result.equals("draft_field_nonempty"))return "تم الحفاظ على النص الموجود";
+  if(result.equals("draft_field_protected"))return "حقل الكتابة محمي";
+  if(result.equals("draft_field_changed"))return "تغيّر حقل الكتابة؛ لم يُكتب النص";
+  if(result.equals("draft_field_scan_incomplete")||result.equals("draft_field_unavailable")||result.equals("draft_write_unavailable"))return "تعذر الوصول إلى حقل الكتابة";
+  if(result.equals("invalid_draft"))return "النص فارغ أو يتجاوز الحد المسموح";
   if(result.equals("navigation_click_requested_not_verified"))return "طلب الضغط مقبول؛ تحقق من الشاشة";
   if(result.equals("navigation_scroll_requested_not_verified"))return "طلب التمرير مقبول؛ تحقق من الشاشة";
   if(result.equals("navigation_control_changed"))return "تغيّر العنصر أو تعذر التنفيذ";
@@ -89,9 +103,9 @@ final class LiveActionHistory {
   if(result.equals("scroll_control_ambiguous"))return "أكثر من عنصر قابل للتمرير";
   if(result.equals("app_not_eligible"))return "التطبيق غير مؤهل للتنقّل المباشر";
   if(result.equals("button_review_visible_not_clicked"))return "بانتظار تأكيد الضغط";
-  if(result.equals("screen_lab_consent_required"))return "اختر التطبيق وأذن بالتنقل أولاً";
+  if(result.equals("screen_lab_consent_required"))return "استخدم التنقّل العام في Live";
   if(result.equals("button_not_found"))return "لم يُعثر على زر مطابق";
-  if(result.equals("selected_app_not_visible"))return "التطبيق المختار غير ظاهر";
+  if(result.equals("selected_app_not_visible"))return "التطبيق المقصود غير ظاهر";
   if(result.equals("draft_launch_requested_not_sent"))return "طُلب فتح المسودة؛ لم تُرسل";
   if(result.equals("recipient_selection_required"))return "اختر المستلم — الطلب محفوظ";
   if(result.equals("recipient_selection_in_progress"))return "اختيار المستلم قيد التنفيذ؛ لا تعِد الطلب";
