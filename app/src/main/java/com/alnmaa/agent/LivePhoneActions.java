@@ -202,12 +202,13 @@ final class LivePhoneActions {
   String wanted=AppNameMatcher.norm(recipient);
   if(wanted.length()<2||!recipient.matches(".*\\p{L}.*"))return "";
   Set<String> matches=new HashSet<>();boolean unresolved=false;
-  String[] columns={ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER};
+  String[] columns={ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER,ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER};
   try(Cursor cursor=c.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,columns,null,null,null)){
    if(cursor==null)return "";
    while(cursor.moveToNext()){
     if(!wanted.equals(AppNameMatcher.norm(cursor.getString(0))))continue;
     String n=phoneNumber(cursor.getString(1),requireInternational);
+    if(n.isEmpty()&&requireInternational)n=international(cursor.getString(2));
     if(n.isEmpty())unresolved=true;else matches.add(n);
     if(matches.size()>1)return "";
    }
@@ -230,12 +231,12 @@ final class LivePhoneActions {
   return packages.contains(pkg)?pkg:"";
  }
  static String whatsapp(Context c,String recipient,String text,String app){
-  if(recipient.isEmpty()||recipient.length()>120||text.trim().isEmpty()||text.length()>400)return "invalid_draft";
+  if(recipient==null||recipient.trim().isEmpty()||recipient.length()>120||text==null||text.trim().isEmpty()||text.length()>1000||!Arrays.asList("personal","business","unspecified").contains(app))return "invalid_draft";
   if(!canLaunch(c))return "review_required";
   String pkg=whatsappPackage(c,app);
-  if(pkg.isEmpty())return "review_required";
+  if(pkg.isEmpty())return "whatsapp_app_review_required";
   String number=resolveNumber(c,recipient,true);
-  if(number.isEmpty())return "contact_review_required";
+  if(number.isEmpty())return c.checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED?"contact_permission_required":"contact_review_required";
   if(!canLaunch(c))return "review_required";
   try{
    Uri link=Uri.parse("https://wa.me/").buildUpon().appendPath(number.substring(1)).appendQueryParameter("text",text).build();
