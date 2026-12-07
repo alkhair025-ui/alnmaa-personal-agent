@@ -111,6 +111,19 @@ final class LivePhoneActions {
  /** Local contact lookup: only a unique normalized exact match may open automatically.
   *  No contact identifiers, telephone numbers or other directory contents are returned to AI.
   */
+ /** Official Telegram deep link for Saved Messages, restricted to installed official client. */
+ static String telegramSaved(Context c){
+  if(!canLaunch(c))return "review_required";
+  List<String> installed=new ArrayList<>();
+  Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+  for(ResolveInfo info:c.getPackageManager().queryIntentActivities(launcher,0)){
+   if(info.activityInfo==null)continue;
+   String pkg=info.activityInfo.packageName;
+   if(("org.telegram.messenger".equals(pkg)||"org.telegram.messenger.web".equals(pkg))&&!installed.contains(pkg))installed.add(pkg);
+  }
+  if(installed.size()!=1)return installed.isEmpty()?"telegram_unavailable":"telegram_app_review_required";
+  return launch(c,new Intent(Intent.ACTION_VIEW,Uri.parse("tg://settings/saved-messages")).setPackage(installed.get(0)),"telegram_saved_launch_requested_not_verified");
+ }
  static String openContacts(Context c){
   return launch(c,new Intent(Intent.ACTION_VIEW,ContactsContract.Contacts.CONTENT_URI),"contacts_launch_requested_not_verified");
  }
