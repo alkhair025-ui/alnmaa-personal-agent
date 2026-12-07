@@ -212,9 +212,8 @@ public final class LiveVoiceActivity extends Activity {
   LinearLayout content=column();content.setPadding(dp(18),dp(12),dp(18),dp(18));
   content.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
   SharedPreferences prefs=getSharedPreferences(LiveVoiceService.AUDIO_PREFS,MODE_PRIVATE);
-  Switch stable=new Switch(this);stable.setText("وضع الصوت المستقر");stable.setChecked(prefs.getBoolean(LiveVoiceService.STABLE_VOICE,true));stable.setEnabled(!LiveVoiceService.running);
-  stable.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(LiveVoiceService.STABLE_VOICE,on).apply());content.addView(stable);
-  TextView note=new TextView(this);note.setText("أوقف الجلسة لتغيير الوضع. الوضع المستقر يمنع إرسال صوت الميكروفون مؤقتاً أثناء الرد؛ لتعطيله استخدم المحادثة المتزامنة.");note.setTextSize(13);content.addView(note);gap(content,10);
+  Switch stable=new Switch(this);stable.setText("وضع الصوت المستقر");stable.setChecked(true);stable.setEnabled(false);content.addView(stable);
+  TextView note=new TextView(this);note.setText("مفعّل في هذا الإصدار لتقليل الصدى والتكرار. انتظر انتهاء رد المساعد وظهور حالة الاستماع قبل التحدث. المقاطعة الصوتية متوقفة مؤقتاً.");note.setTextSize(13);content.addView(note);gap(content,10);
   Switch auto=new Switch(this);auto.setText("بدء Live عند استدعاء المساعد");auto.setChecked(getPreferences(MODE_PRIVATE).getBoolean("shortcut_auto",true));auto.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("shortcut_auto",on).apply());content.addView(auto);
   String[] labels={"إظهار اللوحة فوق التطبيقات","إخفاء اللوحة العائمة","التحكم داخل التطبيقات — Screen Lab","إذن جهات الاتصال","إعدادات الربط والأوامر التقليدية","العودة للتطبيقات"};
   Runnable[] actions={this::showFloatingPanel,LiveVoiceService::hideFloating,()->startActivity(new Intent(this,ScreenLabActivity.class)),this::contactPermission,()->startActivity(new Intent(this,MainActivity.class)),this::finish};
