@@ -23,9 +23,9 @@ public class ScreenLabService extends AccessibilityService {
  private String directSessionId="";
  void revokeDirectNavigation(){if(directNavigation)stopSession();}
  private boolean directAllowed(String liveId){
-  return directNavigation&&!directSessionId.isEmpty()&&directSessionId.equals(liveId)&&liveId.equals(LiveVoiceService.navigationSessionId())&&session();
+  return directNavigation&&LiveControlPreferences.allowed(this,target)&&!directSessionId.isEmpty()&&directSessionId.equals(liveId)&&liveId.equals(LiveVoiceService.navigationSessionId())&&session();
  }
- private static final long DIRECT_SCOPE_MS=300000L;
+ private static final long DIRECT_SCOPE_MS=60000L;
  private boolean voicePending=false, planVoice=false, planBusy=false;
  private LinearLayout panel, choices;
  private TextView status;
@@ -45,8 +45,8 @@ public class ScreenLabService extends AccessibilityService {
  boolean begin(String pkg,String label,boolean direct){
   stopSession();if(!allowed(pkg,getPackageName()))return false;
   target=pkg;
-  // Messaging apps are eligible only for local, reviewed visible-target navigation.
-  if(direct&&!calculator()&&!genericNavigationAllowed()&&!localMessagingNavigation()){stopSession();return false;}
+  // Direct navigation is local, bound to the foreground application and a revocable global opt-in.
+  if(direct&&!LiveControlPreferences.allowed(this,pkg)){stopSession();return false;}
   directSessionId=direct?LiveVoiceService.navigationSessionId():"";
   if(direct&&directSessionId.isEmpty()){stopSession();return false;}
   directNavigation=direct;
@@ -58,13 +58,14 @@ public class ScreenLabService extends AccessibilityService {
    status=new TextView(this);status.setTextColor(0xff123a2b);status.setText("Screen Lab • "+label+(direct?"\nتنقّل مباشر محدود • 5 دقائق":"\nLocal only • 2 min"));panel.addView(status);
    LinearLayout row=new LinearLayout(this);
    Button scan=new Button(this);scan.setText("Read / اقرأ");scan.setOnClickListener(v->scanLater());row.addView(scan,new LinearLayout.LayoutParams(0,-2,1));
-   Button stop=new Button(this);stop.setText("Stop / إيقاف");stop.setOnClickListener(v->stopSession());row.addView(stop,new LinearLayout.LayoutParams(0,-2,1));panel.addView(row);
+   Button stop=new Button(this);stop.setText("Stop / إيقاف");stop.setOnClickListener(v->{if(direct)LiveControlPreferences.setEnabled(this,false);stopSession();});row.addView(stop,new LinearLayout.LayoutParams(0,-2,1));panel.addView(row);
    if(!direct){Button voice=new Button(this);voice.setText("🎙 أمر صوتي / Voice");voice.setOnClickListener(v->startVoice(false));panel.addView(voice);}
-   if(direct){scan.setVisibility(View.GONE);status.setText("التنقّل المباشر • "+label+"\nاطلب الأمر من المحادثة الحالية");}
+   if(direct){scan.setVisibility(View.GONE);stop.setText("إيقاف التنقّل العام");status.setText("التنقّل المباشر • "+label+"\nاطلب الأمر من المحادثة الحالية");}
    if(!direct&&(calculator()||genericNavigationAllowed())){Button task=new Button(this);task.setText(calculator()?"AI Task / مهمة حسابية":"تنقّل ذكي داخل التطبيق");task.setOnClickListener(v->startVoice(true));panel.addView(task);TextView note=new TextView(this);note.setText(calculator()?"AI: sends your spoken command and standard calculator symbols.":"تنقّل ذكي: راجع أسماء الأزرار قبل إرسالها إلى AI؛ ثم أكد الضغطة المقترحة. لا إجراءات حساسة.");panel.addView(note);}
    ScrollView sc=new ScrollView(this);choices=new LinearLayout(this);choices.setOrientation(1);sc.addView(choices);panel.addView(sc,new LinearLayout.LayoutParams(-1,dp(130)));sc.setVisibility(View.GONE);choices.setTag(sc);
    WindowManager.LayoutParams lp=new WindowManager.LayoutParams(Math.min(dp(340),getResources().getDisplayMetrics().widthPixels),-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
    lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
+   if(direct)panel.setVisibility(View.GONE);
    wm.addView(panel,lp);h.postDelayed(expiry,duration);return true;
   }catch(Exception e){stopSession();return false;}
  }
@@ -76,7 +77,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  boolean session(){
   KeyguardManager k=(KeyguardManager)getSystemService(KEYGUARD_SERVICE);
-  if(target.isEmpty()||SystemClock.elapsedRealtime()>=until||k==null||k.isKeyguardLocked()){stopSession();return false;}return true;
+  if(target.isEmpty()||SystemClock.elapsedRealtime()>=until||k==null||k.isKeyguardLocked()||(directNavigation&&!LiveControlPreferences.allowed(this,target))){stopSession();return false;}return true;
  }
  AccessibilityNodeInfo root(){
   if(!session())return null;
@@ -225,7 +226,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  void planError(long id,String message){
   if(id!=serial||!session())return;
-  planBusy=false;clearChoices();status.setText(message);
+  planBusy=false;clearChoices();status.setText(message);if(directNavigation&&panel!=null)panel.setVisibility(View.GONE);
  }
  boolean localMessagingNavigation(){
   return Arrays.asList("com.whatsapp","com.whatsapp.w4b","org.telegram.messenger","org.telegram.messenger.web","org.thoughtcrime.securesms").contains(target);
@@ -255,13 +256,36 @@ public class ScreenLabService extends AccessibilityService {
   for(Item item:all){if(navigationCandidate(item))controls.add(item);if(controls.size()==32)break;}
   return controls;
  }
- /** A short, explicitly authorized scope for deterministic navigation.
-  * No raw coordinate taps, typing, sending, purchases, or permission changes. */
+ /** Resolve only the foreground window when the user requests a live action.
+  * The preference persists; each operation is still bound to a short local scope.
+  * Never scan other windows, use coordinates, or change protected settings. */
+ private String prepareForeground(String liveId){
+  if(liveId==null||liveId.isEmpty()||!liveId.equals(LiveVoiceService.navigationSessionId()))return "live_session_unavailable";
+  if(!LiveControlPreferences.enabled(this))return "global_navigation_disabled";
+  KeyguardManager guard=getSystemService(KeyguardManager.class);
+  if(guard==null||guard.isKeyguardLocked())return "phone_locked";
+  AccessibilityNodeInfo foreground=getRootInActiveWindow();
+  if(foreground==null)return "foreground_app_unavailable";
+  String pkg;
+  try{
+   CharSequence name=foreground.getPackageName();
+   if(name==null||blocked(foreground)||!foreground.isVisibleToUser())return "foreground_app_unavailable";
+   pkg=name.toString();
+  }finally{foreground.recycle();}
+  if(!LiveControlPreferences.allowed(this,pkg))return LiveControlPreferences.exclusions(this).contains(pkg)?"foreground_app_excluded":"foreground_app_protected";
+  if(directAllowed(liveId)&&pkg.equals(target)&&panel!=null){
+   if(planBusy||voicePending)return "screen_lab_busy";
+   // Renew the short operation scope, not the persistent user permission.
+   until=SystemClock.elapsedRealtime()+DIRECT_SCOPE_MS;h.removeCallbacks(expiry);h.postDelayed(expiry,DIRECT_SCOPE_MS);
+   return "";
+  }
+  if(!begin(pkg,pkg,true))return "foreground_app_unavailable";
+  return "";
+ }
  String liveNavigate(String operation,String value,String liveId,String callId){
-  if(!LiveVoiceService.isLiveSession(liveId))return "live_session_unavailable";
+  String preparation=prepareForeground(liveId);
+  if(!preparation.isEmpty())return preparation;
   if(!directAllowed(liveId)||panel==null)return "navigation_scope_required";
-  if(planBusy||voicePending)return "screen_lab_busy";
-  if(!calculator()&&!genericNavigationAllowed()&&!localMessagingNavigation())return "app_not_eligible";
   AccessibilityNodeInfo r=root();
   if(r==null)return "selected_app_not_visible";
   try{
@@ -269,8 +293,8 @@ public class ScreenLabService extends AccessibilityService {
     return reviewVisibleTarget(r,value,liveId,callId);
    }
    if("click".equals(operation)){
-    // Messaging is local review only, not unrestricted automatic clicking.
-    if(localMessagingNavigation())return reviewVisibleTarget(r,value,liveId,callId);
+    // Private or unfamiliar app contexts use local reviewed matching, never arbitrary clicks.
+    if(localMessagingNavigation()||(!calculator()&&!genericNavigationAllowed()))return reviewVisibleTarget(r,value,liveId,callId);
     if(value==null||value.trim().isEmpty()||value.length()>80)return "invalid_button_label";
     String wanted=normalize(value);
     List<Item> items=new ArrayList<>();collect(r,new int[0],items,new int[]{0});
@@ -317,6 +341,7 @@ public class ScreenLabService extends AccessibilityService {
   final String pkg=target;
   final long id=++serial;planBusy=true;
   clearChoices();
+  panel.setVisibility(View.VISIBLE);
   status.setText("فتح العنصر في "+pkg+"\n"+item.label+"\nراجع الاسم قبل الضغط");
   Button yes=new Button(this);yes.setText("فتح العنصر");
   yes.setOnClickListener(v->{
