@@ -158,6 +158,15 @@ public final class LiveVoiceService extends Service {
  private boolean speakerGuardActive(){
   return turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
  }
+ static String voiceIndicator(){
+  LiveVoiceService service=instance;
+  if(service==null||!service.active)return "الميكروفون متوقف — ابدأ محادثة صوتية";
+  if(service.textOnly)return "وضع الكتابة — الميكروفون والصوت متوقفان";
+  if(!service.ready||!service.audioRunning)return "جاري تجهيز الاتصال الصوتي…";
+  if(service.micSilenced)return "Android يحجب الميكروفون — أغلق أي تطبيق آخر يستخدمه";
+  if(service.speakerGuardActive())return "جاري الرد — انتظر حتى يعود الاستماع";
+  return "الميكروفون يستمع | المستوى: "+service.micLevel+" | المرسل: "+service.sentAudioFrames;
+ }
  static String voiceStatus(){
   LiveVoiceService service=instance;
   if(service==null||!service.active)return "";
@@ -168,6 +177,7 @@ public final class LiveVoiceService extends Service {
     +"\nمستوى الصوت: "+service.micLevel+" | أعلى مستوى: "+service.peakMicLevel+" | قراءات: "+service.recordedFrames
     +"\nدفعات أرسلت: "+service.sentAudioFrames+" | محجوبة: "+service.blockedFrames+" | تفريغ الكلام: "+service.inputTranscriptions
     +"\nصوت مستلم: "+service.receivedAudioBytes+" بايت | للتشغيل: "+service.playedAudioBytes+" بايت | أخطاء رسائل: "+service.invalidServerMessages
+    +"\n"+service.audioRouteStatus()
     +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions
     +"\nنقص مخزن التشغيل: "+service.outputUnderruns+" | دفعات لم تدخل المخزن: "+service.playbackOverflows+"\nإعادات الاتصال: "+service.reconnectCount+" | آخر سبب: "+service.lastDisconnect;
  }
@@ -833,6 +843,14 @@ public final class LiveVoiceService extends Service {
    },"alnmaa-live-output");
    captureThread.start();playThread.start();return true;
   }catch(Exception e2){stopAudio();return false;}
+ }
+ private String audioRouteStatus(){
+  try{
+   AudioManager manager=getSystemService(AudioManager.class);
+   if(manager==null)return "مسار الصوت غير متاح";
+   return "مستوى الوسائط: "+manager.getStreamVolume(AudioManager.STREAM_MUSIC)+"/"+manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+     +" | كتم الميكروفون: "+(manager.isMicrophoneMute()?"نعم":"لا");
+  }catch(RuntimeException ignored){return "تعذر قراءة إعدادات الصوت";}
  }
  private void interruptPlayback(){
   synchronized(outputLock){
