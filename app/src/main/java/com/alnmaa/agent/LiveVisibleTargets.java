@@ -116,24 +116,25 @@ final class LiveVisibleTargets {
   final String label;final int score;
   Match(String l,int s){label=l;score=s;}
  }
+ private static String rowDescriptionTitle(AccessibilityNodeInfo n){
+  CharSequence raw=n.getContentDescription();
+  if(raw==null||String.valueOf(n.getClassName()).endsWith("Button"))return primary(raw);
+  String s=raw.toString();
+  int end=s.length();
+  for(char delimiter:new char[]{',','،','\n','\r','\u2028','\u2029'}){
+   int at=s.indexOf(delimiter);
+   if(at>=0)end=Math.min(end,at);
+  }
+  return primary(s.substring(0,end));
+ }
  private static Match matchLabel(AccessibilityNodeInfo n,String wanted){
   Match best=null;
-  for(CharSequence raw:new CharSequence[]{n.getText(),n.getContentDescription()}){
-   String title=primary(raw);
+  String textTitle=primary(n.getText());
+  String descriptionTitle=rowDescriptionTitle(n);
+  for(String title:new String[]{textTitle,descriptionTitle}){
    if(title.isEmpty())continue;
    int score=rank(title,wanted);
    if(score<AppNameMatcher.NONE&&(best==null||score<best.score))best=new Match(title,score);
-   // Some list providers put title and secondary details on one comma-separated line.
-   // Treat only the leading segment as a possible title, never the trailing preview.
-   int comma=title.indexOf(", ");
-   int arabic=title.indexOf("، ");
-   if(arabic>=0&&(comma<0||arabic<comma))comma=arabic;
-   if(comma>0&&!String.valueOf(n.getClassName()).endsWith("Button")){
-    String prefix=title.substring(0,comma).trim();
-    if(permittedLabel(prefix)){
-     int r=rank(prefix,wanted);if(r==0&&(best==null||best.score>1))best=new Match(prefix,1);
-    }
-   }
   }
   return best;
  }
