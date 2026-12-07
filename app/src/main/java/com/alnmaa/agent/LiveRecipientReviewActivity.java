@@ -35,6 +35,22 @@ public final class LiveRecipientReviewActivity extends Activity {
  private LinearLayout choices;
  private int generation;
  private boolean completed=false,busy=false;
+ private final android.os.Handler ui=new android.os.Handler(android.os.Looper.getMainLooper());
+ private final Runnable reviewWatch=new Runnable(){
+  @Override public void run(){
+   if(isFinishing()||isDestroyed()||completed)return;
+   if(!valid()){closeInvalidReview();return;}
+   ui.postDelayed(this,500);
+  }
+ };
+ private void closeInvalidReview(){
+  if(request!=null&&!completed){
+   String result=SystemClock.elapsedRealtime()>=request.expires?"contact_selection_expired":"contact_selection_cancelled";
+   completed=true;generation++;
+   LiveVoiceService.reportRecipientReview(request,result);
+  }
+  finish();
+ }
  @Override protected void onCreate(Bundle saved){
   super.onCreate(saved);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -49,16 +65,16 @@ public final class LiveRecipientReviewActivity extends Activity {
   Button search=new Button(this);search.setText("بحث عن جهة الاتصال");search.setOnClickListener(v->search());body.addView(search);
   status=new TextView(this);status.setTextSize(15);body.addView(status);
   choices=new LinearLayout(this);choices.setOrientation(LinearLayout.VERTICAL);body.addView(choices);
-  Button close=new Button(this);close.setText("إلغاء");close.setOnClickListener(v->finish());body.addView(close);
+  Button close=new Button(this);close.setText("إلغاء");close.setOnClickListener(v->closeInvalidReview());body.addView(close);
   ScrollView scroll=new ScrollView(this);scroll.addView(body);setContentView(scroll);
   search();
  }
  private boolean valid(){
   KeyguardManager k=getSystemService(KeyguardManager.class);
-  return !isFinishing()&&!isDestroyed()&&!completed&&request!=null&&request.valid()&&k!=null&&!k.isKeyguardLocked();
+  return !isFinishing()&&!isDestroyed()&&!completed&&request!=null&&request.valid()&&LiveVoiceService.recipientRequestActive(request)&&k!=null&&!k.isKeyguardLocked();
  }
  private void search(){
-  if(!valid()){finish();return;}
+  if(!valid()){closeInvalidReview();return;}
   String wanted=query.getText().toString().trim();
   if(wanted.isEmpty()){status.setText("اكتب جزءاً من الاسم أو الرقم.");return;}
   if(LiveContactLookup.international(wanted).isEmpty()&&checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
@@ -130,8 +146,14 @@ public final class LiveRecipientReviewActivity extends Activity {
    finish();
   }catch(RuntimeException ex){busy=false;status.setText("تعذر فتح واتساب؛ لم تُرسل الرسالة.");}
  }
+ @Override protected void onResume(){
+  super.onResume();ui.removeCallbacks(reviewWatch);ui.post(reviewWatch);
+ }
+ @Override protected void onPause(){
+  ui.removeCallbacks(reviewWatch);super.onPause();
+ }
  @Override protected void onDestroy(){
-  generation++;worker.shutdownNow();
+  ui.removeCallbacksAndMessages(null);generation++;worker.shutdownNow();
   if(request!=null&&!completed)LiveVoiceService.reportRecipientReview(request,"contact_selection_cancelled");
   request=null;super.onDestroy();
  }
