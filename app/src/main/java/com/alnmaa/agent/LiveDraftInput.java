@@ -7,10 +7,10 @@ import android.text.InputType;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.*;
 
-/** Local draft writing, never submission. Only a current empty ordinary text field
- * or a unique clearly labeled message composer is eligible. Existing text is preserved. */
+/** Local draft writing, never submission. Append to the active ordinary text field
+ * or a unique clearly identified editor. Existing text is preserved. */
 final class LiveDraftInput {
- private static final int MAX_NODES=700,MAX_DEPTH=22;
+ private static final int MAX_NODES=1200,MAX_DEPTH=28,MAX_TEXT=16000,MAX_DRAFT=64000;
  private static final Set<String> COMPOSERS=new HashSet<>(Arrays.asList(
   "message","type a message","write a message","enter message","enter a message",
   "write message","your message","message text","compose message",
@@ -18,7 +18,12 @@ final class LiveDraftInput {
  static final class Selection implements AutoCloseable {
   final String status;
   final AccessibilityNodeInfo node;
-  Selection(String status,AccessibilityNodeInfo node){this.status=status;this.node=node;}
+  final String existing;
+  final boolean showingHint;
+  Selection(String status,AccessibilityNodeInfo node){this.status=status;this.node=node;
+   this.existing=node==null||node.getText()==null?"":node.getText().toString();
+   this.showingHint=node!=null&&node.isShowingHintText();
+  }
   @Override public void close(){if(node!=null)node.recycle();}
  }
  private static Selection fail(String status){return new Selection(status,null);}
@@ -53,25 +58,27 @@ final class LiveDraftInput {
  }
  private static boolean composer(AccessibilityNodeInfo n){
   return COMPOSERS.contains(norm(n.getHintText()))||COMPOSERS.contains(norm(n.getContentDescription()))
-   ||COMPOSERS.contains(norm(n.getText()));
+   ||(n.isShowingHintText()&&COMPOSERS.contains(norm(n.getText())));
  }
- private static boolean empty(AccessibilityNodeInfo n){
-  CharSequence text=n.getText();
-  return text==null||text.length()==0||n.isShowingHintText();
+ // Only a reported hint (or no text) is treated as empty. If an app fails to
+ // report its hint state, preserve the exposed string rather than deleting text.
+ private static String value(AccessibilityNodeInfo n){
+  CharSequence raw=n.getText();
+  return raw==null||n.isShowingHintText()?"":raw.toString();
  }
- // Some custom editors expose the placeholder as text but omit isShowingHintText.
- // Do not assume it is empty: offer a one-time, local confirmation of replacement
- // only for a plausible placeholder. Never silently overwrite an existing draft.
- private static boolean possibleHint(AccessibilityNodeInfo n){
-  String text=norm(n.getText()),hint=norm(n.getHintText());
-  return !text.isEmpty()&&!empty(n)&&
-    (COMPOSERS.contains(text)||(!hint.isEmpty()&&hint.equals(text)&&COMPOSERS.contains(hint)));
+ private static String merge(String before,String addition){
+  if(before.isEmpty())return addition;
+  char last=before.charAt(before.length()-1),first=addition.charAt(0);
+  boolean separator=!Character.isWhitespace(last)&&!Character.isWhitespace(first)&&
+    ",.،؛;:!?؟)]}".indexOf(first)<0;
+  return before+(separator?" ":"")+addition;
  }
+ static boolean validRequest(String text){return text!=null&&!text.trim().isEmpty()&&text.length()<=MAX_TEXT;}
  private static final class Scan {
-  int visited,focusedCount,composerCount;
+  int visited,focusedCount,composerCount,eligibleCount;
   boolean incomplete,protectedFocus;
-  AccessibilityNodeInfo focused,composer;
-  void close(){if(focused!=null)focused.recycle();if(composer!=null)composer.recycle();}
+  AccessibilityNodeInfo focused,composer,onlyEditor;
+  void close(){if(focused!=null)focused.recycle();if(composer!=null)composer.recycle();if(onlyEditor!=null)onlyEditor.recycle();}
  }
  private static void walk(AccessibilityNodeInfo n,String pkg,int window,int depth,Scan scan){
   if(++scan.visited>MAX_NODES||depth>MAX_DEPTH){scan.incomplete=true;return;}
@@ -86,7 +93,10 @@ final class LiveDraftInput {
     if(!safe)scan.protectedFocus=true;
     else if(++scan.focusedCount==1)scan.focused=AccessibilityNodeInfo.obtain(n);
    }
-   if(safe&&composer(n)&&++scan.composerCount==1)scan.composer=AccessibilityNodeInfo.obtain(n);
+   if(safe){
+    if(++scan.eligibleCount==1)scan.onlyEditor=AccessibilityNodeInfo.obtain(n);
+    if(composer(n)&&++scan.composerCount==1)scan.composer=AccessibilityNodeInfo.obtain(n);
+   }
    return;
   }
   for(int i=0;i<n.getChildCount()&&!scan.incomplete;i++){
@@ -108,12 +118,8 @@ final class LiveDraftInput {
    if(scan.protectedFocus)return fail("draft_field_protected");
    if(scan.focusedCount>1)return fail("draft_field_ambiguous");
    if(scan.focusedCount==0&&scan.composerCount>1)return fail("draft_field_ambiguous");
-   AccessibilityNodeInfo chosen=scan.focusedCount==1?scan.focused:scan.composerCount==1?scan.composer:null;
-   if(chosen==null)return fail("draft_field_focus_required");
-   if(!empty(chosen)){
-    if(possibleHint(chosen))return new Selection("draft_hint_review_required",AccessibilityNodeInfo.obtain(chosen));
-    return fail("draft_field_nonempty");
-   }
+   AccessibilityNodeInfo chosen=scan.focusedCount==1?scan.focused:scan.composerCount==1?scan.composer:scan.eligibleCount==1?scan.onlyEditor:null;
+   if(chosen==null)return fail(scan.eligibleCount>1?"draft_field_ambiguous":"draft_field_focus_required");
    return new Selection("draft_field_ready",AccessibilityNodeInfo.obtain(chosen));
   }catch(RuntimeException ex){return fail("draft_field_unavailable");}
   finally{scan.close();}
@@ -126,29 +132,33 @@ final class LiveDraftInput {
   return a.equals(b);
  }
  static String write(AccessibilityNodeInfo fresh,String pkg,Selection expected,String text){
-  return write(fresh,pkg,expected,text,false);
- }
- static String write(AccessibilityNodeInfo fresh,String pkg,Selection expected,String text,boolean confirmedHint){
-  if(text==null||text.trim().isEmpty()||text.length()>2000)return "invalid_draft";
+  if(!validRequest(text))return "invalid_draft";
   if(expected==null||expected.node==null)return "draft_field_unavailable";
   try(Selection current=select(fresh,pkg)){
    if(current.node==null)return current.status;
    if(!identical(expected.node,current.node)||!current.node.refresh()
-      ||!eligible(current.node,pkg,fresh.getWindowId())
-      ||(!current.node.isFocused()&&!composer(current.node)))return "draft_field_changed";
-   if(!empty(current.node)){
-    if(!possibleHint(current.node))return "draft_field_nonempty";
-    if(!confirmedHint)return "draft_hint_review_required";
-    if(!"draft_hint_review_required".equals(expected.status)
-      ||!Objects.equals(String.valueOf(expected.node.getText()),String.valueOf(current.node.getText())))
-     return "draft_field_changed";
-   }
-   Bundle args=new Bundle();args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,text);
+      ||!eligible(current.node,pkg,fresh.getWindowId()))return "draft_field_changed";
+   // The fresh selection must still represent the same contents as the first
+   // selection. Never overwrite text typed by the user between the two reads.
+   String actual=current.node.getText()==null?"":current.node.getText().toString();
+   if(!expected.existing.equals(actual)||!current.existing.equals(actual)
+      ||expected.showingHint!=current.node.isShowingHintText()
+      ||current.showingHint!=current.node.isShowingHintText())return "draft_field_changed";
+   String before=value(current.node),combined=merge(before,text);
+   int max=current.node.getMaxTextLength();
+   if(combined.length()>MAX_DRAFT||(max>=0&&combined.length()>max))
+    return "draft_length_limit_preserved";
+   Bundle args=new Bundle();args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,combined);
    if(!current.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args))return "draft_write_unavailable";
-   // Read back only this field; never transmit its contents or trigger IME/send.
-   if(current.node.refresh()&&text.contentEquals(current.node.getText()==null?"":current.node.getText()))
-    return "draft_text_verified_not_sent";
+   // Read back the edited field locally. Never send or submit the draft.
+   if(current.node.refresh()&&combined.contentEquals(current.node.getText()==null?"":current.node.getText()))
+    return before.isEmpty()?"draft_text_verified_not_sent":"draft_appended_verified_not_sent";
    return "draft_text_requested_not_verified";
   }catch(RuntimeException ex){return "draft_write_unavailable";}
+ }
+ // Compatibility for the previous review handler during migration. It cannot
+ // erase an existing value and uses the same append-only writer.
+ static String write(AccessibilityNodeInfo fresh,String pkg,Selection expected,String text,boolean unused){
+  return write(fresh,pkg,expected,text);
  }
 }
