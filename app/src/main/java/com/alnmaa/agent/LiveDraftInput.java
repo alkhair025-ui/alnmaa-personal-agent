@@ -14,7 +14,7 @@ final class LiveDraftInput {
  private static final Set<String> COMPOSERS=new HashSet<>(Arrays.asList(
   "message","type a message","write a message","enter message","enter a message",
   "write message","your message","message text","compose message",
-  "رساله","اكتب رساله","اكتب رساله هنا","اكتب رسالتك","نص الرساله","رساله نصيه","ادخل رسالتك"));
+  "رساله","الرساله","اكتب رساله","اكتب رساله هنا","اكتب الرساله","اكتب رسالتك","نص الرساله","رساله نصيه","ادخل رسالتك","ادخل الرساله","اكتب هنا"));
  static final class Selection implements AutoCloseable {
   final String status;
   final AccessibilityNodeInfo node;
@@ -53,11 +53,19 @@ final class LiveDraftInput {
  }
  private static boolean composer(AccessibilityNodeInfo n){
   return COMPOSERS.contains(norm(n.getHintText()))||COMPOSERS.contains(norm(n.getContentDescription()))
-   ||(n.isShowingHintText()&&COMPOSERS.contains(norm(n.getText())));
+   ||COMPOSERS.contains(norm(n.getText()));
  }
  private static boolean empty(AccessibilityNodeInfo n){
   CharSequence text=n.getText();
   return text==null||text.length()==0||n.isShowingHintText();
+ }
+ // Some custom editors expose the placeholder as text but omit isShowingHintText.
+ // Do not assume it is empty: offer a one-time, local confirmation of replacement
+ // only for a plausible placeholder. Never silently overwrite an existing draft.
+ private static boolean possibleHint(AccessibilityNodeInfo n){
+  String text=norm(n.getText()),hint=norm(n.getHintText());
+  return !text.isEmpty()&&!empty(n)&&
+    (COMPOSERS.contains(text)||(!hint.isEmpty()&&hint.equals(text)&&COMPOSERS.contains(hint)));
  }
  private static final class Scan {
   int visited,focusedCount,composerCount;
@@ -102,7 +110,10 @@ final class LiveDraftInput {
    if(scan.focusedCount==0&&scan.composerCount>1)return fail("draft_field_ambiguous");
    AccessibilityNodeInfo chosen=scan.focusedCount==1?scan.focused:scan.composerCount==1?scan.composer:null;
    if(chosen==null)return fail("draft_field_focus_required");
-   if(!empty(chosen))return fail("draft_field_nonempty");
+   if(!empty(chosen)){
+    if(possibleHint(chosen))return new Selection("draft_hint_review_required",AccessibilityNodeInfo.obtain(chosen));
+    return fail("draft_field_nonempty");
+   }
    return new Selection("draft_field_ready",AccessibilityNodeInfo.obtain(chosen));
   }catch(RuntimeException ex){return fail("draft_field_unavailable");}
   finally{scan.close();}
@@ -115,13 +126,23 @@ final class LiveDraftInput {
   return a.equals(b);
  }
  static String write(AccessibilityNodeInfo fresh,String pkg,Selection expected,String text){
+  return write(fresh,pkg,expected,text,false);
+ }
+ static String write(AccessibilityNodeInfo fresh,String pkg,Selection expected,String text,boolean confirmedHint){
   if(text==null||text.trim().isEmpty()||text.length()>2000)return "invalid_draft";
   if(expected==null||expected.node==null)return "draft_field_unavailable";
   try(Selection current=select(fresh,pkg)){
    if(current.node==null)return current.status;
    if(!identical(expected.node,current.node)||!current.node.refresh()
-      ||!eligible(current.node,pkg,fresh.getWindowId())||!empty(current.node)
+      ||!eligible(current.node,pkg,fresh.getWindowId())
       ||(!current.node.isFocused()&&!composer(current.node)))return "draft_field_changed";
+   if(!empty(current.node)){
+    if(!possibleHint(current.node))return "draft_field_nonempty";
+    if(!confirmedHint)return "draft_hint_review_required";
+    if(!"draft_hint_review_required".equals(expected.status)
+      ||!Objects.equals(String.valueOf(expected.node.getText()),String.valueOf(current.node.getText())))
+     return "draft_field_changed";
+   }
    Bundle args=new Bundle();args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,text);
    if(!current.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args))return "draft_write_unavailable";
    // Read back only this field; never transmit its contents or trigger IME/send.
