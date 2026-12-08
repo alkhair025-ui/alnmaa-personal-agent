@@ -48,7 +48,11 @@ final class V3RequestEvidence {
   for(V3TaskPlan.Step step:plan.steps()){
    if("open_chat".equals(step.action())){
     String spoken=spokenQuery(text,plan,lastVerified);
-    if(spoken.isEmpty()?!named(text,step.value(),lastVerified):!V3SpokenChat.compatible(spoken,step.value()))return "chat_name_not_in_current_request";
+    if(spoken.isEmpty()){
+     String command=tokens(NamaAddress.command(text)).replace('أ','ا').replace('إ','ا');
+     if(plan.steps().size()==1&&(V3SpokenChat.compatible(NamaAddress.command(text),step.value())||command.matches("^(?:لا|ما|مو|dont|do not|never) (?:تفتح|تدخل|افتح|ادخل|تروح|open|go).*")))return "chat_name_not_in_current_request";
+     if(!named(text,step.value(),lastVerified))return "chat_name_not_in_current_request";
+    }else if(!V3SpokenChat.compatible(spoken,step.value()))return "chat_name_not_in_current_request";
    }
    if(Set.of("write","append").contains(step.action())&&!literal(text,step.value()))return "draft_text_not_in_current_request";
   }

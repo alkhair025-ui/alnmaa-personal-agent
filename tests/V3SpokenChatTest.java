@@ -15,6 +15,8 @@ public final class V3SpokenChatTest {
   check(!V3SpokenChat.compatible("980","رقم سوري 1980"),"fragment");
   check(!V3SpokenChat.compatible("ميديكال","Medical 2"),"additional digits");
   check(!V3SpokenChat.compatible("سامر","سمر"),"short similar names");
+  check(!V3SpokenChat.compatible("أحمد","احمد"),"hamza not dropped for identity");
+  check(!V3SpokenChat.compatible("هبة","هبه"),"letter identity unchanged");
   check(!V3SpokenChat.compatible("أحمد","سامر"),"different names");
   check(V3SpokenChat.requested("كيف افتح محادثة ميديكال؟").isEmpty(),"question");
   check(V3SpokenChat.requested("لا تفتح محادثة ميديكال").isEmpty(),"negation");

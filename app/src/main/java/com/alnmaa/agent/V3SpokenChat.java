@@ -27,7 +27,7 @@ final class V3SpokenChat {
   return Normalizer.normalize(V3ChatIdentity.key(raw),Normalizer.Form.NFD)
    .replaceAll("\\p{M}+","").replace('ة','ه').replace('ى','ي').replace("ـ","").toLowerCase(Locale.ROOT);
  }
- private static String base(String raw){return fold(SELF.matcher(V3ChatIdentity.key(raw)).replaceFirst("")).trim();}
+ private static String base(String raw){return SELF.matcher(V3ChatIdentity.key(raw)).replaceFirst("").toLowerCase(Locale.ROOT).trim();}
  private static boolean latin(String s){return s.matches("[a-z]+");}
  private static boolean arabic(String s){return s.matches("[\\u0621-\\u063a\\u0641-\\u064a]+");}
  private static String sound(String word){

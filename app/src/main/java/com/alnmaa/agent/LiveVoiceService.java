@@ -91,7 +91,7 @@ public final class LiveVoiceService extends Service {
   stableVoice=!getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE).getBoolean(HEADSET_BARGE_IN,false);
   bargeIn.start(!stableVoice);
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;sentTurns=0;sentAudioFrames=0;blockedFrames=0;recordedFrames=0;micLevel=0;peakMicLevel=0;inputTranscriptions=0;receivedAudioBytes=0;playedAudioBytes=0;micSilenced=false;invalidServerMessages=0;
-  qaTrace.clear();audioMetrics.reset();staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();personalExecutionMemory.clear();
+  qaTrace.clear();audioMetrics.reset();lastForwardedVoiceAt=0;staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();personalExecutionMemory.clear();
   archive=V3ChatArchive.begin(this,sessionNonce,textOnly?"typed":"voice");
   if(archive!=null&&sessionHistory!=null)archive.record("continued_from",sessionHistory.archiveId+"; prior conversation is historical, not a new command");
   V3ChatArchive journal=archive;
@@ -893,7 +893,7 @@ public final class LiveVoiceService extends Service {
    if("send_current_draft".equals(name)&&!LiveCommandIntent.currentSend(currentUtterance()))return false;
    if(V3TaskPlan.TOOL_NAME.equals(name)){
     V3TaskPlan plan=V3LiveProtocol.decode(c);
-    if(!V3RequestEvidence.planFailure(currentUtterance(),plan,planHistory(plan)).isEmpty()||(V3CompoundSend.hasSend(plan)&&!compoundInputReady()))return false;
+    if(!V3RequestEvidence.planFailure(currentUtterance(),plan,planHistory(plan)).isEmpty()||((V3CompoundSend.hasSend(plan)||!V3RequestEvidence.spokenQuery(currentUtterance(),plan,planHistory(plan)).isEmpty())&&!compoundInputReady()))return false;
    }
    if("open_contact".equals(name)&&c.optJSONObject("args")!=null){JSONObject a=c.optJSONObject("args");if(a.optString("destination").startsWith("whatsapp")&&!V3RequestEvidence.named(currentUtterance(),a.optString("recipient"),destinationHistory(a.optString("destination"))))return false;}
   }
@@ -1311,6 +1311,7 @@ public final class LiveVoiceService extends Service {
     V3TaskPlan plan=mapped!=null?mapped:V3LiveProtocol.decode(call);
     String evidenceFailure=V3RequestEvidence.planFailure(utterance,plan,planHistory(plan));
     if(evidenceFailure.isEmpty()&&V3CompoundSend.hasSend(plan)&&!compoundInputReady())evidenceFailure="compound_input_not_complete";
+    if(evidenceFailure.isEmpty()&&!V3RequestEvidence.spokenQuery(utterance,plan,planHistory(plan)).isEmpty()&&!compoundInputReady())evidenceFailure="chat_input_not_complete";
     SequenceRun run=evidenceFailure.isEmpty()?prepareV3(e,ws,id,plan):null;
     if(run==null){result=evidenceFailure.isEmpty()?"v3_plan_unsupported_or_not_authorized":evidenceFailure;
      if(plan!=null&&plan.steps().stream().anyMatch(step->"open_chat".equals(step.action())))memoryFor(planPackage(plan)).blockUnverifiedTarget();
@@ -1521,7 +1522,7 @@ public final class LiveVoiceService extends Service {
    JSONObject response=reply.optJSONObject("response");
    if(response!=null){
     String outcome=response.optString("result");
-    if(Arrays.asList("explicit_command_required","fresh_utterance_required","chat_name_not_in_current_request","draft_text_not_in_current_request","compound_send_requires_complete_plan","compound_send_unconfirmed","compound_input_not_complete","whatsapp_account_mismatch","not_executed_parallel_step","v3_plan_unsupported_or_not_authorized","send_explicit_verified_draft_required").contains(outcome)){
+    if(Arrays.asList("explicit_command_required","fresh_utterance_required","chat_name_not_in_current_request","draft_text_not_in_current_request","compound_send_requires_complete_plan","compound_send_unconfirmed","compound_input_not_complete","chat_input_not_complete","whatsapp_account_mismatch","not_executed_parallel_step","v3_plan_unsupported_or_not_authorized","send_explicit_verified_draft_required").contains(outcome)){
      response.put("terminal",true).put("requires_new_user_request",true).put("next_action","Do not retry or switch tools for this request. Wait for new user input.");
      response.remove("execution_context");continue;
     }
@@ -1591,7 +1592,9 @@ public final class LiveVoiceService extends Service {
     byte[] buffer=new byte[1280];int emptyReads=0;
     while(audioCurrent(e,generation)){
      try{
-      boolean guardedBeforeRead=speakerGuardActive();
+      boolean taskBeforeRead=pendingSequence!=null;
+      boolean playbackBeforeRead=turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
+      boolean guardedBeforeRead=taskBeforeRead||playbackBeforeRead;
       boolean overlapBeforeRead=guardedBeforeRead&&overlapAllowed();
       boolean blockedBeforeRead=guardedBeforeRead&&!overlapBeforeRead;
       int n=mic.read(buffer,0,buffer.length);
@@ -1611,12 +1614,14 @@ public final class LiveVoiceService extends Service {
       if(ws.queueSize()>262144){audioFailure(e,generation,"الاتصال الصوتي بطيء؛ إعادة الاتصال.");break;}
       synchronized(inputLock){
        if(!audioCurrent(e,generation))break;
-       boolean guardedNow=speakerGuardActive();
+       boolean taskNow=pendingSequence!=null;
+       boolean playbackNow=turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
+       boolean guardedNow=taskNow||playbackNow;
        boolean overlapNow=guardedNow&&overlapAllowed();
        boolean blocked=blockedBeforeRead||(guardedNow&&!overlapNow)||(overlapBeforeRead&&!overlapNow);
        if(!blocked&&(overlapBeforeRead||overlapNow))bargeIn.overlappingCapture();
        qaTrace.frame(SystemClock.elapsedRealtime(),micLevel,blocked);
-       audioMetrics.captured(n,blocked,micLevel);
+       audioMetrics.captured(n,blocked,micLevel,taskBeforeRead||taskNow,playbackBeforeRead||playbackNow);
        // Let server VAD detect even quiet speech; never feed echo or synthetic silence.
        if(blocked){blockedFrames++;utteranceActive=false;continue;}
        if(!sendRealtime(ws,new JSONObject().put("audio",new JSONObject().put("mimeType","audio/pcm;rate=16000").put("data",Base64.encodeToString(buffer,0,n,Base64.NO_WRAP))))){
