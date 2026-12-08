@@ -14,6 +14,7 @@ final class LiveTurnGate {
  synchronized void complete(long now){
   responding=false;lastProgress=now;holdUntil=Math.max(holdUntil,now+ECHO_TAIL_MS);
  }
+ synchronized void completeQuiet(long now){responding=false;lastProgress=now;holdUntil=0;}
  synchronized boolean blocked(long now,long estimatedPlaybackEnd,boolean pendingAudio){
   return responding||pendingAudio||now<Math.max(holdUntil,estimatedPlaybackEnd>0?estimatedPlaybackEnd+ECHO_TAIL_MS:0);
  }

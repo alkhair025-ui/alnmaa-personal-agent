@@ -80,6 +80,11 @@ final class LiveDraftInput {
   }
   return visible;
  }
+ static String composerValue(AccessibilityNodeInfo root,String pkg,Selection field){
+  if(field==null||field.node==null)return null;
+  String before=value(field.node);
+  return !before.isEmpty()&&whatsappEmptyComposer(root,field.node,pkg,before)?"":before;
+ }
  private static String merge(String before,String addition){
   if(before.isEmpty())return addition;
   char last=before.charAt(before.length()-1),first=addition.charAt(0);

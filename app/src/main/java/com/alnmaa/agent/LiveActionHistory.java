@@ -115,6 +115,10 @@ final class LiveActionHistory {
   if(result.equals("trial_chat_required"))return "افتح المحادثة التي تختارها في واتساب الأعمال أولاً؛ لم يتم الإرسال";
   if(result.equals("send_composer_cleared_not_delivery_verified"))return "اختفى نص المسودة بعد الضغط على الإرسال؛ الوصول غير مؤكد";
   if(result.equals("send_composer_unverified"))return "طُلب الإرسال؛ تعذر التحقق من حالة المسودة";
+  if(result.equals("send_button_waiting"))return "بانتظار ظهور زر الإرسال";
+  if(result.equals("send_click_rejected"))return "زر الإرسال لم يقبل الضغط؛ لم يُعد التنفيذ";
+  if(result.equals("send_existing_draft_preserved"))return "توجد مسودة سابقة؛ تم الحفاظ عليها دون إرسال";
+  if(result.equals("send_text_or_recipient_unclear"))return "نص الرسالة أو المستلم غير واضح؛ لم يتم الإرسال";
   if(result.equals("send_requested_not_verified"))return "طُلب إرسال المسودة في واتساب؛ الوصول غير مؤكّد";
   if(result.equals("send_draft_changed")||result.equals("send_draft_unavailable"))return "تعذّر تأكيد نفس المسودة والمحادثة";
   if(result.equals("send_button_unavailable"))return "تعذّر الوصول إلى زر الإرسال";

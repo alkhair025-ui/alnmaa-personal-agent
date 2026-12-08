@@ -1,0 +1,24 @@
+package com.alnmaa.agent;
+public final class LiveCommandIntentTest {
+ static void check(boolean ok){if(!ok)throw new AssertionError();}
+ public static void main(String[] args){
+  check(LiveCommandIntent.currentSend("اضغط على زر الإرسال"));
+  check(LiveCommandIntent.currentSend("ابعتها"));
+  check(LiveCommandIntent.currentSend("لو سمحت أرسلها"));
+  check("مرحبا، شلونك؟".equals(LiveCommandIntent.directText("ابعت رسالة مرحبا، شلونك؟")));
+  check("مرحبا!".equals(LiveCommandIntent.directText("أرسل رسالة: مرحبا!")));
+  check("لا تنسى الموعد".equals(LiveCommandIntent.directText("ابعت رسالة نصها لا تنسى الموعد")));
+  check("Hello!".equals(LiveCommandIntent.directText("send message Hello!")));
+  check("".equals(LiveCommandIntent.directText("ابعت رسالة لفلان مرحبا")));
+  check("".equals(LiveCommandIntent.directText("أرسل رسالة")));
+  check(!LiveCommandIntent.sendRequest("كيف أرسل رسالة"));
+  check(!LiveCommandIntent.sendRequest("لا تبعت الرسالة"));
+  check(!LiveCommandIntent.sendRequest("اكتب ابعتها"));
+  check(LiveCommandIntent.actionLike("افتح واتساب الأعمال"));
+  check(LiveCommandIntent.actionLike("جهز مسودة رسالة"));
+  check(!LiveCommandIntent.actionLike("شو أخبارك"));
+  check(!LiveCommandIntent.noSpeechForTool("get_battery_status"));
+  check(LiveCommandIntent.noSpeechForTool("open_contact"));
+  System.out.println("LiveCommandIntent tests passed");
+ }
+}
