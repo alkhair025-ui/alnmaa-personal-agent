@@ -431,10 +431,30 @@ public class ScreenLabService extends AccessibilityService {
     if(!button.refresh()||!button.isEnabled()||!button.isVisibleToUser()||!button.isClickable()
        ||!Arrays.asList(target+":id/send",target+":id/send_button",target+":id/send_message_btn").contains(button.getViewIdResourceName())||!directAllowed(scope))return "send_button_unavailable";
     String header=whatsappHeader(tree,target);
-    if(!WhatsAppBusinessTrial.allowed(target,header)||!lastDraftHeader.equals(header))return "trial_chat_required";
+    if(!WhatsAppBusinessTrial.sameChat(target,lastDraftHeader,header))return "send_draft_changed";
     String pkg=target;long operation=serial;
-    forgetDraft();
-    if(!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return "send_button_unavailable";
+    // Recheck the chosen chat and exact verified composer on a newly acquired
+    // tree immediately before the explicit send; never switch recipients here.
+    AccessibilityNodeInfo fresh=root();
+    if(fresh==null)return "send_draft_changed";
+    try(LiveDraftInput.Selection current=LiveDraftInput.select(fresh,pkg)){
+     if(!WhatsAppBusinessTrial.sameChat(pkg,lastDraftHeader,whatsappHeader(fresh,pkg))
+        ||current.node==null||!lastDraftEditor.equals(current.node)||!current.node.refresh()
+        ||current.node.isShowingHintText()||current.node.getText()==null
+        ||!lastDraftValue.contentEquals(current.node.getText())||!directAllowed(scope))
+      return "send_draft_changed";
+     String id=button.getViewIdResourceName();
+     if(id==null||!id.startsWith(pkg+":id/"))return "send_button_unavailable";
+     AccessibilityNodeInfo freshButton=uniqueView(fresh,pkg,id.substring((pkg+":id/").length()));
+     if(freshButton==null)return "send_button_unavailable";
+     try{
+      if(!button.equals(freshButton)||!freshButton.refresh()||!freshButton.isClickable()
+         ||!freshButton.isVisibleToUser()||!freshButton.isEnabled()||!directAllowed(scope))
+       return "send_button_unavailable";
+      forgetDraft();
+      if(!freshButton.performAction(AccessibilityNodeInfo.ACTION_CLICK))return "send_button_unavailable";
+     }finally{freshButton.recycle();}
+    }finally{fresh.recycle();}
     h.postDelayed(()->verifySendComposer(operation,pkg,header,scope,callId,0),250);
     return "send_requested_not_verified";
    }finally{button.recycle();}

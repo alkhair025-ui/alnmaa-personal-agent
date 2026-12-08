@@ -112,7 +112,7 @@ final class LiveActionHistory {
   if(result.equals("draft_appended_verified_not_sent"))return "تمت إضافة النص إلى المسودة والتحقق منه؛ لم يُرسل";
   if(result.equals("draft_length_limit_preserved"))return "بلغ الحقل حد طول النص؛ تم الحفاظ على المسودة";
   if(result.equals("draft_text_requested_not_verified"))return "طُلبت كتابة النص؛ لم يتم التحقق منها أو إرساله";
-  if(result.equals("trial_chat_required"))return "التجربة محصورة بمحادثتي الاختبار في واتساب الأعمال";
+  if(result.equals("trial_chat_required"))return "افتح المحادثة التي تختارها في واتساب الأعمال أولاً؛ لم يتم الإرسال";
   if(result.equals("send_composer_cleared_not_delivery_verified"))return "اختفى نص المسودة بعد الضغط على الإرسال؛ الوصول غير مؤكد";
   if(result.equals("send_composer_unverified"))return "طُلب الإرسال؛ تعذر التحقق من حالة المسودة";
   if(result.equals("send_requested_not_verified"))return "طُلب إرسال المسودة في واتساب؛ الوصول غير مؤكّد";
