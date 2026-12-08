@@ -23,7 +23,7 @@ final class LiveActionHistory {
   Receipt receipt=new Receipt(before.name,result);
   calls.put(id,receipt);
   recent.remove(before);
-  if(!actionLabel(receipt.name).isEmpty()){
+  if(!actionLabel(receipt.name).isEmpty()&&!Arrays.asList("local_command_no_spoken_reply","not_executed_parallel_step","explicit_stop_required").contains(result)){
    recent.addLast(receipt);
    while(recent.size()>MAX_RECENT)recent.removeFirst();
   }
@@ -45,6 +45,7 @@ final class LiveActionHistory {
   switch(name){
    case "open_app":return "فتح تطبيق";
    case "run_ordered_steps":return "مهمة متعددة الخطوات";
+   case "run_whatsapp_steps":return "مهمة واتساب متسلسلة";
    case "start_timer":return "مؤقت";
    case "web_search":return "بحث على الإنترنت";
    case "map_search":return "بحث في الخرائط";
@@ -76,6 +77,15 @@ final class LiveActionHistory {
   }
  }
  private static String resultLabel(String result){
+  if(result.equals("sequence_whatsapp_pending"))return "جارٍ التنفيذ والتحقق من الخطوات";
+  if(result.equals("sequence_whatsapp_verified"))return "تم التحقق من جميع خطوات التنقّل والكتابة المطلوبة";
+  if(result.equals("sequence_whatsapp_cancelled"))return "أُلغيت الخطوات المتبقية؛ لا يُعاد التنفيذ";
+  if(result.equals("sequence_requires_complete_input"))return "لم يكتمل النص المسموع؛ لم تبدأ المهمة";
+  if(result.equals("app_foreground_verified"))return "تم التحقق من التطبيق المفتوح";
+  if(result.startsWith("sequence_whatsapp_stopped:")){
+   String[] parts=result.split(":",3);
+   return "توقفت المهمة عند الخطوة "+(parts.length>1?parts[1]:"؟")+"؛ لم تُنفذ الخطوات التالية";
+  }
   if(result.equals("draft_cleared"))return "تم مسح نص المسودة";
   if(result.equals("draft_already_written"))return "النص مكتوب بالفعل";
   if(result.equals("clinic_login_requested"))return "تم الضغط على دخول";
