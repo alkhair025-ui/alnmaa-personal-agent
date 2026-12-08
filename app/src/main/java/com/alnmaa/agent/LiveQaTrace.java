@@ -56,12 +56,15 @@ final class LiveQaTrace {
   if(t.lastVoice>=0)return "audio_energy_no_transcript";
   return "no_audio_evidence";
  }
+ private static String duration(long from,long to){return from>=0&&to>=from?(to-from)+" ms":"n/a";}
  private static String line(Sample t){
   long end=t.source.equals("typed")?t.end:t.lastVoice;
   String latency=t.start>=0&&end>=0&&t.start>=end?(t.start-end)+" ms":"n/a";
   return t.source+" | "+phase(t)+" | "+(t.action.isEmpty()?"—":t.action)
    +" | "+(t.result.isEmpty()?(t.finished?"no_receipt":"pending"):t.result)
-   +" | end-to-dispatch ~"+latency;
+   +" | end-to-dispatch ~"+latency
+   +" | first-text-to-dispatch "+duration(t.firstText,t.start)
+   +" | final-transcript-to-dispatch "+duration(t.end,t.start);
  }
  synchronized String report(){
   StringBuilder b=new StringBuilder("QA — آخر 12 دوراً؛ نهاية الصوت تقديرية");

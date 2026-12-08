@@ -18,3 +18,7 @@ A saved chat can be explicitly selected for a new linked session. Restore the la
 
 ## First runtime bridge
 Gemini Live advertises submit_phone_task_v3. V3TaskEngine drives bounded plans through existing Android adapters: standalone exact allowed app launch, or WhatsApp Business chat/tab/back/write/append, up to eight steps. Full plan support, live session permissions and current user evidence are checked. Each step advances only after verified local receipt and applicable screen observation. Pending navigation polls for at most 3 seconds without repeating the action. Any unsupported plan is rejected before execution. Older standalone capabilities remain, including protected send paths; no sending or deletion in the new plan. No general cross-app automation, physical phone validation, or new APK claimed.
+
+
+## Voice latency instrumentation
+Replace the fixed 600 ms playback startup/rebuffer target with a 240–600 ms bounded policy reacting to observed AudioTrack underruns. This is an engineering starting point, not a measured speedup. Preserve the existing half-duplex guard until physical-device echo and interruption tests. Log captured/forwarded/blocked audio duration, high-energy blocked duration (could be echo or noise), actual buffer wait and target, and transcription-to-dispatch intervals in opt-in local reports. No raw audio retained. Add a pure deterministic counter/policy test to V3 CI.

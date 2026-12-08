@@ -39,7 +39,7 @@ public final class LiveVoiceService extends Service {
  }
  private void closeArchive(String reason){
   conversation.finish();qaTrace.finish();
-  if(archive!=null){archive.record("diagnostics",voiceStatus()+"\n"+screenStatus());archive.record("session_end",reason);}
+  if(archive!=null){archive.record("diagnostics",voiceStatus()+"\n"+screenStatus());archive.record("audio_metrics",audioMetrics.report()+" | target_ms="+playbackTargetMs);archive.record("session_end",reason);}
   conversation.setJournal(null);actionHistory.setJournal(null);qaTrace.setJournal(null);archive=null;
  }
  /** Only the visible chat may switch off Live and keep the conversation. Notification stop still ends everything. */
@@ -88,7 +88,7 @@ public final class LiveVoiceService extends Service {
   if(sessionHistory!=null)conversation.restoreHistory(sessionHistory.messages);
   stableVoice=true; // V2.1.9: prioritize half-duplex stability.
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;sentTurns=0;sentAudioFrames=0;blockedFrames=0;recordedFrames=0;micLevel=0;peakMicLevel=0;inputTranscriptions=0;receivedAudioBytes=0;playedAudioBytes=0;micSilenced=false;invalidServerMessages=0;
-  qaTrace.clear();localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();
+  qaTrace.clear();audioMetrics.reset();playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();
   archive=V3ChatArchive.begin(this,sessionNonce,textOnly?"typed":"voice");
   if(archive!=null&&sessionHistory!=null)archive.record("continued_from",sessionHistory.archiveId+"; prior conversation is historical, not a new command");
   V3ChatArchive journal=archive;
@@ -163,6 +163,8 @@ public final class LiveVoiceService extends Service {
  private final LiveTurnGate turnGate=new LiveTurnGate();
  private final Object inputLock=new Object();
  private final LiveQaTrace qaTrace=new LiveQaTrace();
+ private final V3AudioMetrics audioMetrics=new V3AudioMetrics();
+ private volatile int playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;
  private boolean localSendHandled=false,quietActionTurn=false;
  private final StringBuilder quietText=new StringBuilder();
  private final ArrayDeque<byte[]> heldReplyAudio=new ArrayDeque<>();
@@ -231,6 +233,7 @@ public final class LiveVoiceService extends Service {
     +"\nمستوى الصوت: "+service.micLevel+" | أعلى مستوى: "+service.peakMicLevel+" | قراءات: "+service.recordedFrames
     +"\nدفعات أرسلت: "+service.sentAudioFrames+" | محجوبة: "+service.blockedFrames+" | تفريغ الكلام: "+service.inputTranscriptions
     +"\nصوت مستلم: "+service.receivedAudioBytes+" بايت | للتشغيل: "+service.playedAudioBytes+" بايت | أخطاء رسائل: "+service.invalidServerMessages
+    +"\n"+service.audioMetrics.report()+" | target_ms="+service.playbackTargetMs
     +"\n"+service.audioRouteStatus()
     +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions
     +"\nنقص مخزن التشغيل: "+service.outputUnderruns+" | دفعات لم تدخل المخزن: "+service.playbackOverflows+"\nإعادات الاتصال: "+service.reconnectCount+" | آخر سبب: "+service.lastDisconnect+"\n"+service.qaTrace.report();
@@ -1459,12 +1462,13 @@ public final class LiveVoiceService extends Service {
        if(!audioCurrent(e,generation))break;
        boolean blocked=blockedBeforeRead||speakerGuardActive();
        qaTrace.frame(SystemClock.elapsedRealtime(),micLevel,blocked);
+       audioMetrics.captured(n,blocked,micLevel);
        // Let server VAD detect even quiet speech; never feed echo or synthetic silence.
        if(blocked){blockedFrames++;utteranceActive=false;continue;}
        if(!sendRealtime(ws,new JSONObject().put("audio",new JSONObject().put("mimeType","audio/pcm;rate=16000").put("data",Base64.encodeToString(buffer,0,n,Base64.NO_WRAP))))){
         audioFailure(e,generation,"تعذر إرسال الصوت؛ إعادة الاتصال.");break;
        }
-       sentAudioFrames++;utteranceActive=true;
+       audioMetrics.forwarded(n);sentAudioFrames++;utteranceActive=true;
       }
      }catch(InterruptedException ex){break;}
       catch(Exception ex){audioFailure(e,generation,"انقطع بث الصوت.");break;}
@@ -1473,18 +1477,20 @@ public final class LiveVoiceService extends Service {
    playThread=new Thread(()->{
     try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);}catch(RuntimeException ignored){}
     boolean needsBuffer=true;
+     V3AudioMetrics.Jitter jitter=new V3AudioMetrics.Jitter();
     while(audioCurrent(e,generation)){
      try{
       LiveAudioQueue.Chunk chunk=playback.take(200);
       if(!audioCurrent(e,generation))break;
       if(chunk==null){needsBuffer=true;continue;}
       speakerChunkPending=true;
-      // Stable mode trades a small startup delay for better network-jitter tolerance.
+      // Adapt startup buffering to observed underruns instead of imposing 600 ms every time.
       if(needsBuffer||speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING){
-       int bufferMs=600;
-       long deadline=SystemClock.elapsedRealtime()+bufferMs;
+       int bufferMs=jitter.targetMs();playbackTargetMs=bufferMs;
+       long started=SystemClock.elapsedRealtime(),deadline=started+bufferMs;
        while(playback.current(chunk)&&audioCurrent(e,generation)&&
           chunk.pcm.length+playback.sizeBytes()<bufferMs*48&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(8);
+        audioMetrics.bufferWait(SystemClock.elapsedRealtime()-started);
       }
       int off=0;
       while(off<chunk.pcm.length&&audioCurrent(e,generation)){
@@ -1503,7 +1509,7 @@ public final class LiveVoiceService extends Service {
        if(n<0){audioFailure(e,generation,"تعذر تشغيل الصوت؛ إعادة الاتصال.");return;}
        if(n==0)Thread.sleep(4);else {off+=n;needsBuffer=false;}
       }
-      synchronized(outputLock){if(audioCurrent(e,generation)&&speaker==player)outputUnderruns=speaker.getUnderrunCount();}
+      synchronized(outputLock){if(audioCurrent(e,generation)&&speaker==player){outputUnderruns=speaker.getUnderrunCount();jitter.observe(outputUnderruns,SystemClock.elapsedRealtime());playbackTargetMs=jitter.targetMs();}}
      }catch(InterruptedException ex){break;}catch(Exception ex){
       audioFailure(e,generation,"انقطع تشغيل الصوت؛ إعادة الاتصال.");break;
      }finally{if(audioGeneration==generation)speakerChunkPending=false;}
