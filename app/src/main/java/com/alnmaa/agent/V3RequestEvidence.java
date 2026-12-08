@@ -50,7 +50,7 @@ final class V3RequestEvidence {
     String spoken=spokenQuery(text,plan,lastVerified);
     if(spoken.isEmpty()){
      String command=tokens(NamaAddress.command(text)).replace('أ','ا').replace('إ','ا');
-     if(plan.steps().size()==1&&(V3SpokenChat.compatible(NamaAddress.command(text),step.value())||command.matches("^(?:لا|ما|مو|dont|do not|never) (?:تفتح|تدخل|افتح|ادخل|تروح|open|go).*")))return "chat_name_not_in_current_request";
+     if(plan.steps().size()==1&&(!historicalReopen(text)||command.matches("^(?:لا|ما|مو|dont|do not|never) .*")))return "chat_name_not_in_current_request";
      if(!named(text,step.value(),lastVerified))return "chat_name_not_in_current_request";
     }else if(!V3SpokenChat.compatible(spoken,step.value()))return "chat_name_not_in_current_request";
    }

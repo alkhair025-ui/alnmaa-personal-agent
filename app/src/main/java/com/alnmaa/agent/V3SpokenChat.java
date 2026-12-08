@@ -8,13 +8,25 @@ import java.util.regex.Pattern;
  * Exact row and header identity are checked separately. No edit-distance
  * ranking, partial number matches, or inferred recipient from the model. */
 final class V3SpokenChat {
- private static final Pattern OPEN=Pattern.compile("(?iu)^\\s*(?:(?:طيب|ممكن|لو سمحت|يلا|يعني|تمام)\\s+)*(?:[اأإآ]فتح(?:لي| لي)?|[اأإآ]دخل(?:لي| لي)?|فوت(?:لي| لي)?|روح(?:لي| لي)?|open|go to)\\s+(?:(?:على|علي|ع|ل|إلى|الى)\\s+)?(?:(?:المحادثة|المحادثه|محادثة|محادثه|الدردشة|دردشة|الشات|شات|chat(?: with)?)\\s+)?(.+?)\\s*[.!؟?،,]*$");
+ private static final Pattern OPEN=Pattern.compile("(?iu)^\\s*(?:(?:طيب|ممكن|لو سمحت|يلا|يعني|تمام)\\s+)*(?:[اأإآ]فتح(?:لي| لي)?|[اأإآ]دخ(?:ل|ال)(?:لي| لي)?|فوت(?:لي| لي)?|روح(?:لي| لي)?|open|go to)\\s+(?:(?:على|علي|ع|ل|إلى|الى)\\s+)?(?:(?:المحادثة|المحادثه|محادثة|محادثه|الدردشة|دردشة|الشات|شات|chat(?: with)?)\\s+)?(.+?)\\s*[.!؟?،,]*$");
  private static final Pattern SELF=Pattern.compile("(?iu)\\s*\\((?:أنت|انت|you)\\)$");
+ static String visibleQuestion(String raw){
+  String input=NamaAddress.command(raw).trim();
+  Matcher match=Pattern.compile("(?iu)^(?:محادثة|المحادثة|محادثه|الدردشة|دردشة|الشات)\\s+(.+?)\\s+(?:شايفها|شايفها قدامك|عم تشوفها|ظاهرة قدامك|ظاهره قدامك|موجودة|موجوده)[؟?.!]*$").matcher(input);
+  if(!match.matches())return "";
+  String name=match.group(1).trim();
+  return requested("افتح محادثة "+name).equals(name)?name:"";
+ }
+ static boolean referenceOpen(String raw){
+  String n=fold(NamaAddress.command(raw)).replaceAll("[.!؟?،,]+"," ").replaceAll("\\s+"," ").trim();
+  return n.matches("^(?:(?:طيب|تمام|يلا|لو سمحت) )*(?:اضغط(?:لي| لي)? عليها|اضغط ع هي|افتحها|افتح المحادثه هاي|فوت عليها|ادخل عليها|ادخل عالمحادثه هاي|open it|tap it|click it)$");
+ }
  static String requested(String raw){
   String input=NamaAddress.command(raw).trim();
   Matcher m=OPEN.matcher(input);
   if(!m.matches())return "";
   String name=m.group(1).trim();
+  if(input.endsWith("?")||input.endsWith("؟"))return "";
   if(name.isEmpty()||name.length()>120||!name.codePoints().anyMatch(Character::isLetter))return "";
   // Do not reinterpret compound instructions or requests about opening a chat
   // as a single spoken name. Other supported compound plans keep strict evidence.

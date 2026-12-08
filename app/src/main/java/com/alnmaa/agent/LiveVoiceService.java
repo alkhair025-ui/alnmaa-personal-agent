@@ -91,7 +91,7 @@ public final class LiveVoiceService extends Service {
   stableVoice=!getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE).getBoolean(HEADSET_BARGE_IN,false);
   bargeIn.start(!stableVoice);
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;sentTurns=0;sentAudioFrames=0;blockedFrames=0;recordedFrames=0;micLevel=0;peakMicLevel=0;inputTranscriptions=0;receivedAudioBytes=0;playedAudioBytes=0;micSilenced=false;invalidServerMessages=0;
-  qaTrace.clear();audioMetrics.reset();lastForwardedVoiceAt=0;staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();personalExecutionMemory.clear();
+  qaTrace.clear();audioMetrics.reset();chatReference.clear();lastForwardedVoiceAt=0;staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();personalExecutionMemory.clear();
   archive=V3ChatArchive.begin(this,sessionNonce,textOnly?"typed":"voice");
   if(archive!=null&&sessionHistory!=null)archive.record("continued_from",sessionHistory.archiveId+"; prior conversation is historical, not a new command");
   V3ChatArchive journal=archive;
@@ -194,6 +194,20 @@ public final class LiveVoiceService extends Service {
  private boolean recoveringToolLoop;
  private final LiveExecutionMemory executionMemory=new LiveExecutionMemory();
  private final LiveExecutionMemory personalExecutionMemory=new LiveExecutionMemory();
+ private final V3ChatReference chatReference=new V3ChatReference();
+ private String chatEvidenceText(String raw,V3TaskPlan plan){
+  if(plan==null||plan.steps().size()!=1||!"open_chat".equals(plan.steps().get(0).action()))return raw;
+  String title=chatReference.resolve(raw,planPackage(plan),SystemClock.elapsedRealtime());
+  return title.isEmpty()?raw:"افتح محادثة "+title;
+ }
+ private void rememberChatQuestion(String raw){
+  chatReference.clear();
+  String query=V3SpokenChat.visibleQuestion(raw);if(query.isEmpty()||textOnly||!unlocked())return;
+  ScreenLabService lab=ScreenLabService.active;String pkg=currentWhatsAppPackage();
+  if(lab==null||pkg.isEmpty())return;
+  String visible=lab.v3VisibleSpokenChat(pkg,query);
+  if(!visible.isEmpty()){chatReference.remember(pkg,visible,SystemClock.elapsedRealtime());if(archive!=null)archive.record("v3_chat_reference","user-mentioned="+query+" | visible_row="+visible+" | package="+pkg);}
+ }
  private LiveExecutionMemory memoryFor(String pkg){return V3LegacyPlan.PERSONAL.equals(pkg)?personalExecutionMemory:executionMemory;}
  private String currentWhatsAppPackage(){ScreenLabService lab=ScreenLabService.active;return lab==null?"":lab.v3WhatsAppPackage();}
  private String planPackage(V3TaskPlan plan){if(plan!=null&&"open_app".equals(plan.steps().get(0).action()))return AppDirectory.knownPackage(plan.steps().get(0).value());return currentWhatsAppPackage();}
@@ -614,7 +628,7 @@ public final class LiveVoiceService extends Service {
   if(!active)return;
   cancelSequence();
   executionMemory.cancelPending();personalExecutionMemory.cancelPending();
-  observationReplies=0;
+  observationReplies=0;chatReference.clear();
   int e=++epoch;turnActionAttempted=false;transcriptTruncated=false;localSendHandled=false;resetQuiet();ready=false;transcript.setLength(0);
   publish(textOnly?"جاري الاتصال للمحادثة الكتابية...":"جاري الاتصال بخدمة الصوت...");
   network.execute(()->{
@@ -781,7 +795,7 @@ public final class LiveVoiceService extends Service {
    if(incomingCall!=null){JSONArray fs=incomingCall.optJSONArray("functionCalls");if(fs!=null)for(int i=0;i<fs.length();i++){JSONObject fc=fs.optJSONObject(i);if(fc!=null&&LiveCommandIntent.noSpeechForTool(fc.optString("name",""))){quietAction();break;}}}
    JSONObject server=msg.optJSONObject("serverContent");
    if(server!=null){
-    if(server.optBoolean("interrupted")){bargeIn.serverInterrupted();cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
+    if(server.optBoolean("interrupted")){chatReference.clear();bargeIn.serverInterrupted();cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
     JSONObject in=server.optJSONObject("inputTranscription");
     if(in!=null&&!textOnly){
      String t=in.optString("text","");
@@ -851,6 +865,7 @@ public final class LiveVoiceService extends Service {
      else {discardHeldReply();turnGate.completeQuiet(SystemClock.elapsedRealtime());}
     }
     if(quietActionTurn)turnGate.completeQuiet(SystemClock.elapsedRealtime());
+    if(!textOnly&&!server.optBoolean("interrupted")&&transcript.length()>0)rememberChatQuestion(transcript.toString());
     qaTrace.finish();bargeIn.completed(server.optBoolean("interrupted"),transcript.length()>0||!typedTurnInput.isEmpty());turnActionAttempted=false;transcriptTruncated=false;localSendHandled=false;resetQuiet();
     transcript.setLength(0);conversation.finish();newOutput=true;
    }
@@ -907,7 +922,7 @@ public final class LiveVoiceService extends Service {
    if("send_current_draft".equals(name)&&!LiveCommandIntent.currentSend(currentUtterance()))return false;
    if(V3TaskPlan.TOOL_NAME.equals(name)){
     V3TaskPlan plan=V3LiveProtocol.decode(c);
-    if(!V3RequestEvidence.planFailure(currentUtterance(),plan,planHistory(plan)).isEmpty()||((V3CompoundSend.hasSend(plan)||!V3RequestEvidence.spokenQuery(currentUtterance(),plan,planHistory(plan)).isEmpty())&&!compoundInputReady()))return false;
+    if(!V3RequestEvidence.planFailure(chatEvidenceText(currentUtterance(),plan),plan,planHistory(plan)).isEmpty()||(V3CompoundSend.hasSend(plan)&&!compoundInputReady()))return false;
    }
    if("open_contact".equals(name)&&c.optJSONObject("args")!=null){JSONObject a=c.optJSONObject("args");if(a.optString("destination").startsWith("whatsapp")&&!V3RequestEvidence.named(currentUtterance(),a.optString("recipient"),destinationHistory(a.optString("destination"))))return false;}
   }
@@ -1080,6 +1095,7 @@ public final class LiveVoiceService extends Service {
   final V3TaskEngine engine=new V3TaskEngine();
   final V3TaskEngine.LocalGate gate;
   String childId="",expectedChat="",lastResult="",spokenQuery="",resolvedChat="";
+  boolean visibleReference,chatLaunchDispatched,chatClickDispatched;
   V3TaskEngine.Ticket ticket;
   V3TaskPlan.Step previous;
   JSONObject response;JSONArray replies;
@@ -1119,7 +1135,8 @@ public final class LiveVoiceService extends Service {
   }
   SequenceRun run=new SequenceRun(e,ws,navigationSessionId(),id,plan,pkg);
   run.expectedChat=lab.v3ChatTitle(pkg);
-  run.spokenQuery=V3RequestEvidence.spokenQuery(currentUtterance(),plan,planHistory(plan));
+  run.spokenQuery=V3RequestEvidence.spokenQuery(chatEvidenceText(currentUtterance(),plan),plan,planHistory(plan));
+  if(!chatReference.resolve(currentUtterance(),pkg,SystemClock.elapsedRealtime()).isEmpty()){run.visibleReference=true;chatReference.clear();}
   return run.engine.accept(id,UUID.randomUUID().toString(),currentInputReady(),plan,run.gate)?run:null;
  }
  private boolean sequenceLive(SequenceRun run){return pendingSequence==run&&run.gate.sessionAllowed();}
@@ -1189,12 +1206,17 @@ public final class LiveVoiceService extends Service {
     case "open_chat":
      run.resolvedChat=step.value();run.memory.requestChat(run.childId,step.value());
      result=lab.openForegroundContact(step.value(),V3LegacyPlan.destination(run.pkg),run.scope,run.childId,run.spokenQuery);
-     if("use_contact_directory".equals(result)&&run.gate.sessionAllowed()&&lab.sequenceScreenVerified(run.pkg,"open_whatsapp",""))
+     if("use_contact_directory".equals(result)&&!run.visibleReference&&run.gate.sessionAllowed()&&lab.sequenceScreenVerified(run.pkg,"open_whatsapp",""))
       result=LivePhoneActions.openContact(this,step.value(),V3LegacyPlan.destination(run.pkg));
+     if(run.visibleReference&&"use_contact_directory".equals(result))result="spoken_chat_not_visible";
+     run.chatLaunchDispatched="contact_chat_launch_requested_not_verified".equals(result);
+     run.chatClickDispatched="visible_target_click_requested_not_verified".equals(result);
      break;
     case "tab":result=lab.openWhatsAppTab(step.value(),run.scope,run.childId);break;
     case "back":result=run.expectedChat.isEmpty()||!lab.sequenceScreenVerified(run.pkg,"chat",run.expectedChat)?"sequence_context_changed":lab.liveNavigate("back","",run.scope,run.childId);break;
-    case "write":case "append":result=run.expectedChat.isEmpty()||!executionMemory.permitsCurrentChat(run.expectedChat)?"chat_target_not_verified":run.compoundSend?lab.writeFreshDraftInChat(step.value(),run.scope,run.childId,run.expectedChat):lab.writeDraftInChat(step.value(),run.scope,run.childId,run.expectedChat);break;
+    case "write":case "append":
+     if(!run.compoundSend&&!run.expectedChat.isEmpty()&&lab.sequenceScreenVerified(run.pkg,"chat",run.expectedChat)&&run.memory.confirmLateLaunch(run.expectedChat,SystemClock.elapsedRealtime())){if(archive!=null)archive.record("v3_late_chat_header_verified","visible_header="+run.expectedChat+" | package="+run.pkg);}
+     result=run.expectedChat.isEmpty()||!executionMemory.permitsCurrentChat(run.expectedChat)?"chat_target_not_verified":run.compoundSend?lab.writeFreshDraftInChat(step.value(),run.scope,run.childId,run.expectedChat):lab.writeDraftInChat(step.value(),run.scope,run.childId,run.expectedChat);break;
     case "send_current":result=!run.compoundSend||run.previous==null||!"write".equals(run.previous.action())?"compound_send_unconfirmed":lab.sendCompoundDraft(run.expectedChat,run.previous.value(),run.scope,run.childId);break;
    }
   }catch(RuntimeException ex){result="outcome_unknown_do_not_retry";}
@@ -1213,8 +1235,9 @@ public final class LiveVoiceService extends Service {
   switch(step.action()){
    case "open_app":verified=Arrays.asList("launch_requested_not_verified","app_foreground_verified").contains(result)&&lab.v3ForegroundPackage(run.pkg);pending="launch_requested_not_verified".equals(result);if(verified)result="app_foreground_verified";break;
    case "open_chat":
-    pending=LiveWhatsAppSequence.pending("chat",result)||"contact_chat_launch_requested_not_verified".equals(result);
-    verified=("chat_header_verified".equals(result)||"contact_chat_launch_requested_not_verified".equals(result))&&lab.sequenceScreenVerified(run.pkg,"chat",run.resolvedChat);
+    if("visible_target_click_requested_not_verified".equals(result))run.chatClickDispatched=true;
+    pending=LiveWhatsAppSequence.pending("chat",result)||run.chatLaunchDispatched||(run.chatClickDispatched&&"chat_header_unverified".equals(result));
+    verified=("chat_header_verified".equals(result)||run.chatLaunchDispatched||run.chatClickDispatched)&&lab.sequenceScreenVerified(run.pkg,"chat",run.resolvedChat);
     if(verified){result="chat_header_verified";if(archive!=null)archive.record("v3_chat_title_evidence","requested="+step.value()+" | resolved="+run.resolvedChat+" | visible_header="+lab.v3ChatTitle(run.pkg)+" | package="+run.pkg+" | display_title_only");}break;
    case "tab":verified="tab_verified".equals(result)&&lab.sequenceScreenVerified(run.pkg,"tab",step.value());pending=LiveWhatsAppSequence.pending("tab",result);break;
    case "back":pending=Arrays.asList("navigation_back_requested_not_verified","visible_target_click_requested_not_verified").contains(result);verified=pending&&lab.sequenceScreenVerified(run.pkg,"tab","chats");if(verified)result="v3_chat_list_verified";break;
@@ -1233,8 +1256,13 @@ public final class LiveVoiceService extends Service {
    if(run.engine.receipt().state()==V3TaskEngine.State.COMPLETED){finishSequence(run,true);return;}
    main.post(()->advanceSequence(run));return;
   }
-  if(pending&&SystemClock.elapsedRealtime()-started<3000){main.postDelayed(()->checkSequenceStep(run,ticket,started),100);return;}
+  if(pending&&SystemClock.elapsedRealtime()-started<(run.chatLaunchDispatched?5000:3000)){main.postDelayed(()->checkSequenceStep(run,ticket,started),100);return;}
   run.lastResult=pending?"verification_timeout":result;
+  if(pending&&"open_chat".equals(step.action())){
+   String observed=lab.v3ChatTitle(run.pkg);
+   if(archive!=null)archive.record("v3_chat_verification_timeout","requested="+step.value()+" | resolved="+run.resolvedChat+" | visible_header="+(observed.isEmpty()?"unavailable":observed)+" | package="+run.pkg+" | result="+result);
+   if(run.chatLaunchDispatched)run.memory.lateLaunch(run.resolvedChat,SystemClock.elapsedRealtime());
+  }
   run.engine.observe(ticket,pending?V3TaskEngine.Verdict.UNKNOWN:V3TaskEngine.Verdict.FAILED,run.gate);finishSequence(run,true);
  }
  private V3TaskPlan legacyV3Plan(String name,JSONObject args){
@@ -1329,9 +1357,8 @@ public final class LiveVoiceService extends Service {
    else if(V3TaskPlan.TOOL_NAME.equals(name)||mapped!=null){
      if(mapped!=null&&archive!=null)archive.record("v3_legacy_route",name+" -> "+mapped.steps().get(0).action());
     V3TaskPlan plan=mapped!=null?mapped:V3LiveProtocol.decode(call);
-    String evidenceFailure=V3RequestEvidence.planFailure(utterance,plan,planHistory(plan));
+    String evidenceFailure=V3RequestEvidence.planFailure(chatEvidenceText(utterance,plan),plan,planHistory(plan));
     if(evidenceFailure.isEmpty()&&V3CompoundSend.hasSend(plan)&&!compoundInputReady())evidenceFailure="compound_input_not_complete";
-    if(evidenceFailure.isEmpty()&&!V3RequestEvidence.spokenQuery(utterance,plan,planHistory(plan)).isEmpty()&&!compoundInputReady())evidenceFailure="chat_input_not_complete";
     SequenceRun run=evidenceFailure.isEmpty()?prepareV3(e,ws,id,plan):null;
     if(run==null){result=evidenceFailure.isEmpty()?"v3_plan_unsupported_or_not_authorized":evidenceFailure;
      if(plan!=null&&plan.steps().stream().anyMatch(step->"open_chat".equals(step.action())))memoryFor(planPackage(plan)).blockUnverifiedTarget();

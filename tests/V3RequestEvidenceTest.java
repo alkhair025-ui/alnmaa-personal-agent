@@ -19,6 +19,7 @@ public final class V3RequestEvidenceTest {
   check(V3RequestEvidence.planFailure("افتح لي محادثة ميديكال.",plan("open_chat","Medical"),"").isEmpty(),"spoken alias allowed for visible validation");
   check(V3RequestEvidence.planFailure("افتح رقم سوري 1980",plan("open_chat","رقم سوري"),"").equals("chat_name_not_in_current_request"),"no shortened target");
   check(V3RequestEvidence.planFailure("Medical",plan("open_chat","Medical"),"").equals("chat_name_not_in_current_request"),"bare name not explicit");
+  check(V3RequestEvidence.planFailure("محادثة رقمي سيريتل شايفها؟",plan("open_chat","رقمي سيريتل"),"").equals("chat_name_not_in_current_request"),"visibility question does not click");
   check(V3RequestEvidence.planFailure("لا تفتح Medical",plan("open_chat","Medical"),"").equals("chat_name_not_in_current_request"),"negated open rejected");
   check(V3RequestEvidence.planFailure("اكتب مرحبا شلونك",plan("write","مرحبا شلونك."),"").isEmpty(),"dictation punctuation");
   check(V3RequestEvidence.planFailure("اكتب مرحبا",plan("write","مرحبا بك أحمد"),"").equals("draft_text_not_in_current_request"),"invented dictation");

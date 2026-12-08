@@ -22,6 +22,17 @@ public final class V3SpokenChatTest {
   check(V3SpokenChat.requested("لا تفتح محادثة ميديكال").isEmpty(),"negation");
   check(V3SpokenChat.requested("ميديكال").isEmpty(),"bare name not command");
   check(V3SpokenChat.requested("افتح محادثة ميديكال وبعدين اكتب مرحبا").isEmpty(),"compound");
+  check(V3SpokenChat.requested("ادخال على رقم سوري 1980.").equals("رقم سوري 1980"),"reported transcription");
+  check(V3SpokenChat.visibleQuestion("محادثة رقمي سيريتل شايفها؟").equals("رقمي سيريتل"),"reported visibility question");
+  check(V3SpokenChat.referenceOpen("اضغط عليها."),"follow-up reference");
+  check(!V3SpokenChat.referenceOpen("لا تضغط عليها"),"negation");
+  check(V3SpokenChat.requested("افتح محادثة سامر؟").isEmpty(),"question not a command");
+  V3ChatReference ref=new V3ChatReference();
+  ref.remember("com.whatsapp.w4b","رقمي سيريتل",100);
+  check(ref.resolve("اضغط عليها","com.whatsapp.w4b",200).equals("رقمي سيريتل"),"grounded follow-up");
+  check(ref.resolve("اضغط عليها","com.whatsapp",200).isEmpty(),"account separation");
+  check(ref.resolve("اضغط عليها","com.whatsapp.w4b",30101).isEmpty(),"expires");
+  ref.clear();check(ref.resolve("اضغط عليها","com.whatsapp.w4b",200).isEmpty(),"no stale target");
   System.out.println("V3SpokenChatTest passed");
  }
 }

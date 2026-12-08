@@ -966,6 +966,14 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "";
   try{String pkg=String.valueOf(tree.getPackageName());return isWhatsApp(pkg)&&LiveControlPreferences.allowed(this,pkg)&&!blocked(tree)&&tree.isVisibleToUser()?pkg:"";}finally{tree.recycle();}
  }
+ String v3VisibleSpokenChat(String expected,String query){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "";
+  try{
+   String pkg=String.valueOf(tree.getPackageName());
+   if(!isWhatsApp(expected)||!expected.equals(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser()||!whatsappHeader(tree,pkg).isEmpty())return "";
+   LiveVisibleTargets.Target row=LiveVisibleTargets.findSpoken(tree,pkg,query).unique();return row==null?"":row.label;
+  }finally{tree.recycle();}
+ }
  String v3BusinessChatTitle(){return v3ChatTitle(LiveWhatsAppSequence.PACKAGE);}
  String v3ChatTitle(String expected){
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "";
