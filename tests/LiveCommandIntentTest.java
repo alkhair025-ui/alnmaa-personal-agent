@@ -7,6 +7,7 @@ public final class LiveCommandIntentTest {
   check(LiveCommandIntent.currentSend("لو سمحت أرسلها"));
   check("مرحبا، شلونك؟".equals(LiveCommandIntent.directText("ابعت رسالة مرحبا، شلونك؟")));
   check("مرحبا!".equals(LiveCommandIntent.directText("أرسل رسالة: مرحبا!")));
+  check("لا تنسى الموعد".equals(LiveCommandIntent.directText("أرسل رسالة: لا تنسى الموعد")));
   check("لا تنسى الموعد".equals(LiveCommandIntent.directText("ابعت رسالة نصها لا تنسى الموعد")));
   check("Hello!".equals(LiveCommandIntent.directText("send message Hello!")));
   check("".equals(LiveCommandIntent.directText("ابعت رسالة لفلان مرحبا")));

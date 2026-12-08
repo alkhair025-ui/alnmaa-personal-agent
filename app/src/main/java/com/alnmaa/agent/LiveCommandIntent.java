@@ -8,7 +8,7 @@ import java.text.Normalizer;
 final class LiveCommandIntent {
  private static final String PREFIX="(?:(?:لو سمحت|ممكن|طيب)\\s+)*";
  private static final String SEND="(?:[اأإآ]?بعت|[اأإآ]?بعث|[اأإآ]رسل|بعت|send)";
- private static final Pattern DIRECT=Pattern.compile("^"+PREFIX+SEND+"(?:له|لها|لي)?\\s+(?:رسالة|رساله|مسج|message)(?=\\s|[:：،,]|$)(?:\\s*[:：،,]\\s*|\\s+)?(.*)$",Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE|Pattern.DOTALL);
+ private static final Pattern DIRECT=Pattern.compile("^"+PREFIX+SEND+"(?:له|لها|لي)?\\s+(?:رسالة|رساله|مسج|message)(?=\\s|[:：،,]|$)(\\s*[:：]\\s*|\\s*[،,]\\s*|\\s+)?(.*)$",Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE|Pattern.DOTALL);
  private static final Pattern TEXT_MARKER=Pattern.compile("^(?:نصها|محتواها|text)\\s*[:：،,]?\\s+",Pattern.CASE_INSENSITIVE);
  private static final Set<String> CURRENT=new HashSet<>(Arrays.asList(
   "ابعته","ابعتها","ابعت الرساله","ابعثها","ابعث الرساله","ارسلها","ارسله","ارسل الرساله","اضغط ارسال","اضغط زر الارسال","اضغط علي زر الارسال","اضغط علي زر ارسال","اضغط علي الارسال","اضغط علي ارسال","اكبس ارسال","اكبس زر الارسال","اكبس علي زر الارسال","ابعت","ابعث","ارسل","بعت","ارسل الرساله المكتوبه","send","send it","send the message"));
@@ -28,10 +28,10 @@ final class LiveCommandIntent {
  static String directText(String raw){
   if(raw==null)return null;
   Matcher m=DIRECT.matcher(raw.trim());if(!m.matches())return null;
-  String text=m.group(1).trim();
+  String separator=m.group(1),text=m.group(2).trim();
   Matcher marker=TEXT_MARKER.matcher(text);
   if(marker.find())text=text.substring(marker.end()).trim();
-  else {
+  else if(separator==null||(!separator.contains(":")&&!separator.contains("："))){
    String n=norm(text);
    // A recipient-qualified command is not a current-chat literal.
    if(n.matches("^(?:ل\\S+|ل|الي|الى|إلى|to|علي|على)(?:\\s.*)?$")||n.startsWith("واتساب ")||n.startsWith("whatsapp "))return "";

@@ -293,6 +293,7 @@ public class ScreenLabService extends AccessibilityService {
   if(lastDraftEditor!=null&&lastDraftEditor.equals(field.node)&&header.equals(lastDraftHeader)
      &&field.existing.equals(lastDraftValue)&&text.equals(lastDraftAddition)&&!explicitAppend)
    return "draft_already_written";
+  String expected=LiveDraftInput.expectedText(fresh,pkg,field,text);
   String result=LiveDraftInput.write(fresh,pkg,field,text);
   forgetDraft();
   if("draft_text_verified_not_sent".equals(result)||"draft_appended_verified_not_sent".equals(result)){
@@ -301,10 +302,9 @@ public class ScreenLabService extends AccessibilityService {
     if(header.equals(whatsappHeader(latest,pkg))&&updated.node!=null&&updated.node.refresh()
       &&!updated.node.isShowingHintText()&&updated.node.getText()!=null){
      String actual=updated.node.getText().toString();
-     // The writer already verified its exact result. Require the refreshed
-     // composer to agree, even if Android recreated the original node.
-     String original=field.node.refresh()&&field.node.getText()!=null?field.node.getText().toString():null;
-     if(actual.equals(original)){
+     // Require the verified intended value on the latest composer even if
+     // Android recreated the original editor node after writing.
+     if(actual.equals(expected)){
       lastDraftEditor=AccessibilityNodeInfo.obtain(updated.node);
       lastDraftValue=actual;lastDraftHeader=header;lastDraftAddition=text;
      }
