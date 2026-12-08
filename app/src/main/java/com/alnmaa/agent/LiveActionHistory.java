@@ -23,7 +23,7 @@ final class LiveActionHistory {
   Receipt receipt=new Receipt(before.name,result);
   calls.put(id,receipt);
   recent.remove(before);
-  if(!actionLabel(receipt.name).isEmpty()){
+  if(!actionLabel(receipt.name).isEmpty()&&!Arrays.asList("local_command_no_spoken_reply","not_executed_parallel_step","explicit_stop_required").contains(result)){
    recent.addLast(receipt);
    while(recent.size()>MAX_RECENT)recent.removeFirst();
   }

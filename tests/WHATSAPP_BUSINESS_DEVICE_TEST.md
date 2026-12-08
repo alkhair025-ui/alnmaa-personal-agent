@@ -14,3 +14,6 @@ Measure end-to-dispatch and first recognition with varied Syrian spoken phrases 
 
 ## 2.2.23 — no assistant confirmation overlay
 Verify direct Updates, Calls, Chats, Tools, exact chat titles with self suffix and digits, Back/Home, literal writing/append, send button on a manually typed and assistant-written composer, no assistant confirmation overlay, no guessed targets. Compare end-to-dispatch trace and recognition against 2.2.22; device UI compatibility and network ASR need physical-device test.
+
+## 2.2.24 — Gemini-first semantic routing (phase 1)
+Exercise spontaneous paraphrases and polite requests, including questions that must remain questions. Test app opening, current chat selection, Back/Home, WhatsApp tabs and literal writing with voice and typed input. Compare first recognition and end-to-dispatch against 2.2.23. For ordinary actions, check Gemini calls the execution tool instead of a local phrase intercept. For explicit sensitive commands, check the existing local validation and one-send protection remain intact. Verify no tool executes without a current user request and no false success receipt. One mutating tool per turn remains enforced; no new messaging sequence support is claimed. Physical device and live API testing are required.
