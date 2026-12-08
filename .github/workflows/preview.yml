@@ -2,6 +2,8 @@ name: Agent preview validation
 on:
   push:
     branches: [feature/v10-agent-core]
+  pull_request:
+    branches: [feature/v20-live]
 permissions:
   contents: read
 jobs:

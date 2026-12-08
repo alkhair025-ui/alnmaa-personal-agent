@@ -127,6 +127,17 @@ final class LiveDraftInput {
    if(focused!=null)try{
     if(focused.isEditable()&&!eligible(focused,pkg,root.getWindowId()))return fail("draft_field_protected");
    }finally{focused.recycle();}
+   if(WhatsAppBusinessTrial.PACKAGE.equals(pkg)){
+    List<AccessibilityNodeInfo> nodes=root.findAccessibilityNodeInfosByViewId(pkg+":id/entry");
+    AccessibilityNodeInfo composer=null;int count=0;
+    if(nodes!=null)for(AccessibilityNodeInfo n:nodes){
+     try{if(eligible(n,pkg,root.getWindowId())&&++count==1)composer=AccessibilityNodeInfo.obtain(n);}
+     finally{n.recycle();}
+    }
+    if(count==1)return new Selection("draft_field_ready",composer);
+    if(composer!=null)composer.recycle();
+    return fail(count>1?"draft_field_ambiguous":"draft_field_focus_required");
+   }
    walk(root,pkg,root.getWindowId(),0,scan);
    if(scan.incomplete)return fail("draft_field_scan_incomplete");
    if(scan.protectedFocus)return fail("draft_field_protected");
