@@ -1081,7 +1081,7 @@ public final class LiveVoiceService extends Service {
    run.lastResult="sequence_context_changed";run.engine.observe(ticket,V3TaskEngine.Verdict.FAILED,run.gate);finishSequence(run,true);return;
   }
   run.childId=UUID.randomUUID().toString();
-  String name=switch(step.action()){case "open_app"->"open_app";case "open_chat"->"open_contact";case "write":case "append"->"live_write_draft";default->"live_navigate";};
+  String name=switch(step.action()){case "open_app"->"open_app";case "open_chat"->"open_contact";case "write","append"->"live_write_draft";default->"live_navigate";};
   if(!actionHistory.reserve(run.childId,name)){
    run.lastResult="action_limit";run.engine.observe(ticket,V3TaskEngine.Verdict.FAILED,run.gate);finishSequence(run,true);return;
   }
