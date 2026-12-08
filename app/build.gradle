@@ -122,3 +122,16 @@ tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveInputEvi
     mainClass = 'com.alnmaa.agent.LiveExecutionMemoryTest'
  }
  tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveExecutionMemoryTest' }
+
+tasks.register('compileV3TaskEngineTest', JavaCompile) {
+    source = files('src/main/java/com/alnmaa/agent/v3/V3TaskPlan.java', 'src/main/java/com/alnmaa/agent/v3/V3TaskEngine.java', '../tests/V3TaskEngineTest.java')
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir('v3-task-engine-test')
+    options.release = 17
+}
+tasks.register('v3TaskEngineTest', JavaExec) {
+    dependsOn 'compileV3TaskEngineTest'
+    classpath = files(layout.buildDirectory.dir('v3-task-engine-test'))
+    mainClass = 'com.alnmaa.agent.v3.V3TaskEngineTest'
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'v3TaskEngineTest' }
