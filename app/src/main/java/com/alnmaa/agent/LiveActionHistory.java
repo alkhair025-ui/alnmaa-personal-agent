@@ -84,7 +84,7 @@ final class LiveActionHistory {
  }
  private static String resultLabel(String result){
   if(result.equals("v3_task_pending"))return "جارٍ تنفيذ مهمة Gemini";
-   if(result.startsWith("v3_completed:"))return "تم التحقق من خطوات المهمة";
+   if(result.startsWith("v3_completed:"))return result.contains("send_composer_cleared_not_delivery_verified")?"تم تنفيذ الخطوات وتحقق إفراغ حقل الرسالة؛ وصولها غير مؤكد":"تم التحقق من خطوات المهمة";
    if(result.startsWith("v3_stopped:"))return "توقفت المهمة عند خطوة غير مؤكدة؛ لم تُعد المحاولة";
    if(result.startsWith("v3_cancelled:"))return "أُلغيت الخطوات المتبقية";
    if(result.startsWith("v3_plan_"))return "الخطة غير مدعومة أو غير مصرح بها";
@@ -153,7 +153,8 @@ final class LiveActionHistory {
   if(result.equals("fresh_utterance_required"))return "الأمر الصوتي غير مكتمل؛ لم يُنفذ";
   if(result.equals("chat_name_not_in_current_request"))return "لم يظهر اسم المحادثة كاملاً في الأمر الحالي؛ لم تُفتح";
   if(result.equals("draft_text_not_in_current_request"))return "النص المطلوب غير مؤكد؛ لم يُكتب";
-  if(result.equals("compound_send_requires_separate_request"))return "الإرسال ضمن أمر متعدد الخطوات غير مدعوم بعد؛ اطلبه بشكل منفصل";
+  if(result.equals("compound_send_requires_complete_plan")||result.equals("compound_send_unconfirmed")||result.equals("compound_input_not_complete"))return "تعذر التحقق من أمر الكتابة والإرسال المتسلسل كاملاً؛ لم يُرسل";
+  if(result.equals("compound_existing_draft_preserved"))return "المسودة الحالية غير فارغة؛ لم يُغيّر النص أو يُرسل تلقائياً";
   if(result.equals("chat_target_not_verified"))return "المحادثة المطلوبة غير مؤكدة؛ افتحها بالاسم الكامل قبل الكتابة أو الإرسال";
   if(result.equals("trial_chat_required"))return "افتح المحادثة التي تختارها في واتساب الأعمال أولاً؛ لم يتم الإرسال";
   if(result.equals("send_composer_cleared_not_delivery_verified"))return "اختفى نص المسودة بعد الضغط على الإرسال؛ الوصول غير مؤكد";

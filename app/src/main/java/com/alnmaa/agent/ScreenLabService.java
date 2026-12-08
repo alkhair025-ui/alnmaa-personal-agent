@@ -319,7 +319,9 @@ public class ScreenLabService extends AccessibilityService {
  String liveWriteDraft(String text,String liveId,String callId){
   return writeDraftInChat(text,liveId,callId,null);
  }
- String writeDraftInChat(String text,String liveId,String callId,String expectedChat){
+ String writeDraftInChat(String text,String liveId,String callId,String expectedChat){return writeDraftInChat(text,liveId,callId,expectedChat,false);}
+ String writeFreshDraftInChat(String text,String liveId,String callId,String expectedChat){return writeDraftInChat(text,liveId,callId,expectedChat,true);}
+ private String writeDraftInChat(String text,String liveId,String callId,String expectedChat,boolean requireEmpty){
   if(!LiveDraftInput.validRequest(text))return "invalid_draft";
   String preparation=prepareForeground(liveId);
   if(!preparation.isEmpty())return preparation;
@@ -329,6 +331,7 @@ public class ScreenLabService extends AccessibilityService {
   if(first==null)return "foreground_app_unavailable";
   try(LiveDraftInput.Selection selection=LiveDraftInput.select(first,pkg)){
    if(selection.node==null)return selection.status;
+   if(requireEmpty&&!"".equals(LiveDraftInput.composerValue(first,pkg,selection)))return "compound_existing_draft_preserved";
    String initialHeader=whatsappHeader(first,pkg);
    if(expectedChat!=null&&(!LiveWhatsAppSequence.PACKAGE.equals(pkg)||initialHeader.isEmpty()
      ||!LiveVisibleTargets.directChatTitle(initialHeader,expectedChat)))return "sequence_context_changed";
@@ -554,6 +557,10 @@ public class ScreenLabService extends AccessibilityService {
    if(value==null||value.trim().isEmpty()||!field.node.refresh()||field.node.isShowingHintText()||field.node.getText()==null||!value.contentEquals(field.node.getText()))return "send_draft_unavailable";
    forgetDraft();lastDraftEditor=AccessibilityNodeInfo.obtain(field.node);lastDraftHeader=header;lastDraftValue=value;lastDraftAddition="";
   }finally{tree.recycle();}
+  return sendWrittenDraft(scope,callId);
+ }
+ String sendCompoundDraft(String expectedChat,String exactText,String scope,String callId){
+  if(hasAttachment(scope)||expectedChat==null||!expectedChat.equals(lastDraftHeader)||exactText==null||!exactText.equals(lastDraftValue)||!sequenceScreenVerified("chat",expectedChat))return "compound_send_unconfirmed";
   return sendWrittenDraft(scope,callId);
  }
  String sendWrittenDraft(String scope,String callId){

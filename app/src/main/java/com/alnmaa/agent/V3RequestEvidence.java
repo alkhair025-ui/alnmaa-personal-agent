@@ -39,7 +39,8 @@ final class V3RequestEvidence {
  static String planFailure(String text,V3TaskPlan plan,String lastVerified){
   if(plan==null)return "";
   if(!meaningful(text))return "fresh_utterance_required";
-  if(compoundSend(text)&&plan.steps().stream().noneMatch(step->"send_current".equals(step.action())))return "compound_send_requires_separate_request";
+  if(compoundSend(text)&&!V3CompoundSend.hasSend(plan))return "compound_send_requires_complete_plan";
+  if(V3CompoundSend.hasSend(plan)&&!V3CompoundSend.allowed(text,plan))return "compound_send_unconfirmed";
   for(V3TaskPlan.Step step:plan.steps()){
    if("open_chat".equals(step.action())&&!named(text,step.value(),lastVerified))return "chat_name_not_in_current_request";
    if(Set.of("write","append").contains(step.action())&&!literal(text,step.value()))return "draft_text_not_in_current_request";

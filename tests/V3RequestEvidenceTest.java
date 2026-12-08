@@ -15,8 +15,9 @@ public final class V3RequestEvidenceTest {
   check(V3RequestEvidence.planFailure("افتح أحمد",plan("open_chat","سامر"),"").equals("chat_name_not_in_current_request"),"invented recipient");
   check(V3RequestEvidence.planFailure("اكتب مرحبا شلونك",plan("write","مرحبا شلونك."),"").isEmpty(),"dictation punctuation");
   check(V3RequestEvidence.planFailure("اكتب مرحبا",plan("write","مرحبا بك أحمد"),"").equals("draft_text_not_in_current_request"),"invented dictation");
-  check(V3RequestEvidence.planFailure("يعني اكتب \"مرحبا شلونك\" وابعثها. انتقل للمكالمات طيب.",plan("write","مرحبا شلونك"),"").equals("compound_send_requires_separate_request"),"no silent downgrade");
+  check(V3RequestEvidence.planFailure("يعني اكتب \"مرحبا شلونك\" وابعثها. انتقل للمكالمات طيب.",plan("write","مرحبا شلونك"),"").equals("compound_send_requires_complete_plan"),"no silent downgrade");
   check(!V3RequestEvidence.compoundSend("اكتب \"وابعثها\""),"quoted dictation is not send");
+  check(V3RequestEvidence.planFailure("اكتب مرحبا شلونك وابعثها",new V3TaskPlan(List.of(new V3TaskPlan.Step("write","مرحبا شلونك"),new V3TaskPlan.Step("send_current",""))),"").isEmpty(),"authorized ordered send");
   V3StaleToolGuard g=new V3StaleToolGuard();
   for(int i=0;i<3;i++)check(g.rejectedBatch(1000+i*1000)<0,"allow transcript lag before recovery");
   long ticket=g.rejectedBatch(4000);check(ticket>=0,"four stale batches");
