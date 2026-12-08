@@ -29,6 +29,7 @@ public class ScreenLabService extends AccessibilityService {
  private V4TabPilot pendingV4Tab;
  private V4ChatPilot pendingV4Chat;
  private V4NavigationPilot pendingV4Navigation;
+ private OpenGoal pendingOpenGoal;
  private final byte[] indexedDraftKey=new byte[32];
  private TextView status;
  private WindowManager wm;
@@ -39,7 +40,10 @@ public class ScreenLabService extends AccessibilityService {
   return !(p.startsWith("com.android.settings")||p.contains("systemui")||p.contains("permissioncontroller")||p.contains("packageinstaller")||p.contains("launcher")||p.contains("bank")||p.contains("wallet")||p.contains("payment")||p.contains("authenticator")||p.contains("password"));
  }
  @Override protected void onServiceConnected(){super.onServiceConnected();active=this;}
- @Override public void onAccessibilityEvent(AccessibilityEvent e){ /* No observation on background events. */ }
+ @Override public void onAccessibilityEvent(AccessibilityEvent e){
+  // Subscribe to scroll evidence only during an explicitly authorized goal.
+  OpenGoal task=pendingOpenGoal;if(task!=null&&e!=null)task.scrollEvent(e);
+ }
  @Override public void onInterrupt(){stopSession();}
  @Override public boolean onUnbind(Intent i){stopSession();if(active==this)active=null;return super.onUnbind(i);}
  @Override public void onDestroy(){stopSession();if(active==this)active=null;super.onDestroy();}
@@ -86,6 +90,7 @@ public class ScreenLabService extends AccessibilityService {
   if(pendingV4Tab!=null){pendingV4Tab.cancel();pendingV4Tab=null;}
   if(pendingV4Chat!=null){pendingV4Chat.cancel();pendingV4Chat=null;}
   if(pendingV4Navigation!=null){pendingV4Navigation.cancel();pendingV4Navigation=null;}
+  if(pendingOpenGoal!=null){OpenGoal task=pendingOpenGoal;pendingOpenGoal=null;task.close();}
   Arrays.fill(indexedDraftKey,(byte)0);
   forgetDraft();
   clearAttachment();
@@ -1770,6 +1775,159 @@ public class ScreenLabService extends AccessibilityService {
   planError(id,ok?"طُلب فتح العنصر؛ تحقق من الشاشة.":"تغيّر العنصر أو تعذر فتحه.");
   LiveVoiceService.reportNavigationReview(liveId,callId,ok?"visible_target_click_requested_not_verified":"navigation_control_changed");
   if(ok&&item.chatTitle)checkChatWindow(id,pkg,item.label,liveId,callId,0,requested);
+ }
+ /** First real multi-step adapter for the common goal runner. The goal is
+  * an explicitly named, permitted navigation label in the current eligible
+  * foreground app. No app-specific map, no arbitrary coordinates, no private
+  * app search and no sending, typing or destructive action. The planner picks
+  * click if the unique target is visible, otherwise a unique vertical scroll.
+  * It re-observes after verified movement, not after a mere accepted request. */
+ String tryOpenGoal(String label,String scope,String id){
+  if(label==null||!LiveVisibleTargets.permittedLabel(label))return null;
+  String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
+  if(!genericNavigationAllowed()||calculator())return null;
+  String pkg=target;
+  if(!navigationPilotAllowed(scope,pkg)||pendingOpenGoal!=null)return "screen_lab_busy";
+  OpenGoal task=new OpenGoal(pkg,label,scope,id);
+  pendingOpenGoal=task;planBusy=true;
+  if(!task.subscribe()){pendingOpenGoal=null;planBusy=false;task.close();return null;}
+  task.runner=new V4GoalRunner(id,pkg,V4ScreenIndex.CLICK|V4ScreenIndex.SCROLL_FORWARD,4,task,
+    screen->{V4ScreenIndex.Element item=screen.element(1);return item==null?null:new V4GoalRunner.Choice(1,item.actions);},
+    SystemClock::elapsedRealtime);
+  // Post so the original call's pending receipt is recorded before any result.
+  h.post(()->task.tick());
+  return "v4_goal_pending";
+ }
+ private final class OpenGoal implements V4GoalRunner.Device {
+  final String pkg,label,scope,id;
+  V4GoalRunner runner;
+  AccessibilityNodeInfo scrollNode;
+  int oldEventTypes=-1,window=-1,waitingAction,checks;
+  long dispatchedAt,lastScrollAt;
+  boolean goal,scrollObserved;
+  LiveScreenEvidence beforeClick;
+  OpenGoal(String pkg,String label,String scope,String id){this.pkg=pkg;this.label=label;this.scope=scope;this.id=id;}
+  boolean subscribe(){
+   try{
+    android.accessibilityservice.AccessibilityServiceInfo info=getServiceInfo();
+    if(info==null)return false;
+    oldEventTypes=info.eventTypes;info.eventTypes|=AccessibilityEvent.TYPE_VIEW_SCROLLED;setServiceInfo(info);return true;
+   }catch(RuntimeException ex){return false;}
+  }
+  public boolean active(){
+   return pendingOpenGoal==this&&pkg.equals(target)&&directAllowed(scope)&&genericNavigationAllowed();
+  }
+  public boolean permits(V4ScreenIndex.Element item,int action){
+   return active()&&((action==V4ScreenIndex.CLICK&&V4NavigationPilot.CONTROL.equals(item.label))||
+     (action==V4ScreenIndex.SCROLL_FORWARD&&V4NavigationPilot.SCROLL.equals(item.label)));
+  }
+  public boolean goalVerified(){return active()&&goal;}
+  private V4ScreenIndex.Snapshot snapshot(AccessibilityNodeInfo tree,long generation){
+   if(tree==null||!active())return null;
+   int w=tree.getWindowId();if(window<0)window=w;
+   if(window!=w)return null; // never follow a scroll into a different window
+   LiveVisibleTargets.Result matches=LiveVisibleTargets.findExact(tree,pkg,label,false);
+   if(matches.incomplete||matches.matches.size()>1)return null;
+   V4ScreenIndex.Element item=null;
+   if(matches.unique()!=null)item=navigationProjection(matches.unique());
+   else{
+    ScrollTarget scroll=scrollScan(tree,pkg,"down").unique();
+    if(scroll!=null)item=scroll.element;
+   }
+   return new V4ScreenIndex.Snapshot(pkg,w,generation,SystemClock.elapsedRealtime(),true,
+      item==null?Collections.emptyList():Collections.singletonList(item));
+  }
+  public V4ScreenIndex.Snapshot observe(long generation){
+   if(!active())return null;
+   AccessibilityNodeInfo tree=root();if(tree==null)return null;
+   try{return snapshot(tree,generation);}finally{tree.recycle();}
+  }
+  public V4GoalRunner.Dispatch dispatch(V4PlanningLoop.Ticket ticket,V4GoalRunner.FreshGate gate){
+   if(!active())return V4GoalRunner.Dispatch.FAILED;
+   AccessibilityNodeInfo tree=root();if(tree==null)return V4GoalRunner.Dispatch.STALE;
+   AccessibilityNodeInfo node=null;
+   try{
+    V4ScreenIndex.Snapshot fresh=snapshot(tree,ticket.screen.generation);
+    V4ScreenIndex.Element expected=V4IndexedAction.resolve(ticket.screen,fresh,ticket.number,ticket.action,SystemClock.elapsedRealtime());
+    if(expected==null)return V4GoalRunner.Dispatch.STALE;
+    if(ticket.action==V4ScreenIndex.CLICK){
+     LiveVisibleTargets.Target row=LiveVisibleTargets.findExact(tree,pkg,label,false).unique();
+     if(row==null||!expected.same(navigationProjection(row)))return V4GoalRunner.Dispatch.STALE;
+     beforeClick=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(label));
+     boolean clicked=LiveVisibleTargets.clickV4Navigation(tree,pkg,label,row,current->{
+      V4ScreenIndex.Snapshot again=new V4ScreenIndex.Snapshot(pkg,current.window,ticket.screen.generation,SystemClock.elapsedRealtime(),true,Collections.singletonList(navigationProjection(current)));
+      return active()&&gate.authorize(again);
+     });
+     if(!clicked)return V4GoalRunner.Dispatch.UNKNOWN;
+     waitingAction=ticket.action;checks=0;return V4GoalRunner.Dispatch.REQUESTED;
+    }
+    ScrollTarget targetScroll=scrollScan(tree,pkg,"down").unique();
+    if(targetScroll==null||!expected.same(targetScroll.element))return V4GoalRunner.Dispatch.STALE;
+    node=AccessibilityNodeInfo.obtain(tree);
+    for(int child:expected.path()){
+     if(node==null||!attachmentSafe(node,tree,pkg))return V4GoalRunner.Dispatch.STALE;
+     AccessibilityNodeInfo next=node.getChild(child);node.recycle();node=next;
+    }
+    if(node==null||!node.refresh())return V4GoalRunner.Dispatch.STALE;
+    ScrollTarget current=scrollTarget(node,expected.path(),tree.getWindowId(),pkg,"down");
+    if(!targetScroll.same(current)||!active())return V4GoalRunner.Dispatch.STALE;
+    V4ScreenIndex.Snapshot again=new V4ScreenIndex.Snapshot(pkg,window,ticket.screen.generation,SystemClock.elapsedRealtime(),true,Collections.singletonList(current.element));
+    if(!gate.authorize(again))return V4GoalRunner.Dispatch.STALE;
+    // Bind evidence to this exact source and dispatch time. No event data
+    // is retained except the local movement flag and monotonic timestamp.
+    scrollNode=AccessibilityNodeInfo.obtain(node);scrollObserved=false;lastScrollAt=0;
+    dispatchedAt=SystemClock.uptimeMillis();waitingAction=ticket.action;checks=0;
+    if(!node.performAction(current.androidAction)){clearScroll();return V4GoalRunner.Dispatch.UNKNOWN;}
+    return V4GoalRunner.Dispatch.REQUESTED;
+   }catch(RuntimeException ex){clearScroll();return V4GoalRunner.Dispatch.UNKNOWN;}
+   finally{if(node!=null)node.recycle();tree.recycle();}
+  }
+  void scrollEvent(AccessibilityEvent e){
+   if(waitingAction!=V4ScreenIndex.SCROLL_FORWARD||scrollNode==null||!active()||
+      e.getEventType()!=AccessibilityEvent.TYPE_VIEW_SCROLLED||e.getWindowId()!=window||
+      e.getPackageName()==null||!pkg.contentEquals(e.getPackageName())||
+      e.getEventTime()<dispatchedAt||Build.VERSION.SDK_INT<28||e.getScrollDeltaY()<=0)return;
+   AccessibilityNodeInfo source=null;
+   try{source=e.getSource();if(source!=null&&scrollNode!=null&&scrollNode.equals(source)){scrollObserved=true;lastScrollAt=SystemClock.uptimeMillis();}}
+   catch(RuntimeException ignored){}finally{if(source!=null)source.recycle();}
+  }
+  void clearScroll(){if(scrollNode!=null){scrollNode.recycle();scrollNode=null;}scrollObserved=false;lastScrollAt=0;}
+  void tick(){
+   if(pendingOpenGoal!=this)return;
+   if(!active()){finish("v4_goal_cancelled");return;}
+   if(runner.needsStep())runner.step();
+   if(pendingOpenGoal!=this)return;
+   if(runner.waiting()){h.postDelayed(()->verify(),200);return;}
+   if(runner.needsStep()){h.postDelayed(()->tick(),120);return;}
+   finish(runner.completed()?"v4_goal_verified":"v4_goal_stopped_"+runner.code());
+  }
+  void verify(){
+   if(pendingOpenGoal!=this)return;
+   if(!active()){finish("v4_goal_cancelled");return;}
+   AccessibilityNodeInfo tree=root();boolean verified=false;
+   if(tree!=null)try{
+    if(waitingAction==V4ScreenIndex.CLICK){
+     LiveScreenEvidence after=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(label));
+     goal=LiveScreenEvidence.newlyVisibleHeading(beforeClick,after);verified=goal;
+    }else verified=tree.getWindowId()==window&&scrollObserved&&SystemClock.uptimeMillis()-lastScrollAt>=150;
+   }catch(RuntimeException ignored){}finally{tree.recycle();}
+   if(pendingOpenGoal!=this)return;
+   if(!verified&&++checks<7){h.postDelayed(()->verify(),200);return;}
+   clearScroll();waitingAction=0;beforeClick=null;
+   runner.receipt(verified?V4PlanningLoop.Outcome.VERIFIED_STEP:V4PlanningLoop.Outcome.UNKNOWN);
+   tick();
+  }
+  void finish(String result){
+   if(pendingOpenGoal!=this)return;
+   pendingOpenGoal=null;planBusy=false;close();LiveVoiceService.reportNavigationReview(scope,id,result);
+  }
+  void close(){
+   if(runner!=null)runner.cancel();clearScroll();beforeClick=null;
+   if(oldEventTypes!=-1)try{
+    android.accessibilityservice.AccessibilityServiceInfo info=getServiceInfo();
+    if(info!=null){info.eventTypes=oldEventTypes;setServiceInfo(info);}
+   }catch(RuntimeException ignored){}finally{oldEventTypes=-1;}
+  }
  }
  /** Shared local indexed navigation, no app-specific executor. */
  private boolean navigationPilotAllowed(String scope,String pkg){

@@ -557,7 +557,7 @@ public final class LiveVoiceService extends Service {
   LiveActionHistory.Receipt old=actionHistory.find(callId);
   if(old==null)return;
   boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name))&&
-    Arrays.asList(V4NavigationPilot.PENDING,"visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified",V4ChatPilot.PENDING,"navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
+    Arrays.asList("v4_goal_pending",V4NavigationPilot.PENDING,"visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified",V4ChatPilot.PENDING,"navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
   boolean draft="live_write_draft".equals(old.name)&&"draft_hint_review_required".equals(old.result);
   boolean sent=("send_written_draft".equals(old.name)||"send_current_draft".equals(old.name))&&Arrays.asList("send_requested_not_verified","send_button_waiting").contains(old.result);
   boolean attachment=("attachment_send".equals(old.name)&&"attachment_send_pending".equals(old.result))||("prepare_attachment".equals(old.name)&&"attachment_picker_pending".equals(old.result));
@@ -1470,7 +1470,16 @@ public final class LiveVoiceService extends Service {
      else if("back".equals(op))result=val.isEmpty()?lab.liveNavigate("back","",scope,id):"navigation_operation_unsupported";
      else if("home".equals(op))result=val.isEmpty()?lab.leaveForegroundApp(scope):"navigation_operation_unsupported";
      else if("tab".equals(op))result=LiveSemanticRouting.canonicalTab(val)?lab.openWhatsAppTab(val,scope,id):"tab_not_visible";
-     else result=lab.liveNavigate(op,val,scope,id);
+     else {
+      // The existing semantic tool can submit a goal, not a fixed sequence.
+      // Start the multi-step pilot only for a complete, literal positive
+      // opening request, never from a guess, question or partial audio.
+      LiveFastCommand command=LiveFastCommand.parse(NamaAddress.command(utterance));
+      String goalResult="open".equals(op)&&inputClosed&&currentInputReady()&&command!=null&&command.kind==LiveFastCommand.Kind.APP&&
+        LiveVisibleTargets.normalize(command.value).equals(LiveVisibleTargets.normalize(val))&&V3RequestEvidence.literal(utterance,val)&&
+        !LiveFastCommand.informative(utterance)?lab.tryOpenGoal(val,scope,id):null;
+      result=goalResult==null?lab.liveNavigate(op,val,scope,id):goalResult;
+     }
     }
    }else if("send_current_draft".equals(name)){
      ScreenLabService lab=ScreenLabService.active;String scope=navigationSessionId();
@@ -1652,7 +1661,7 @@ public final class LiveVoiceService extends Service {
     if("conversation_not_action".equals(outcome)){
      if(context==null)context=executionContext();response.put("execution_context",context);continue;
     }
-    if(V4NavigationPilot.terminal(outcome)){
+    if(V4NavigationPilot.terminal(outcome)||outcome.startsWith("v4_goal_")){
      response.put("terminal",true).put("requires_new_user_request",true).put("next_action","The navigation action may already have occurred. Do not repeat it or claim that the goal was verified. Wait for the next user request.");
      continue;
     }
