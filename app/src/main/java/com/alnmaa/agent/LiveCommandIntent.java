@@ -20,7 +20,7 @@ final class LiveCommandIntent {
  }
  static boolean currentSend(String raw){
   String n=norm(raw).replaceFirst("^(?:لو سمحت |ممكن |طيب )+","").replaceFirst(" (?:لو سمحت|هلا)$","").trim();
-  return CURRENT.contains(n);
+  return CURRENT.contains(n)||LiveDirectNavigation.sendButton(raw);
  }
  static boolean directSend(String raw){return raw!=null&&DIRECT.matcher(raw.trim()).matches();}
  static boolean sendRequest(String raw){return currentSend(raw)||directSend(raw);}

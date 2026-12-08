@@ -446,6 +446,19 @@ public class ScreenLabService extends AccessibilityService {
   }finally{tree.recycle();}
   return sendWrittenDraft(scope,callId);
  }
+ String sendCurrentComposer(String scope,String callId){
+  String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
+  if(!WhatsAppBusinessTrial.PACKAGE.equals(target)||!directAllowed(scope))return "trial_chat_required";
+  AccessibilityNodeInfo tree=root();if(tree==null)return "selected_app_not_visible";
+  try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,target)){
+   String header=whatsappHeader(tree,target);
+   if(!WhatsAppBusinessTrial.allowed(target,header)||field.node==null)return "trial_chat_required";
+   String value=LiveDraftInput.composerValue(tree,target,field);
+   if(value==null||value.trim().isEmpty()||!field.node.refresh()||field.node.isShowingHintText()||field.node.getText()==null||!value.contentEquals(field.node.getText()))return "send_draft_unavailable";
+   forgetDraft();lastDraftEditor=AccessibilityNodeInfo.obtain(field.node);lastDraftHeader=header;lastDraftValue=value;lastDraftAddition="";
+  }finally{tree.recycle();}
+  return sendWrittenDraft(scope,callId);
+ }
  String sendWrittenDraft(String scope,String callId){
   String preparation=prepareForeground(scope);
   if(!preparation.isEmpty())return preparation;
@@ -793,7 +806,102 @@ public class ScreenLabService extends AccessibilityService {
    return LiveScreenEvidence.capture(tree,expected);
   }finally{tree.recycle();}
  }
+ private boolean isWhatsApp(String pkg){return "com.whatsapp".equals(pkg)||"com.whatsapp.w4b".equals(pkg);}
+ boolean whatsappForeground(){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
+  try{return isWhatsApp(String.valueOf(tree.getPackageName()));}finally{tree.recycle();}
+ }
+ boolean foregroundAllowed(){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
+  try{return LiveControlPreferences.allowed(this,String.valueOf(tree.getPackageName()))&&!blocked(tree)&&tree.isVisibleToUser();}finally{tree.recycle();}
+ }
+ private boolean tabBounds(AccessibilityNodeInfo tree,AccessibilityNodeInfo node){
+  android.graphics.Rect window=new android.graphics.Rect(),b=new android.graphics.Rect();
+  tree.getBoundsInScreen(window);node.getBoundsInScreen(b);
+  return !window.isEmpty()&&!b.isEmpty()&&b.centerY()>=window.top+(int)(window.height()*.68)&&b.height()<=dp(144);
+ }
+ private boolean tabSelected(AccessibilityNodeInfo n){
+  if(n.isSelected()||n.isChecked())return true;
+  for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo c=n.getChild(i);if(c!=null)try{if(c.isSelected()||c.isChecked())return true;}finally{c.recycle();}}
+  return false;
+ }
+ private AccessibilityNodeInfo tabNode(AccessibilityNodeInfo tree,String pkg,String tab){
+  if(!isWhatsApp(pkg)||!whatsappHeader(tree,pkg).isEmpty())return null;
+  AccessibilityNodeInfo found=null;
+  for(String id:LiveDirectNavigation.ids(tab)){
+   List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByViewId(pkg+":id/"+id);
+   if(nodes==null)continue;
+   boolean ambiguous=false;
+   for(AccessibilityNodeInfo n:nodes)try{
+    if(!attachmentSafe(n,tree,pkg)||!n.isClickable()||!tabBounds(tree,n))continue;
+    if(found==null)found=AccessibilityNodeInfo.obtain(n);else if(!found.equals(n))ambiguous=true;
+   }finally{n.recycle();}
+   if(ambiguous){if(found!=null)found.recycle();return null;}
+  }
+  if(found!=null)return found;
+  for(String label:LiveDirectNavigation.labels(tab)){
+   List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByText(label);
+   if(nodes==null)continue;
+   boolean ambiguous=false;
+   for(AccessibilityNodeInfo n:nodes)try{
+    if(!attachmentSafe(n,tree,pkg)||!tabBounds(tree,n)||!(LiveDirectNavigation.tabLabel(String.valueOf(n.getText()),tab)||LiveDirectNavigation.tabLabel(String.valueOf(n.getContentDescription()),tab)))continue;
+    AccessibilityNodeInfo button=attachmentClickableAncestor(n,tree,pkg);
+    if(button==null)continue;
+    if(!tabBounds(tree,button)){button.recycle();continue;}
+    if(found==null)found=button;else{if(!found.equals(button))ambiguous=true;button.recycle();}
+   }finally{n.recycle();}
+   if(ambiguous){if(found!=null)found.recycle();return null;}
+  }
+  return found;
+ }
+ private String clickTab(AccessibilityNodeInfo tree,String pkg,String tab,String scope){
+  AccessibilityNodeInfo node=tabNode(tree,pkg,tab);if(node==null)return "tab_not_visible";
+  try{
+   if(tabSelected(node))return "tab_verified";
+   if(!node.refresh()||!attachmentSafe(node,tree,pkg)||!node.isClickable()||!directAllowed(scope))return "navigation_control_changed";
+   return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)?"tab_click_requested_not_verified":"navigation_control_changed";
+  }finally{node.recycle();}
+ }
+ String openWhatsAppTab(String tab,String scope,String callId){
+  if(LiveDirectNavigation.labels(tab).length==0)return "tab_not_visible";
+  String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
+  if(!isWhatsApp(target)||!directAllowed(scope))return "tab_not_visible";
+  String pkg=target;AccessibilityNodeInfo tree=root();if(tree==null)return "selected_app_not_visible";
+  try{
+   if(!whatsappHeader(tree,pkg).isEmpty()){
+    String result=requestBack(tree,scope);
+    if(!"navigation_back_requested_not_verified".equals(result)&&!"visible_target_click_requested_not_verified".equals(result))return result;
+    long action=++serial;planBusy=true;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,false),100);
+    return "tab_switch_pending";
+   }
+   String result=clickTab(tree,pkg,tab,scope);
+   if("tab_click_requested_not_verified".equals(result)){long action=++serial;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true),100);}
+   return result;
+  }finally{tree.recycle();}
+ }
+ private void finishTab(long action,String pkg,String tab,String scope,String callId,int attempt,boolean clicked){
+  if(action!=serial||!pkg.equals(target)||!directAllowed(scope))return;
+  String result="tab_not_visible";AccessibilityNodeInfo tree=root();
+  if(tree!=null)try{
+   if(clicked){AccessibilityNodeInfo node=tabNode(tree,pkg,tab);if(node!=null)try{if(tabSelected(node))result="tab_verified";}finally{node.recycle();}}
+   else result=clickTab(tree,pkg,tab,scope);
+  }finally{tree.recycle();}
+  if("tab_click_requested_not_verified".equals(result)){planBusy=false;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true),100);return;}
+  if("tab_not_visible".equals(result)&&attempt<6){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,attempt+1,clicked),130);return;}
+  planBusy=false;LiveVoiceService.reportNavigationReview(scope,callId,clicked&&"tab_not_visible".equals(result)?"tab_result_unverified":result);
+ }
+ String leaveForegroundApp(String scope){
+  String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
+  if(!directAllowed(scope))return "navigation_scope_required";
+  AccessibilityNodeInfo tree=root();if(tree==null)return "selected_app_not_visible";
+  try{if(!directAllowed(scope))return "navigation_scope_required";boolean accepted=performGlobalAction(GLOBAL_ACTION_HOME);
+   if(accepted){forgetDraft();clearAttachment();}return accepted?"home_requested_not_verified":"navigation_control_changed";
+  }finally{tree.recycle();}
+ }
  String liveNavigate(String operation,String value,String liveId,String callId){
+  String tab=LiveDirectNavigation.tab(value);
+  if(("open".equals(operation)||"click".equals(operation))&&!tab.isEmpty()&&whatsappForeground())return openWhatsAppTab(tab,liveId,callId);
+  if(("open".equals(operation)||"click".equals(operation))&&LiveDirectNavigation.home(value))return leaveForegroundApp(liveId);
   String preparation=prepareForeground(liveId);
   if(!preparation.isEmpty())return preparation;
   if(!directAllowed(liveId)||panel==null)return "navigation_scope_required";
@@ -820,7 +928,7 @@ public class ScreenLabService extends AccessibilityService {
     return reviewVisibleTarget(r,value,liveId,callId);
    }
    if("click".equals(operation)){
-    if(LiveNavigationPolicy.backLabel(LiveVisibleTargets.normalize(value))){
+    if(LiveNavigationPolicy.backLabel(LiveVisibleTargets.normalize(value))||LiveDirectNavigation.back(value)){
      String back=requestBack(r,liveId);
      if(!"visible_target_not_found".equals(back))return back;
     }
@@ -874,12 +982,12 @@ public class ScreenLabService extends AccessibilityService {
     return result;
    }
   }
-  if(whatsappHeader(tree,target).isEmpty()||!directAllowed(scope))return "visible_target_not_found";
+  if(!directAllowed(scope))return "navigation_scope_required";
   AccessibilityNodeInfo fresh=root();
   if(fresh==null)return "selected_app_not_visible";
   try{
    String header=whatsappHeader(tree,target);
-   if(header.isEmpty()||!header.equals(whatsappHeader(fresh,target))||!directAllowed(scope))return "navigation_control_changed";
+   if(!header.equals(whatsappHeader(fresh,target))||tree.getWindowId()!=fresh.getWindowId()||!directAllowed(scope))return "navigation_control_changed";
    boolean ok=performGlobalAction(GLOBAL_ACTION_BACK);
    if(ok)forgetDraft();
    return ok?"navigation_back_requested_not_verified":"navigation_control_changed";
@@ -888,7 +996,7 @@ public class ScreenLabService extends AccessibilityService {
  /** Resolve an exact visible label (including nested text in a row or card).
   * Unknown controls always require review, and private labels stay on device. */
  private String clickUniqueTitle(AccessibilityNodeInfo tree,String title,String scope,boolean saved){
-  LiveVisibleTargets.Result found=LiveVisibleTargets.find(tree,target,title);
+  LiveVisibleTargets.Result found=saved?LiveVisibleTargets.find(tree,target,title):LiveVisibleTargets.findExact(tree,target,title,false);
   if(found.incomplete)return "visible_target_scan_incomplete";
   LiveVisibleTargets.Target match=null;
   for(LiveVisibleTargets.Target candidate:found.matches){
@@ -962,7 +1070,7 @@ public class ScreenLabService extends AccessibilityService {
     String back=requestBack(tree,scope);
     if(!"visible_target_click_requested_not_verified".equals(back)&&!"navigation_back_requested_not_verified".equals(back))return back;
     long request=++serial;planBusy=true;
-    h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0),200);
+    h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0),100);
     return "chat_switch_pending";
    }
    resetAliases(scope);
@@ -977,7 +1085,16 @@ public class ScreenLabService extends AccessibilityService {
      return reviewVisibleTarget(tree,remembered,scope,callId,true);
    }
    String result=reviewVisibleTarget(tree,name,scope,callId,true);
-   return "visible_target_not_found".equals(result)?"use_contact_directory":result;
+   if("visible_target_not_found".equals(result)){
+    AccessibilityNodeInfo chats=tabNode(tree,pkg,"chats");
+    if(chats!=null)try{
+     if(!tabSelected(chats)&&directAllowed(scope)&&chats.refresh()&&chats.isClickable()&&chats.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+      long request=++serial;planBusy=true;h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0),100);return "chat_switch_pending";
+     }
+    }finally{chats.recycle();}
+    return "use_contact_directory";
+   }
+   return result;
   }finally{tree.recycle();}
  }
  /** Continue the same explicit chat-opening request after leaving the old chat.
@@ -988,7 +1105,7 @@ public class ScreenLabService extends AccessibilityService {
   String result="chat_switch_list_unverified";
   if(tree!=null)try{
    if(whatsappHeader(tree,pkg).isEmpty()){
-    LiveVisibleTargets.Result scan=LiveVisibleTargets.find(tree,pkg,name,true);
+    LiveVisibleTargets.Result scan=LiveVisibleTargets.findExact(tree,pkg,name,true);
     if(scan.incomplete)result="visible_target_scan_incomplete";
     else if(!scan.matches.isEmpty()){
      planBusy=false;
@@ -1006,7 +1123,7 @@ public class ScreenLabService extends AccessibilityService {
    }
   }finally{tree.recycle();}
   if("chat_switch_list_unverified".equals(result)&&attempt<5){
-   h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,attempt+1),240);return;
+   h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,attempt+1),140);return;
   }
   planBusy=false;
   LiveVoiceService.reportNavigationReview(scope,callId,result);
@@ -1046,56 +1163,22 @@ public class ScreenLabService extends AccessibilityService {
   return reviewVisibleTarget(r,requested,liveId,callId,false);
  }
  private String reviewVisibleTarget(AccessibilityNodeInfo r,String requested,String liveId,String callId,boolean chatOnly){
-  if(!directAllowed(liveId)||requested==null||!LiveVisibleTargets.permittedLabel(requested))
-   return "visible_target_not_permitted";
-  LiveVisibleTargets.Result result=LiveVisibleTargets.find(r,target,requested,chatOnly);
+  if(!directAllowed(liveId)||requested==null||!LiveVisibleTargets.permittedLabel(requested))return "visible_target_not_permitted";
+  String pkg=target,header=whatsappHeader(r,pkg);
+  if(!header.isEmpty()&&LiveVisibleTargets.directChatTitle(header,requested))return "chat_header_verified";
+  LiveVisibleTargets.Result result=LiveVisibleTargets.findExact(r,pkg,requested,chatOnly);
   if(result.incomplete)return "visible_target_scan_incomplete";
   if(result.matches.isEmpty())return "visible_target_not_found";
-  LiveVisibleTargets.Target chat=result.unique();
-  if(chat!=null&&chat.chatTitle&&LiveVisibleTargets.directChatTitle(chat.label,requested)){
-   AccessibilityNodeInfo fresh=root();
-   if(fresh==null)return "selected_app_not_visible";
-   try{
-    if(!directAllowed(liveId)||!chat.same(LiveVisibleTargets.find(fresh,target,requested,chatOnly).unique()))return "navigation_control_changed";
-    boolean clicked=LiveVisibleTargets.click(fresh,target,requested,chat);
-    if(clicked)checkChatWindow(++serial,target,chat.label,liveId,callId,0,null);
-    return clicked?"visible_target_click_requested_not_verified":"navigation_control_changed";
-   }finally{fresh.recycle();}
-  }
-  final String pkg=target;
-  final long id=++serial;planBusy=true;
-  clearChoices();
-  panel.setVisibility(View.VISIBLE);
-  status.setText(result.matches.size()==1
-   ?"وجدت: "+result.matches.get(0).label+"\nاضغط لفتح العنصر"
-   :"وجدت "+result.matches.size()+" عناصر محتملة. اختر المطلوب دون إعادة الأمر.");
-  boolean chats=true;
-  for(LiveVisibleTargets.Target item:result.matches)if(!item.chatTitle)chats=false;
-  if(chats){
-   choiceSerial=id;choiceQuery=requested;choiceCall=callId;chatChoices=new ArrayList<>(result.matches);
-   status.setText(chatChoices.size()==1?"هل تقصد "+chatChoices.get(0).label+"؟ قل نعم أو اختر الاسم.":"قل الاسم الظاهر أو اختَره.");
-  }
-  int index=0;
-  for(LiveVisibleTargets.Target item:result.matches){
-   Button yes=new Button(this);yes.setAllCaps(false);
-   yes.setText(result.matches.size()==1?"فتح "+item.label:(++index)+". "+item.label);
-   yes.setOnClickListener(v->{
-    if(id!=serial||!planBusy||!directAllowed(liveId)||!pkg.equals(target))return;
-    // Dismiss the accessibility overlay before asking Android for the foreground
-    // app's tree again. The selection is tied to this exact window and node.
-    selectTarget(pkg,requested,item,liveId,callId);
-   });choices.addView(yes);
-  }
-  Button no=new Button(this);no.setText("إلغاء");no.setOnClickListener(v->{
-   if(id!=serial||!planBusy)return;
-   planError(id,"أُلغي طلب فتح العنصر");
-   LiveVoiceService.reportNavigationReview(liveId,callId,"visible_target_cancelled");
-  });choices.addView(no);
-  ((View)choices.getTag()).setVisibility(View.VISIBLE);
-  h.postDelayed(()->{
-   if(id==serial&&planBusy){planError(id,"انتهت مهلة اختيار العنصر.");LiveVoiceService.reportNavigationReview(liveId,callId,"visible_target_review_expired");}
-  },40000);
-  return chats?(chatChoices.size()==1?"visible_chat_one_choice":"visible_chat_choices"):"visible_target_review_required";
+  LiveVisibleTargets.Target item=result.unique();
+  if(item==null)return "visible_target_ambiguous";
+  if(chatOnly&&!item.chatTitle)return "visible_target_not_found";
+  AccessibilityNodeInfo fresh=root();if(fresh==null)return "selected_app_not_visible";
+  try{
+   if(!directAllowed(liveId)||!pkg.equals(target)||!header.equals(whatsappHeader(fresh,pkg)))return "navigation_control_changed";
+   boolean clicked=LiveVisibleTargets.click(fresh,pkg,requested,item);
+   if(clicked&&item.chatTitle){forgetDraft();checkChatWindow(++serial,pkg,item.label,liveId,callId,0,null);}
+   return clicked?"visible_target_click_requested_not_verified":"navigation_control_changed";
+  }finally{fresh.recycle();}
  }
  private void checkChatWindow(long action,String pkg,String title,String scope,String callId,int attempt,String original){
   h.postDelayed(()->{
@@ -1109,16 +1192,16 @@ public class ScreenLabService extends AccessibilityService {
       confirmedChatNames.put(aliasKey(pkg,original),title);
      }
      LiveVoiceService.reportNavigationReview(scope,callId,"chat_header_verified");
-     android.widget.Toast.makeText(this,"انفتحت المحادثة المطلوبة",android.widget.Toast.LENGTH_SHORT).show();
+     // No success popup.
      return;
     }
    }finally{tree.recycle();}
    if(attempt<3)checkChatWindow(action,pkg,title,scope,callId,attempt+1,original);
    else {
     LiveVoiceService.reportNavigationReview(scope,callId,"chat_header_unverified");
-    android.widget.Toast.makeText(this,"طُلب فتح المحادثة وتعذّر التحقق من عنوانها",android.widget.Toast.LENGTH_SHORT).show();
+    // Receipt only.
    }
-  },350);
+  },100);
  }
  private void completeVisibleChoice(long id,String pkg,String requested,LiveVisibleTargets.Target item,
                                     String liveId,String callId,int attempt){
