@@ -39,7 +39,8 @@ final class LiveScreenCapture {
  private long lastFrame;
  private volatile boolean active;
  private volatile int captured,encoded,queued,networkSkips,encodeFailures;
- private volatile long lastQueuedAt;
+ private volatile long lastQueuedAt,lastQueuedCaptureAt;
+ boolean hasFrameAfter(long boundary){return active&&contentVisible&&lastQueuedCaptureAt>boundary;}
  private volatile boolean contentVisible=true;
  private volatile String stopReason="غير محدد";
  String stopReason(){return stopReason;}
@@ -134,7 +135,7 @@ final class LiveScreenCapture {
      out.reset();if(!cropped.compress(Bitmap.CompressFormat.JPEG,quality,out)){encodeFailures++;return;}
      if(out.size()<=48000){
       encoded++;
-      if(active&&contentVisible&&sink.canSend()&&sink.send(out.toByteArray())){queued++;lastQueuedAt=SystemClock.elapsedRealtime();}
+      if(active&&contentVisible&&sink.canSend()&&sink.send(out.toByteArray())){queued++;lastQueuedCaptureAt=now;lastQueuedAt=SystemClock.elapsedRealtime();}
       else networkSkips++;
       return;
      }
@@ -144,7 +145,7 @@ final class LiveScreenCapture {
      out.reset();
      if(smaller.compress(Bitmap.CompressFormat.JPEG,42,out)&&out.size()<=48000){
       encoded++;
-      if(active&&contentVisible&&sink.canSend()&&sink.send(out.toByteArray())){queued++;lastQueuedAt=SystemClock.elapsedRealtime();}
+      if(active&&contentVisible&&sink.canSend()&&sink.send(out.toByteArray())){queued++;lastQueuedCaptureAt=now;lastQueuedAt=SystemClock.elapsedRealtime();}
       else networkSkips++;
      }else encodeFailures++;
     }finally{if(smaller!=cropped)smaller.recycle();}
