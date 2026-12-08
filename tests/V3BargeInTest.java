@@ -23,6 +23,12 @@ public final class V3BargeInTest {
   g.completed(false,false);check(!g.permitsVoiceAction(),"no new input");
   g.completed(false,true);check(g.permitsVoiceAction(),"subsequent fresh turn may proceed");
   g.start(false);check(g.permitsVoiceAction(),"new session clears quarantine");
+  g.start(true,true);
+  check(!g.permitsVoiceAction(),"speaker echo trial blocks spoken actions for the entire session");
+  check(g.captureDecision(true,true,false,false,8,8)==V3BargeIn.Capture.OVERLAP,"verified speaker trial overlap");
+  check(g.captureDecision(true,true,false,false,8,-1)==V3BargeIn.Capture.BLOCK,"AEC disabled or route lost");
+  g.completed(false,true);check(!g.permitsVoiceAction(),"turn completion cannot authorize speaker trial action");
+  g.start(false,false);check(g.permitsVoiceAction(),"new normal session restores guarded actions");
   System.out.println("V3BargeInTest passed");
  }
 }
