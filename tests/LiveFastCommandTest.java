@@ -34,6 +34,22 @@ public final class LiveFastCommandTest {
   check(!LiveAttachmentPolicy.headerMatches("أحمد","محمد"));
   check(LiveAttachmentPolicy.live("session","session",100,200));
   check(!LiveAttachmentPolicy.live("session","session",200,200));
-  System.out.println("Fast command and attachment policy tests passed");
+  parse("روح للتحديثات",LiveFastCommand.Kind.TAB,"updates");
+  parse("روح عالمكالمات",LiveFastCommand.Kind.TAB,"calls");
+  parse("فوت عالدردشات",LiveFastCommand.Kind.TAB,"chats");
+  parse("افتح الأدوات",LiveFastCommand.Kind.TAB,"tools");
+  parse("اطلع من المحادثة",LiveFastCommand.Kind.BACK,"");
+  parse("اطلع من التطبيق",LiveFastCommand.Kind.HOME,"");
+  parse("فوت ع محادثة رقم سوري ١٩٨٠",LiveFastCommand.Kind.CHAT,"رقم سوري ١٩٨٠");
+  parse("افتح محادثة مع أحمد",LiveFastCommand.Kind.CHAT,"أحمد");
+  parse("اكبس على زر بحث",LiveFastCommand.Kind.CLICK,"بحث");
+  parse("احذف رسالة: مرحبا شلونك؟",LiveFastCommand.Kind.DELETE_MESSAGE,"مرحبا شلونك؟");
+  check(LiveCommandIntent.currentSend("اضغط نص على زر الإرسال"));
+  check(LiveCommandIntent.currentSend("اكبس على زر الارسال"));
+  check(!LiveCommandIntent.currentSend("لا تضغط زر الإرسال"));
+  check(LiveDirectNavigation.deleteText("احذف الرسالة الأخيرة")==null);
+  check(LiveDirectNavigation.tab("روح للمكالمات وبعدين التحديثات").isEmpty());
+  check(LiveDirectNavigation.tab("اكتبلي التحديثات").isEmpty());
+  System.out.println("Fast command, direct navigation and attachment policy tests passed");
  }
 }

@@ -30,7 +30,7 @@ final class LiveVisibleTargets {
  }
  static final class Result {
   final List<Target> matches=new ArrayList<>();
-  boolean chatOnly;
+  boolean chatOnly,exactOnly;
   int visited;
   boolean incomplete;
   Target unique(){return !incomplete&&matches.size()==1?matches.get(0):null;}
@@ -134,13 +134,13 @@ final class LiveVisibleTargets {
  static boolean savedMessagesLabel(String normalized){
   return LiveNavigationPolicy.savedMessagesLabel(normalized);
  }
- private static Match matchLabel(AccessibilityNodeInfo n,String wanted){
+ private static Match matchLabel(AccessibilityNodeInfo n,String wanted,boolean exactOnly){
   Match best=null;
   String textTitle=primary(n.getText());
   String descriptionTitle=rowDescriptionTitle(n);
   for(String title:new String[]{textTitle,descriptionTitle}){
    if(title.isEmpty())continue;
-   int score=rank(title,wanted);
+   int score=exactOnly?(normalize(title).equals(wanted)?0:AppNameMatcher.NONE):rank(title,wanted);
    if(score!=0 && telegram(String.valueOf(n.getPackageName()))
       && savedMessagesLabel(wanted) && savedMessagesLabel(normalize(title)))score=1;
    if(score<AppNameMatcher.NONE&&(best==null||score<best.score))best=new Match(title,score);
@@ -168,16 +168,16 @@ final class LiveVisibleTargets {
   boolean boundary=n.isCheckable()||n.isScrollable()||n.getCollectionInfo()!=null;
   AccessibilityNodeInfo candidate=direct?n:boundary?null:parent;
   int[] candidatePath=direct?path:boundary?null:parentPath;
-  Match match=matchLabel(n,wanted);
+  Match match=result.chatOnly?null:matchLabel(n,wanted,result.exactOnly);
   boolean titleNode=(pkg.equals("com.whatsapp")||pkg.equals("com.whatsapp.w4b"))&&
     (pkg+":id/conversations_row_contact_name").equals(n.getViewIdResourceName());
   String rowTitle=titleNode?primary(n.getText()):"";
   if(result.chatOnly){
    match=null;
    if(!rowTitle.isEmpty()){
-    int score=rank(rowTitle,wanted);
+    int score=directChatTitle(rowTitle,wanted)?0:result.exactOnly?AppNameMatcher.NONE:rank(rowTitle,wanted);
     String digits=numbers(wanted);
-    if(score==AppNameMatcher.NONE&&digits.matches("\\|[0-9]{3,}")&&digits.equals(numbers(normalize(rowTitle))))score=20;
+    if(!result.exactOnly&&score==AppNameMatcher.NONE&&digits.matches("\\|[0-9]{3,}")&&digits.equals(numbers(normalize(rowTitle))))score=20;
     if(score<AppNameMatcher.NONE)match=new Match(rowTitle,score);
    }
   }
@@ -204,15 +204,17 @@ final class LiveVisibleTargets {
  static Result find(AccessibilityNodeInfo root,String pkg,String requested){
   return find(root,pkg,requested,false);
  }
- static Result find(AccessibilityNodeInfo root,String pkg,String requested,boolean chatOnly){
-  Result result=new Result();result.chatOnly=chatOnly;
+ static Result find(AccessibilityNodeInfo root,String pkg,String requested,boolean chatOnly){return findInternal(root,pkg,requested,chatOnly,false);}
+ static Result findExact(AccessibilityNodeInfo root,String pkg,String requested,boolean chatOnly){return findInternal(root,pkg,requested,chatOnly,true);}
+ private static Result findInternal(AccessibilityNodeInfo root,String pkg,String requested,boolean chatOnly,boolean exactOnly){
+  Result result=new Result();result.chatOnly=chatOnly;result.exactOnly=exactOnly;
   if(root==null||pkg==null||!permittedLabel(requested)){result.incomplete=true;return result;}
   String wanted=normalize(requested);
   walk(root,pkg,wanted,new int[0],null,null,result);
   if(!result.incomplete&&result.matches.isEmpty()){
    String title=conversationTitle(wanted);
    if(!title.equals(wanted)&&permittedLabel(title)){
-    result=new Result();result.chatOnly=chatOnly;
+    result=new Result();result.chatOnly=chatOnly;result.exactOnly=exactOnly;
     walk(root,pkg,title,new int[0],null,null,result);
    }
   }
@@ -242,7 +244,7 @@ final class LiveVisibleTargets {
   return found;
  }
  static boolean click(AccessibilityNodeInfo root,String pkg,String requested,Target expected){
-  Result scan=find(root,pkg,requested,expected!=null&&expected.chatTitle);
+  Result scan=expected!=null&&expected.score==0?findExact(root,pkg,requested,expected.chatTitle):find(root,pkg,requested,expected!=null&&expected.chatTitle);
   if(scan.incomplete||expected==null)return false;
   Target fresh=null;
   for(Target t:scan.matches)if(t.same(expected)){if(fresh!=null)return false;fresh=t;}

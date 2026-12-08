@@ -5,7 +5,7 @@ import java.util.regex.*;
 /** High confidence literal commands. Never fuzzy-match a file or recipient.
  * Unknown or compound phrasing stays with the existing conversation planner. */
 final class LiveFastCommand {
- enum Kind { APP, CHAT, BACK, WRITE, APPEND, ATTACH_OPEN, ATTACH_KIND, ATTACH_SELECT, ATTACH_SEND, ATTACH_CANCEL }
+ enum Kind { APP, CHAT, TAB, BACK, HOME, CLICK, DELETE_MESSAGE, WRITE, APPEND, ATTACH_OPEN, ATTACH_KIND, ATTACH_SELECT, ATTACH_SEND, ATTACH_CANCEL }
  final Kind kind;final String value;
  private LiveFastCommand(Kind k,String v){kind=k;value=v;}
  private static final String P="(?:(?:لو سمحت|ممكن|طيب|يلا)\\s+)*";
@@ -32,6 +32,10 @@ final class LiveFastCommand {
   if(raw==null||raw.trim().isEmpty()||raw.length()>1200)return null;
   raw=raw.trim();String n=commandNorm(raw);
   if(ATTACH.contains(n))return command(Kind.ATTACH_OPEN,"");
+  if(LiveDirectNavigation.home(raw))return command(Kind.HOME,"");
+  if(LiveDirectNavigation.back(raw))return command(Kind.BACK,"");
+  String tab=LiveDirectNavigation.tab(raw);if(!tab.isEmpty())return command(Kind.TAB,tab);
+  String deletion=LiveDirectNavigation.deleteText(raw);if(deletion!=null)return command(Kind.DELETE_MESSAGE,deletion);
   if(words("الغي المرفق","الغ المرفق","الغي اختيار المرفق","الغاء المرفق","cancel attachment").contains(n))return command(Kind.ATTACH_CANCEL,"");
   if(words("ارجع","رجوع","اطلع من المحادثه","ارجع للمحادثات","ارجع لقائمه المحادثات","go back","back").contains(n))return command(Kind.BACK,"");
   Matcher sf=SEND_FILE.matcher(raw);
@@ -46,7 +50,11 @@ final class LiveFastCommand {
   Matcher m=PICK.matcher(raw);
   if(m.matches()&&single(m.group(1)))return command(Kind.ATTACH_SELECT,m.group(1).trim());
   m=CHAT.matcher(raw);
-  if(m.matches()&&single(m.group(1)))return command(Kind.CHAT,m.group(1).trim());
+  if(m.matches()&&single(m.group(1)))return command(Kind.CHAT,m.group(1).trim().replaceFirst("^(?:مع|تبع)\\s+",""));
+  Matcher dialect=Pattern.compile("^"+P+"(?:روح|فوت|ادخل|إدخل)\\s+(?:ع|ل)(?:لى)?\\s*(?:محادثة|محادثه|دردشة|دردشه|شات)\\s+(.+)$",Pattern.CASE_INSENSITIVE|Pattern.DOTALL).matcher(raw);
+  if(dialect.matches()&&single(dialect.group(1)))return command(Kind.CHAT,dialect.group(1).trim().replaceFirst("^مع\\s+",""));
+  String button=LiveDirectNavigation.clickLabel(raw);
+  if(button!=null&&!LiveDirectNavigation.sendButton(raw))return command(Kind.CLICK,button);
   m=APPEND.matcher(raw);
   if(m.matches())return command(Kind.APPEND,m.group(1).trim());
   m=WRITE.matcher(raw);
@@ -56,6 +64,7 @@ final class LiveFastCommand {
    String w=LiveCommandIntent.norm(text);
    if(w.matches(".*(?:^| )(?:وبعدين|وبعدها|ثم) (?:ابعت|ارسل|ابعث|اضغط).*")||
       w.startsWith("رساله ل")||w.startsWith("رساله الى "))return null;
+   text=text.replaceFirst("^(?:الرسالة التالية|الرساله التاليه|الرسالة|الرساله|رسالة|رساله|نصها)\\s*[:：]\\s*","");
    return command(Kind.WRITE,text);
   }
   m=APP.matcher(raw);
