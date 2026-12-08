@@ -431,6 +431,15 @@ public class ScreenLabService extends AccessibilityService {
   if(!LiveVisibleTargets.telegram(target))return "telegram_not_foreground";
   return liveNavigate("open","Saved Messages",scope,id);
  }
+ LiveScreenEvidence observeLayout(String scope,String expected){
+  if(scope==null||scope.isEmpty()||!scope.equals(LiveVoiceService.navigationSessionId()))return null;
+  AccessibilityNodeInfo tree=getRootInActiveWindow();
+  if(tree==null)return null;
+  try{
+   if(tree.getPackageName()==null||!LiveControlPreferences.allowed(this,tree.getPackageName().toString()))return null;
+   return LiveScreenEvidence.capture(tree,expected);
+  }finally{tree.recycle();}
+ }
  String liveNavigate(String operation,String value,String liveId,String callId){
   String preparation=prepareForeground(liveId);
   if(!preparation.isEmpty())return preparation;
