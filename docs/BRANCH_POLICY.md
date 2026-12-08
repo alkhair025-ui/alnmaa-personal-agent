@@ -8,7 +8,7 @@ Audit: 2026-12-08. Baseline V3.0.6 commit `ab1aa80197c02b3c0de2e36ae81b4f1e0424b
 - `server-production`: separate server branch; preserve until its deployment relationship is verified.
 - `feature/v3-agent-core`: current signed QA build baseline (V3.0.6); preserve until device acceptance.
 - `feature/v3-audio-refactor`: V3 audio QA work; preserve signed 3.0.8 candidate.
-- `feature/v4-openphone-engine`: one isolated experimental screen-engine branch from signed 3.0.8 commit `f1d48f4bb2aa457cb9bfae56bf77371435886d9c`. No production merge or signing until stage acceptance.
+- `feature/v4-openphone-engine`: one isolated experimental screen-engine branch from signed 3.0.8 commit `f1d48f4bb2aa457cb9bfae56bf77371435886d9c`. No production merge. A signed, explicitly gated QA artifact is allowed only after the independent contracts and Android compile pass; real-device acceptance remains mandatory before promotion.
 - `feature/v20-live`: signed 2.2.25 legacy fallback and existing workflow target.
 - `feature/v10-agent-core`: old preview workflow target; retain until that workflow is deliberately retired.
 

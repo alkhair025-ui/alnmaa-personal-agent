@@ -139,3 +139,82 @@ jobs:
           name: Alnmaa-Agent-3.0.8-audio-QA
           path: dist/Alnmaa-Agent-V3-QA.apk
           if-no-files-found: error
+  v4_qa_apk:
+    needs: contracts
+    if: github.ref == 'refs/heads/feature/v4-openphone-engine' && github.event_name == 'push' && contains(github.event.head_commit.message, '[build-v4-qa]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require stable signing configuration
+        env:
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        run: |
+          if [ -z "$ANDROID_SIGNING_BUNDLE" ]; then
+            echo "::error::Set the ANDROID_SIGNING_BUNDLE repository Actions secret before building."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test V3 AI plans and benchmark harness
+        run: node --test worker/worker.test.mjs worker/v3/evaluate.test.mjs worker/v3/live-benchmark.test.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Install Android 35 SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build unsigned release APK
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Sign and verify APK with persistent release key
+        env:
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          SIGN_DIR="$(mktemp -d)"
+          export SIGN_DIR
+          trap 'rm -rf "$SIGN_DIR"' EXIT
+          python3 - <<'PY'
+          import os, json, base64, pathlib
+          try:
+              b = json.loads(os.environ["ANDROID_SIGNING_BUNDLE"])
+              assert b["version"] == 1 and b["alias"] == "alnmaa"
+              p = b["password"]
+              assert isinstance(p, str) and len(p) >= 24 and "\n" not in p and "\r" not in p
+              d = pathlib.Path(os.environ["SIGN_DIR"])
+              k = base64.b64decode(b["keystore_b64"], validate=True)
+              assert 1000 < len(k) < 30000
+              (d/"release.p12").write_bytes(k)
+              (d/"password.txt").write_text(p+"\n")
+              (d/"key-password.txt").write_text(p+"\n")
+          except Exception:
+              raise SystemExit("Invalid signing bundle. No APK signed.")
+          PY
+          unset ANDROID_SIGNING_BUNDLE
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
+          mkdir -p dist
+          "$TOOLS/zipalign" -f -v 4 "$UNSIGNED" "$SIGN_DIR/aligned.apk"
+          "$TOOLS/apksigner" sign --ks "$SIGN_DIR/release.p12" --ks-type PKCS12 --ks-key-alias alnmaa --ks-pass "file:$SIGN_DIR/password.txt" --key-pass "file:$SIGN_DIR/key-password.txt" --out dist/Alnmaa-Agent-V4-QA.apk "$SIGN_DIR/aligned.apk"
+          "$TOOLS/apksigner" verify --verbose --print-certs dist/Alnmaa-Agent-V4-QA.apk > "$SIGN_DIR/verification.txt"
+          cat "$SIGN_DIR/verification.txt"
+          EXPECTED="36e39e0e9d6f65c131d438d9ad3d4df012babaa20c623d111f91d602a777ac79"
+          ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$SIGN_DIR/verification.txt" | tr '[:upper:]' '[:lower:]' | tr -d ':\r' )"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            rm -f dist/Alnmaa-Agent-V4-QA.apk
+            echo "::error::Signing certificate does not match the project's pinned certificate."
+            exit 1
+          fi
+          "$TOOLS/zipalign" -c -v 4 dist/Alnmaa-Agent-V4-QA.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Alnmaa-Agent-4.0.0-QA
+          path: dist/Alnmaa-Agent-V4-QA.apk
+          if-no-files-found: error
