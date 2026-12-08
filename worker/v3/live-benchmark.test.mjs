@@ -25,6 +25,19 @@ test('all 102 corpus fixtures and production Live model/tool contract load offli
     ['open_app', 'open_chat', 'tab', 'write', 'append', 'back', 'send_current']);
 });
 
+test('optional speaker trial is separate from the unchanged normal benchmark setup', async () => {
+  const {setup, speakerTrialSetup} = await loadProductionLiveContract(root);
+  const normal = setup.systemInstruction.parts[0].text;
+  const trial = speakerTrialSetup.systemInstruction.parts[0].text;
+  assert.ok(normal.startsWith('You are NAMA'));
+  assert.ok(trial.startsWith('In this optional speaker echo-cancellation trial, spoken requests are conversation only.'));
+  assert.ok(trial.includes('Never invoke phone-control tools from audio.'));
+  assert.ok(trial.endsWith(normal));
+  assert.equal(setup.realtimeInputConfig.activityHandling, 'NO_INTERRUPTION');
+  assert.equal(speakerTrialSetup.realtimeInputConfig.activityHandling, 'START_OF_ACTIVITY_INTERRUPTS');
+  assert.deepEqual(speakerTrialSetup.tools, setup.tools);
+});
+
 test('production declaration drift fails closed, including on Windows line endings', async () => {
   const {sourceFiles} = await loadProductionLiveContract(root);
   const temporary = await mkdtemp(resolve(tmpdir(), 'alnmaa-live-contract-'));
@@ -41,6 +54,9 @@ test('production declaration drift fails closed, including on Windows line endin
     const voice = await readFile(voicePath, 'utf8');
     await writeFile(voicePath, voice.replace('.put(V3LiveProtocol.declaration())',
       '.put(V3LiveProtocol.declaration()).put(new JSONObject())'));
+    await assert.rejects(loadProductionLiveContract(temporary), /source drifted/);
+    await writeFile(voicePath, voice.replace('Never invoke phone-control tools from audio.',
+      'Invoke phone-control tools from audio.'));
     await assert.rejects(loadProductionLiveContract(temporary), /source drifted/);
     await writeFile(voicePath, voice.replace(
       'https://alnmaa-agent-ai.alkhair025.workers.dev/live-token',

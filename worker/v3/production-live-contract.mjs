@@ -10,10 +10,10 @@ export const PRODUCTION_AUTH_ENDPOINTS = Object.freeze({
   workerTokenUrl: 'https://alnmaa-agent-ai.alkhair025.workers.dev/live-token',
   constrainedLiveUrl: 'https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
 });
-// Source: reviewed natural dialogue and grounded follow-up (30 tools).
+// Source: reviewed normal dialogue plus opt-in speaker AEC instruction prefix (30 unchanged tools).
 // Any production setup, helper schema, or V3 declaration edit requires review.
 const PRODUCTION_DECLARATION_SHA256 =
-  '7ecaf2c7326271ed2dfd595ac2c21e8637f119e33344ad96bc12007c5aa9aae9';
+  'bdcf97f0faa4a7335ac014c81b6d7cdbcae4e3dc7c0afbb5d6dfe2cff18debc9';
 
 function sliceBetween(source, start, end) {
   const from = source.indexOf(start);
@@ -163,8 +163,15 @@ export async function loadProductionLiveContract(root) {
     'fieldMask:"model,generationConfig"',
     'bidiGenerateContentSetup:{model:"models/"+LIVE_MODEL,generationConfig:{responseModalities:["AUDIO"]}}'
   ]) requireAt(worker, needle);
-  const instruction = javaString(voice, requireAt(voice,
-    '.put("systemInstruction",new JSONObject().put("parts",new JSONArray().put(new JSONObject().put("text",')).value;
+  const instructionAt = requireAt(voice,
+    '.put("systemInstruction",new JSONObject().put("parts",new JSONArray().put(new JSONObject().put("text",');
+  const conditional = voice.slice(instructionAt).match(/^\s*\(speakerAecRequested\?/);
+  if (!conditional) throw new Error('Speaker trial instruction conditional changed');
+  const trialPrefix = javaString(voice, instructionAt + conditional[0].length);
+  const normalBranch = voice.slice(trialPrefix.end).match(/^:""\)\+/);
+  if (!normalBranch) throw new Error('Normal Live instruction branch changed');
+  const instruction = javaString(voice, trialPrefix.end + normalBranch[0].length).value;
+  requireAt(voice, '.put("activityHandling",stableVoice?"NO_INTERRUPTION":"START_OF_ACTIVITY_INTERRUPTS")');
   for (const needle of [
     '.put("responseModalities",new JSONArray().put("AUDIO"))',
     '.put("startOfSpeechSensitivity","START_SENSITIVITY_HIGH")',
@@ -176,7 +183,7 @@ export async function loadProductionLiveContract(root) {
   const tools = declarations(voice, v3);
   if (tools.length !== 30 || new Set(tools.map(tool => tool.name)).size !== tools.length)
     throw new Error('Production Live tool set changed');
-  return {model, authEndpoints: PRODUCTION_AUTH_ENDPOINTS, setup: {
+  const setup = {
     model: `models/${model}`,
     generationConfig: {responseModalities: ['AUDIO']},
     systemInstruction: {parts: [{text: instruction}]},
@@ -188,5 +195,14 @@ export async function loadProductionLiveContract(root) {
     inputAudioTranscription: {}, outputAudioTranscription: {},
     sessionResumption: {}, contextWindowCompression: {slidingWindow: {}},
     tools: [{functionDeclarations: tools}]
-  }, sourceFiles: [VOICE, V3, PLAN, WORKER]};
+  };
+  // The provider benchmark continues to measure only the normal setup.
+  // Expose the separately reviewed opt-in setup for offline contract tests.
+  const speakerTrialSetup = {...setup,
+    systemInstruction: {parts: [{text: trialPrefix.value + instruction}]},
+    realtimeInputConfig: {...setup.realtimeInputConfig,
+      activityHandling: 'START_OF_ACTIVITY_INTERRUPTS'}
+  };
+  return {model, authEndpoints: PRODUCTION_AUTH_ENDPOINTS, setup, speakerTrialSetup,
+    sourceFiles: [VOICE, V3, PLAN, WORKER]};
 }
