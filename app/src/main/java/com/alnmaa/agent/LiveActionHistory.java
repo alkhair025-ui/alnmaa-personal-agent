@@ -93,6 +93,9 @@ final class LiveActionHistory {
   if(result.equals("sequence_whatsapp_cancelled"))return "أُلغيت الخطوات المتبقية؛ لا يُعاد التنفيذ";
   if(result.equals("sequence_requires_complete_input"))return "لم يكتمل النص المسموع؛ لم تبدأ المهمة";
   if(result.equals("app_foreground_verified"))return "تم التحقق من التطبيق المفتوح";
+  if(result.equals("launch_requested_not_verified"))return "طُلب فتح التطبيق؛ النتيجة غير مؤكدة";
+  if(result.equals("app_control_disabled_or_excluded"))return "التحكم بالتطبيق متوقف أو التطبيق مستثنى";
+  if(result.equals("speaker_trial_voice_control_disabled"))return "التجربة الصوتية للمحادثة فقط؛ لم يُنفذ الأمر";
   if(result.startsWith("sequence_whatsapp_stopped:")){
    String[] parts=result.split(":",3);
    return "توقفت المهمة عند الخطوة "+(parts.length>1?parts[1]:"؟")+"؛ لم تُنفذ الخطوات التالية";

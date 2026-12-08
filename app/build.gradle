@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.alnmaa.agent'; compileSdk 35
- defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 73; versionName '3.0.7-audio-qa' }
+ defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 74; versionName '3.0.8-audio-qa' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 

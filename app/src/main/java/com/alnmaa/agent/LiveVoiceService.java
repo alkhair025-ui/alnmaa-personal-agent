@@ -229,6 +229,14 @@ public final class LiveVoiceService extends Service {
   while(!heldReplyAudio.isEmpty()){if(!playback.offer(heldReplyAudio.removeFirst()))playbackOverflows++;}
   discardHeldReply();
  }
+ /** Early playback only in explicit conversation-only AEC trial. */
+ private void maybeStreamTrialDialogue(){
+  if(quietActionTurn||conversationalReply||textOnly||turnActionAttempted||localSendHandled||heldReplyText.length()==0)return;
+  String raw=transcript.toString();
+  if(V3DialogueRelease.trialReply(speakerAecRequested,typedTurnInput,raw,transcriptTruncated,
+    LiveCommandIntent.actionLike(raw)||LiveSemanticRouting.politeActionQuestion(raw),
+    LiveFastCommand.completionClaim(heldReplyText.toString())))authorizeConversation();
+ }
  private void quietAction(){
   if(quietActionTurn)return;
   quietActionTurn=true;discardHeldReply();
@@ -381,7 +389,9 @@ public final class LiveVoiceService extends Service {
   if(!textOnly&&speakerGuardActive()){publish("انتظر اكتمال الدور الصوتي قبل إرسال النص.");return false;}
   try{
    qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
-   // Ordinary commands go unchanged to Gemini; sensitive actions remain guarded locally.
+   // Explicit, uniquely resolved typed app launches need no remote plan.
+    if(tryTypedAppLaunch(text))return true;
+    // Other commands go unchanged to Gemini; sensitive actions remain guarded locally.
    if(isLocalCandidate(text)){
     quietAction();
     if(applyDraftCommand(text,true)){qaTrace.finish();resetQuiet();return true;}
@@ -852,6 +862,7 @@ public final class LiveVoiceService extends Service {
        else if(!quietActionTurn&&V3DialogueRelease.closedQuestion(raw,finalInput,transcriptTruncated,conversationalQuestion(raw)))authorizeConversation();
      }
     }
+     maybeStreamTrialDialogue();
      flushDeferred(e,ws);
     JSONObject out=server.optJSONObject("outputTranscription");
     if(out!=null){
@@ -864,7 +875,7 @@ public final class LiveVoiceService extends Service {
        if(newOutput){lastAssistantText="";newOutput=false;}
        if(lastAssistantText.length()+chunk.length()<=4000)lastAssistantText+=chunk;
        conversation.append(false,chunk);
-      }else if(heldReplyText.length()+chunk.length()<=4000)heldReplyText.append(chunk);
+      }else if(heldReplyText.length()+chunk.length()<=4000){heldReplyText.append(chunk);maybeStreamTrialDialogue();}
      }
     }
     JSONObject turn=server.optJSONObject("modelTurn");JSONArray parts=turn==null?null:turn.optJSONArray("parts");
@@ -945,6 +956,7 @@ public final class LiveVoiceService extends Service {
   boolean mutating=false;
   for(int i=0;i<calls.length();i++){JSONObject c=calls.optJSONObject(i);if(c!=null&&LiveCommandIntent.noSpeechForTool(c.optString("name")))mutating=true;}
   if(deferredCalls!=null&&deferredCalls.sameIds(calls))return;
+   if(speakerAecRequested&&!textOnly&&typedTurnInput.isEmpty()){handleCalls(e,ws,calls);return;}
   if(mutating&&currentInputReady()&&!conversationalQuestion(currentUtterance()))quietAction();
   if(!mutating||callsInputReady(calls)||transcriptTruncated||deferredCalls!=null){handleCalls(e,ws,calls);return;}
   DeferredCalls batch=new DeferredCalls(e,ws,calls);deferredCalls=batch;
@@ -1350,6 +1362,12 @@ public final class LiveVoiceService extends Service {
    boolean readOnly="inspect_current_screen".equals(name)||"get_device_time".equals(name)||"recent_action_receipts".equals(name)||"recipient_review_status".equals(name)
      ||"get_media_volume".equals(name)||"get_battery_status".equals(name)||"get_execution_context".equals(name);
    String utterance=currentUtterance();
+   if(!readOnly&&speakerAecRequested&&!textOnly&&typedTurnInput.isEmpty()){
+    String blocked="speaker_trial_voice_control_disabled";
+    actionHistory.finish(id,blocked);qaTrace.note(blocked);
+    replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result",blocked).put("terminal",true).put("requires_new_user_request",true).put("next_action","This is a conversation-only trial. No action was executed. Do not retry or claim completion.")));
+    continue;
+   }
    if(!readOnly&&!currentInputReady()&&utterance.trim().isEmpty()){
     staleBatch=true;quietAction();actionHistory.finish(id,"explicit_command_required");
     replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result","explicit_command_required").put("silent_action",true).put("terminal",true).put("next_action","Wait for a new user request. Do not retry, change tools, or speak about the old request.")));
@@ -1638,17 +1656,51 @@ public final class LiveVoiceService extends Service {
   }
   if(replies.length()>0&&current(e)&&!ws.send(new JSONObject().put("toolResponse",new JSONObject().put("functionResponses",replies)).toString()))retry(e,"تعذر إرسال نتيجة الإجراء؛ لن يعاد تنفيذه تلقائياً.");
  }
+ /** Explicit typed single-app launch without a general text-mode accessibility grant. */
+ private boolean tryTypedAppLaunch(String text){
+  if(!textOnly&&(!currentUtterance().trim().isEmpty()||deferredCalls!=null||turnActionAttempted))return false;
+  String query=AppNameMatcher.typedOpen(text);
+  if(query.isEmpty())return false;
+  AppDirectory.Match match=AppDirectory.findLiteral(this,query);
+  if(!match.exact||match.entries.size()!=1)return false;
+  AppDirectory.Entry entry=match.entries.get(0);
+  String id=UUID.randomUUID().toString();
+  if(!actionHistory.reserve(id,"open_app"))return false;
+  lastUserText=text;lastAssistantText="";conversation.message(true,text);
+  qaTrace.start(id,"open_app",SystemClock.elapsedRealtime());
+  String result=LiveControlPreferences.allowed(this,entry.pkg)?launchResolvedApp(entry,entry.pkg):"app_control_disabled_or_excluded";
+  actionHistory.finish(id,result);qaTrace.result(id,result);qaTrace.finish();
+  if(archive!=null)archive.record("typed_local_launch","literal app match | "+result);
+  publish(actionHistory.latestLabel());
+  if("launch_requested_not_verified".equals(result)){
+   final int e=epoch;
+   main.postDelayed(()->verifyTypedLaunch(e,id,entry.pkg,0),350);
+  }
+  return true;
+ }
+ private void verifyTypedLaunch(int e,String id,String pkg,int attempt){
+  if(!current(e)||!ready||!unlocked()||!LiveControlPreferences.allowed(this,pkg))return;
+  LiveActionHistory.Receipt receipt=actionHistory.find(id);
+  if(receipt==null||!"launch_requested_not_verified".equals(receipt.result))return;
+  ScreenLabService lab=ScreenLabService.active;
+  if(lab!=null&&lab.v3ForegroundPackage(pkg)){
+   actionHistory.finish(id,"app_foreground_verified");qaTrace.result(id,"app_foreground_verified");
+   publish(actionHistory.latestLabel());
+  }else if(attempt<2)main.postDelayed(()->verifyTypedLaunch(e,id,pkg,attempt+1),350);
+ }
  private String openApp(String app){return openApp(app,null);}
  private String openApp(String app,String requiredPackage){
   AppDirectory.Match match=AppDirectory.find(this,app,AppDirectory.knownPackage(app));
   if(!match.exact||match.entries.size()!=1){
    return "app_ambiguous_or_not_found";
   }
+  return launchResolvedApp(match.entries.get(0),requiredPackage);
+ }
+ private String launchResolvedApp(AppDirectory.Entry entry,String requiredPackage){
   RoleManager role=Build.VERSION.SDK_INT>=29?getSystemService(RoleManager.class):null;
   if(!LiveVoiceActivity.chatVisible()&&(role==null||!role.isRoleHeld(RoleManager.ROLE_ASSISTANT))){
    return "requires_user_review";
   }
-  AppDirectory.Entry entry=match.entries.get(0);
   if(requiredPackage!=null&&!requiredPackage.equals(entry.pkg))return "app_ambiguous_or_not_found";
   if(!unlocked())return "phone_locked";
   try{

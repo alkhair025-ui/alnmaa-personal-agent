@@ -12,6 +12,13 @@ public final class V3DialogueReleaseTest {
   check(!V3DialogueRelease.closedQuestion("كيف",false,false,true),"partial question remains held");
   check(!V3DialogueRelease.closedQuestion("كيفك",true,true,true),"truncated question remains held");
   check(!V3DialogueRelease.closedQuestion("افتح واتساب",true,false,false),"non-question remains on execution path");
+  check(V3DialogueRelease.trialReply(true,"","مرحبا",false,false,false),"trial dialogue streams");
+  check(!V3DialogueRelease.trialReply(false,"","مرحبا",false,false,false),"normal mode unchanged");
+  check(!V3DialogueRelease.trialReply(true,"افتح واتساب","مرحبا",false,false,false),"current typed command");
+  check(!V3DialogueRelease.trialReply(true,"","",false,false,false),"no current speech");
+  check(!V3DialogueRelease.trialReply(true,"","افتح واتساب",false,true,false),"action-like request held");
+  check(!V3DialogueRelease.trialReply(true,"","مرحبا",false,false,true),"unverified completion claim");
+  check(!V3DialogueRelease.trialReply(true,"","مرحبا",true,false,false),"truncated speech held");
   System.out.println("V3DialogueReleaseTest passed");
  }
 }

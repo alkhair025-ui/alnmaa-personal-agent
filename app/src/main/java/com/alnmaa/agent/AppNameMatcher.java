@@ -70,6 +70,20 @@ final class AppNameMatcher {
   }
   return NONE;
  }
+ /** Explicit typed launch; never interpret questions or compounds as a local launch. */
+ static String typedOpen(String raw){
+  String text=NamaAddress.command(raw).trim();
+  if(text.contains("?")||text.contains("؟"))return "";
+  text=text.replaceAll("[\\p{M}\\u0640]","").replace('أ','ا').replace('إ','ا').replace('آ','ا')
+   .replaceFirst("^(?:(?:لو سمحت|طيب|يلا|please)\\s+)+","")
+   .replaceFirst("^فتاح(?=\\s)","افتح");
+  return simpleOpen(text);
+ }
+ static boolean literalLaunchMatch(String query,String knownPackage,String label,String installedPackage){
+  String n=norm(query);
+  if(n.length()<2||installedPackage==null||installedPackage.isEmpty())return false;
+  return knownPackage!=null&&!knownPackage.isEmpty()?knownPackage.equals(installedPackage):n.equals(norm(label));
+ }
  static String simpleOpen(String raw){
   if(raw==null||raw.length()>160)return "";
   String s=raw.trim().replaceAll("[\\p{M}\\u0640]","").replace('أ','ا').replace('إ','ا').replace('آ','ا')

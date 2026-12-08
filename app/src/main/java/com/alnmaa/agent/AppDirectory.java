@@ -63,6 +63,13 @@ final class AppDirectory {
   entries.sort(Comparator.comparing((Entry e)->e.label,String.CASE_INSENSITIVE_ORDER).thenComparing(e->e.pkg));
   return entries;
  }
+ /** No learned alias or phonetic/fuzzy fallback for the explicit typed fast path. */
+ static Match findLiteral(Context c,String query){
+  String known=knownPackage(query);
+  List<Entry> matches=new ArrayList<>();
+  for(Entry e:list(c))if(AppNameMatcher.literalLaunchMatch(query,known,e.label,e.pkg))matches.add(e);
+  return new Match(matches,matches.size()==1);
+ }
  static Match find(Context c,String query,String knownPackage){
   String wanted=norm(query);
   if(wanted.length()<2||wanted.length()>100)return new Match(Collections.emptyList(),false);

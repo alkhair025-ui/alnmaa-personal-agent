@@ -8,6 +8,10 @@ final class V3DialogueRelease {
  static boolean closedQuestion(String input,boolean finished,boolean truncated,boolean question){
   return finished&&!truncated&&question&&present(input);
  }
+ /** Early release is limited to the explicit speech-only dialogue trial. */
+ static boolean trialReply(boolean trial,String typed,String spoken,boolean truncated,boolean actionLike,boolean unverifiedCompletionClaim){
+  return trial&&!present(typed)&&present(spoken)&&!truncated&&!actionLike&&!unverifiedCompletionClaim;
+ }
  static boolean completedReply(String typed,String spoken,boolean unverifiedCompletionClaim){
   return !unverifiedCompletionClaim&&(present(typed)||present(spoken));
  }
