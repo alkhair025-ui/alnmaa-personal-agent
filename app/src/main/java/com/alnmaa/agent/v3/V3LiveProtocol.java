@@ -6,18 +6,18 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Gemini Live wire adapter. The new engine is not yet installed in the running service. */
+/** Gemini Live wire adapter. Only the first runtime adapter's supported actions are advertised. */
 public final class V3LiveProtocol {
  private V3LiveProtocol(){}
  public static JSONObject declaration() throws JSONException {
   JSONArray actions=new JSONArray();
-  for(String action:V3TaskPlan.ACTIONS.stream().sorted().toList())actions.put(action);
+  for(String action:java.util.Arrays.asList("open_app","open_chat","tab","write","append","back"))actions.put(action);
   JSONObject item=new JSONObject().put("type","OBJECT").put("properties",new JSONObject()
     .put("action",new JSONObject().put("type","STRING").put("enum",actions))
-    .put("value",new JSONObject().put("type","STRING").put("description","Literal app/chat/control name or dictated text; tab chats/updates/calls/tools; scroll up/down; empty for back/home/send_current.")))
+    .put("value",new JSONObject().put("type","STRING").put("description","Literal app/chat name or new dictated text; tab chats/updates/calls/tools; empty for back.")))
     .put("required",new JSONArray().put("action").put("value"));
   return new JSONObject().put("name",V3TaskPlan.TOOL_NAME)
-    .put("description","Send 1 to 8 ordered steps from the user's explicit current phone command to the local executor. No guessed targets, permission changes, generic clicks on protected controls, or automatic retry. A send_current step is a request, not authorization.")
+    .put("description","Send 1 to 8 ordered steps for explicit WhatsApp Business navigation and drafting. A standalone open_app can target another installed allowed app. Open chat by literal name; write and append preserve the draft; back exits a Business chat to its chat list. No send/delete, guessed targets or automatic retry.")
     .put("parameters",new JSONObject().put("type","OBJECT").put("properties",new JSONObject().put("steps",new JSONObject().put("type","ARRAY").put("items",item)))
       .put("required",new JSONArray().put("steps")));
  }

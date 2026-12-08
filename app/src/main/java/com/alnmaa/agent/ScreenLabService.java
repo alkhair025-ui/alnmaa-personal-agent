@@ -934,6 +934,15 @@ public class ScreenLabService extends AccessibilityService {
    return false;
   }finally{tree.recycle();}
  }
+ String v3BusinessChatTitle(){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "";
+  try{String pkg=String.valueOf(tree.getPackageName());if(!LiveWhatsAppSequence.PACKAGE.equals(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return "";return whatsappHeader(tree,pkg);}finally{tree.recycle();}
+ }
+ boolean v3ForegroundPackage(String expected){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
+  try{String pkg=String.valueOf(tree.getPackageName());return expected.equals(pkg)&&LiveControlPreferences.allowed(this,pkg)&&!blocked(tree)&&tree.isVisibleToUser();}finally{tree.recycle();}
+ }
+ boolean v3BusinessChatList(){return v3BusinessChatTitle().isEmpty()&&sequenceScreenVerified("tab","chats");}
  boolean whatsappForeground(){
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
   try{return isWhatsApp(String.valueOf(tree.getPackageName()));}finally{tree.recycle();}

@@ -6,7 +6,7 @@ final class LiveSemanticRouting {
   return kind==LiveFastCommand.Kind.DELETE_MESSAGE||LiveFastCommand.attachment(kind);
  }
  static boolean semanticNavigationTool(String name){
-  return Arrays.asList("open_app","open_contact","open_contacts","live_navigate","propose_screen_button","live_write_draft","run_whatsapp_steps").contains(name);
+  return Arrays.asList("open_app","open_contact","open_contacts","live_navigate","propose_screen_button","live_write_draft","run_whatsapp_steps","submit_phone_task_v3").contains(name);
  }
  static boolean politeActionQuestion(String raw){
   String n=LiveFastCommand.commandNorm(raw);

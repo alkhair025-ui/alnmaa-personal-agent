@@ -51,6 +51,7 @@ final class LiveActionHistory {
    case "open_app":return "فتح تطبيق";
    case "run_ordered_steps":return "مهمة متعددة الخطوات";
    case "run_whatsapp_steps":return "مهمة واتساب متسلسلة";
+    case "submit_phone_task_v3":return "مهمة Gemini";
    case "start_timer":return "مؤقت";
    case "web_search":return "بحث على الإنترنت";
    case "map_search":return "بحث في الخرائط";
@@ -82,7 +83,12 @@ final class LiveActionHistory {
   }
  }
  private static String resultLabel(String result){
-  if(result.equals("sequence_whatsapp_pending"))return "جارٍ التنفيذ والتحقق من الخطوات";
+  if(result.equals("v3_task_pending"))return "جارٍ تنفيذ مهمة Gemini";
+   if(result.startsWith("v3_completed:"))return "تم التحقق من خطوات المهمة";
+   if(result.startsWith("v3_stopped:"))return "توقفت المهمة عند خطوة غير مؤكدة؛ لم تُعد المحاولة";
+   if(result.startsWith("v3_cancelled:"))return "أُلغيت الخطوات المتبقية";
+   if(result.startsWith("v3_plan_"))return "الخطة غير مدعومة أو غير مصرح بها";
+   if(result.equals("sequence_whatsapp_pending"))return "جارٍ التنفيذ والتحقق من الخطوات";
   if(result.equals("sequence_whatsapp_verified"))return "تم التحقق من جميع خطوات التنقّل والكتابة المطلوبة";
   if(result.equals("sequence_whatsapp_cancelled"))return "أُلغيت الخطوات المتبقية؛ لا يُعاد التنفيذ";
   if(result.equals("sequence_requires_complete_input"))return "لم يكتمل النص المسموع؛ لم تبدأ المهمة";

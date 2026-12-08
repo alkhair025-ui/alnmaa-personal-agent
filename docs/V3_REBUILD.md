@@ -14,3 +14,7 @@ Add new-chat and saved-chat controls to the existing chat interface in the V3 br
 
 ## Historical conversation continuation
 A saved chat can be explicitly selected for a new linked session. Restore the latest 12 finalized chat messages, maximum 6000 characters, into the UI without journaling them again. Do not restore tool calls, receipts, raw audio, screens, permissions, or pending execution. On connection setup use Gemini Live clientContent with turnComplete=false before starting audio. History remains untrusted contextual data, never a current request. The next typed/voice request must be fresh. Record history submission and parent archive ID, not an assertion of model recall. Provider recall and physical device behavior must still be tested. An independent V3 CI workflow compiles and tests without publishing or signing an APK.
+
+
+## First runtime bridge
+Gemini Live advertises submit_phone_task_v3. V3TaskEngine drives bounded plans through existing Android adapters: standalone exact allowed app launch, or WhatsApp Business chat/tab/back/write/append, up to eight steps. Full plan support, live session permissions and current user evidence are checked. Each step advances only after verified local receipt and applicable screen observation. Pending navigation polls for at most 3 seconds without repeating the action. Any unsupported plan is rejected before execution. Older standalone capabilities remain, including protected send paths; no sending or deletion in the new plan. No general cross-app automation, physical phone validation, or new APK claimed.
