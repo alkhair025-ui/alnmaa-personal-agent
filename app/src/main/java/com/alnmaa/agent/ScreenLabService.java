@@ -168,19 +168,84 @@ public class ScreenLabService extends AccessibilityService {
   Button no=new Button(this);no.setText("إلغاء / Cancel");no.setOnClickListener(v->{clearChoices();status.setText("تم الإلغاء / Cancelled");});choices.addView(no);
   ((View)choices.getTag()).setVisibility(View.VISIBLE);
  }
- void scanLater(){if(!session()||directNavigation||planBusy||voicePending)return;choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);status.setText("Reading selected app...");h.postDelayed(()->scan(),220);}
- void scan(){
-  if(!session())return;
-  AccessibilityNodeInfo r=root();if(r==null){if(status!=null)status.setText("Selected app must be visible; screen may be protected. Tap the app then Read.");return;}
-  List<Item> items=new ArrayList<>();
-  try{collect(r,new int[0],items,new int[]{0});}finally{r.recycle();}
-  if(!session())return;
-  status.setText(items.isEmpty()?"No readable clickable controls":"Select one control yourself • "+items.size());
-  for(Item item:items){
-   Button b=new Button(this);b.setAllCaps(false);b.setText("Tap / اضغط: "+item.label);
-   b.setOnClickListener(v->{if(!session())return;choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);status.setText("Checking selected control...");h.postDelayed(()->click(item),220);});choices.addView(b);
+ /** V4 pilot: manual local scan only. Neither Live model tools nor background
+  * accessibility events use this index. A bounded, incomplete scan cannot act. */
+ void scanLater(){
+  if(!session()||directNavigation||planBusy||voicePending)return;
+  long generation=++serial;clearChoices();status.setText("قراءة عناصر الشاشة...");
+  h.postDelayed(()->{if(generation==serial)scan();},220);
+ }
+ private void collectIndexed(AccessibilityNodeInfo n,int[] path,int window,List<V4ScreenIndex.Element> out,int[] visited,boolean[] complete){
+  if(!complete[0])return;
+  if(++visited[0]>MAX_NODES||path.length>16){complete[0]=false;return;}
+  if(blocked(n))return;
+  if(n.getPackageName()==null||!target.contentEquals(n.getPackageName())||n.getWindowId()!=window){complete[0]=false;return;}
+  String l=label(n);
+  if(!l.isEmpty()){
+   android.graphics.Rect b=new android.graphics.Rect();n.getBoundsInScreen(b);
+   if(!b.isEmpty()){
+    if(out.size()>=V4ScreenIndex.MAX_ELEMENTS){complete[0]=false;return;}
+    out.add(new V4ScreenIndex.Element(path,window,l,n.getViewIdResourceName(),String.valueOf(n.getClassName()),b.left,b.top,b.right,b.bottom));
+   }
   }
-  ((View)choices.getTag()).setVisibility(items.isEmpty()?View.GONE:View.VISIBLE);
+  for(int i=0;i<n.getChildCount()&&complete[0];i++){
+   AccessibilityNodeInfo c=n.getChild(i);if(c==null){complete[0]=false;break;}
+   int[] next=Arrays.copyOf(path,path.length+1);next[path.length]=i;
+   try{collectIndexed(c,next,window,out,visited,complete);}finally{c.recycle();}
+  }
+ }
+ private V4ScreenIndex.Snapshot readIndex(AccessibilityNodeInfo tree,long generation){
+  List<V4ScreenIndex.Element> controls=new ArrayList<>();
+  boolean[] complete={tree.isVisibleToUser()};
+  int window=tree.getWindowId();
+  try{collectIndexed(tree,new int[0],window,controls,new int[]{0},complete);}catch(RuntimeException ex){complete[0]=false;}
+  return new V4ScreenIndex.Snapshot(target,window,generation,SystemClock.elapsedRealtime(),complete[0],controls);
+ }
+ void scan(){
+  if(!session()||directNavigation||planBusy||voicePending)return;
+  AccessibilityNodeInfo r=root();if(r==null){if(status!=null)status.setText("التطبيق المختار غير ظاهر أو الشاشة محمية.");return;}
+  V4ScreenIndex.Snapshot shown;
+  try{shown=readIndex(r,serial);}finally{r.recycle();}
+  if(!session()||shown.generation!=serial)return;
+  clearChoices();
+  if(!shown.complete){status.setText("لم تكتمل قراءة الشاشة. لم يُتح أي ضغط. أعد القراءة.");return;}
+  status.setText(shown.size()==0?"لا توجد عناصر قابلة للقراءة":"اختر عنصراً مرقماً • "+shown.size());
+  for(int i=1;i<=shown.size();i++){
+   final int number=i;V4ScreenIndex.Element item=shown.element(i);
+   Button b=new Button(this);b.setAllCaps(false);b.setText("["+number+"] "+item.label);
+   b.setOnClickListener(v->{
+    if(!session()||directNavigation||shown.generation!=serial||planBusy||voicePending)return;
+    clearChoices();status.setText("إعادة التحقق من العنصر...");
+    h.postDelayed(()->clickIndexed(shown,number),220);
+   });choices.addView(b);
+  }
+  ((View)choices.getTag()).setVisibility(shown.size()==0?View.GONE:View.VISIBLE);
+ }
+ private void clickIndexed(V4ScreenIndex.Snapshot shown,int number){
+  if(!session()||directNavigation||shown.generation!=serial||planBusy||voicePending)return;
+  AccessibilityNodeInfo tree=root();boolean ok=false;
+  if(tree!=null){
+   AccessibilityNodeInfo n=null;
+   try{
+    V4ScreenIndex.Snapshot live=readIndex(tree,serial);
+    V4ScreenIndex.Element chosen=V4ScreenIndex.resolve(shown,live,number,SystemClock.elapsedRealtime());
+    if(chosen!=null){
+     n=AccessibilityNodeInfo.obtain(tree);
+     for(int child:chosen.path()){
+      if(n==null||blocked(n))break;
+      AccessibilityNodeInfo next=n.getChild(child);n.recycle();n=next;
+     }
+     if(n!=null&&n.refresh()&&!blocked(n)&&n.getPackageName()!=null&&target.contentEquals(n.getPackageName())){
+      android.graphics.Rect b=new android.graphics.Rect();n.getBoundsInScreen(b);
+      V4ScreenIndex.Element actual=new V4ScreenIndex.Element(chosen.path(),n.getWindowId(),label(n),n.getViewIdResourceName(),String.valueOf(n.getClassName()),b.left,b.top,b.right,b.bottom);
+      if(chosen.same(actual)&&session()&&!directNavigation&&shown.generation==serial)ok=n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+     }
+    }
+   }catch(RuntimeException ignored){}finally{if(n!=null)n.recycle();tree.recycle();}
+  }
+  // Consume the whole scan after a single attempt, successful or not.
+  if(shown.generation==serial)serial++;
+  if(status!=null)status.setText(ok?"طُلب الضغط. تحقق من النتيجة واقرأ الشاشة مجدداً.":"تغيرت الشاشة أو انتهت صلاحية القراءة. لم يتم تأكيد الضغط.");
  }
  boolean verifiedClick(Item item){
   if(!session())return false;AccessibilityNodeInfo n=root();boolean ok=false;
