@@ -35,6 +35,8 @@ public final class LiveFastCommandTest {
   check(LiveAttachmentPolicy.live("session","session",100,200));
   check(!LiveAttachmentPolicy.live("session","session",200,200));
   parse("روح للتحديثات",LiveFastCommand.Kind.TAB,"updates");
+  parse("روح للمكالمات",LiveFastCommand.Kind.TAB,"calls");
+  parse("روح عالتحديثات",LiveFastCommand.Kind.TAB,"updates");
   parse("روح عالمكالمات",LiveFastCommand.Kind.TAB,"calls");
   parse("فوت عالدردشات",LiveFastCommand.Kind.TAB,"chats");
   parse("افتح الأدوات",LiveFastCommand.Kind.TAB,"tools");

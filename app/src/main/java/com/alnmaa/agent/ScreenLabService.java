@@ -380,9 +380,16 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo tree=root();
   if(tree==null)return "draft_field_changed";
   try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,target)){
-   if(lastDraftEditor==null||field.node==null||!lastDraftEditor.equals(field.node)||!field.node.refresh()
-      ||!lastDraftHeader.equals(whatsappHeader(tree,target))||field.node.getText()==null
-      ||!lastDraftValue.contentEquals(field.node.getText())||!directAllowed(scope))return "draft_field_changed";
+   String header=whatsappHeader(tree,target),before=LiveDraftInput.composerValue(tree,target,field);
+   if(WhatsAppBusinessTrial.PACKAGE.equals(target)){
+    if(header.isEmpty()||field.node==null||before==null||before.isEmpty()||!field.node.refresh()||
+       !before.contentEquals(field.node.getText()==null?"":field.node.getText())||!directAllowed(scope))return "draft_field_changed";
+    AccessibilityNodeInfo fresh=root();if(fresh==null)return "draft_field_changed";
+    try(LiveDraftInput.Selection current=LiveDraftInput.select(fresh,target)){
+     if(!header.equals(whatsappHeader(fresh,target))||current.node==null||!field.node.equals(current.node)||!before.equals(LiveDraftInput.composerValue(fresh,target,current)))return "draft_field_changed";
+    }finally{fresh.recycle();}
+   }else if(lastDraftEditor==null||field.node==null||!lastDraftEditor.equals(field.node)||!field.node.refresh()
+      ||!lastDraftHeader.equals(header)||field.node.getText()==null||!lastDraftValue.contentEquals(field.node.getText())||!directAllowed(scope))return "draft_field_changed";
    Bundle args=new Bundle();
    args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"");
    if(!field.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args))return "draft_clear_failed";
@@ -390,6 +397,97 @@ public class ScreenLabService extends AccessibilityService {
    return field.node.refresh()&&(field.node.isShowingHintText()||android.text.TextUtils.isEmpty(field.node.getText()))
      ?"draft_cleared":"draft_clear_unverified";
   }finally{tree.recycle();}
+ }
+ /** Delete exactly one visible message on this device, never for everyone. */
+ private AccessibilityNodeInfo uniqueMessageRow(AccessibilityNodeInfo tree,String pkg,String text){
+  AccessibilityNodeInfo found=null;int count=0;
+  List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByViewId(pkg+":id/message_text");
+  if(nodes==null)return null;
+  for(AccessibilityNodeInfo n:nodes)try{
+   if(!attachmentSafe(n,tree,pkg)||n.getText()==null||!text.contentEquals(n.getText()))continue;
+   ++count;
+   if(count!=1)continue;
+   AccessibilityNodeInfo cur=AccessibilityNodeInfo.obtain(n);
+   for(int depth=0;cur!=null&&depth<5;depth++){
+    if(!attachmentSafe(cur,tree,pkg)||cur.isScrollable()||cur.getCollectionInfo()!=null){cur.recycle();cur=null;break;}
+    if(cur.isLongClickable()){found=cur;cur=null;break;}
+    AccessibilityNodeInfo parent=cur.getParent();cur.recycle();cur=parent;
+   }
+   if(cur!=null)cur.recycle();
+  }finally{n.recycle();}
+  if(count==1)return found;
+  if(found!=null)found.recycle();return null;
+ }
+ private AccessibilityNodeInfo deleteToolbar(AccessibilityNodeInfo tree,String pkg){
+  return attachmentControl(tree,pkg,new String[]{"menuitem_delete","action_delete","delete_message"},"Delete","حذف","حذف الرسالة");
+ }
+ private boolean singleMessageSelected(AccessibilityNodeInfo tree,String pkg,AccessibilityNodeInfo row){
+  if(!row.isSelected()&&!row.isChecked())return false;
+  for(String id:new String[]{"selection_count","action_mode_title","selection_toolbar_title","selected_count"}){
+   AccessibilityNodeInfo n=uniqueView(tree,pkg,id);if(n==null)continue;
+   try{if("1".equals(LiveDirectNavigation.norm(String.valueOf(n.getText()))))return true;}finally{n.recycle();}
+  }
+  return false;
+ }
+ String deleteExactMessage(String text,String scope,String callId){
+  if(text==null||text.trim().isEmpty()||text.length()>1000)return "delete_exact_text_required";
+  String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
+  if(!WhatsAppBusinessTrial.PACKAGE.equals(target)||!directAllowed(scope))return "trial_chat_required";
+  String pkg=target;AccessibilityNodeInfo tree=root();if(tree==null)return "selected_app_not_visible";
+  try{
+   String header=whatsappHeader(tree,pkg);if(header.isEmpty())return "trial_chat_required";
+   AccessibilityNodeInfo previous=deleteToolbar(tree,pkg);
+   if(previous!=null){previous.recycle();return "delete_selection_changed";}
+   AccessibilityNodeInfo row=uniqueMessageRow(tree,pkg,text);
+   if(row==null)return "delete_message_not_unique";
+   try{
+    AccessibilityNodeInfo fresh=root();if(fresh==null)return "delete_selection_changed";
+    try{
+     AccessibilityNodeInfo check=uniqueMessageRow(fresh,pkg,text);
+     if(check==null)return "delete_message_not_unique";
+     try{
+      if(!header.equals(whatsappHeader(fresh,pkg))||!check.equals(row)||!check.refresh()||!attachmentSafe(check,fresh,pkg)||!check.isLongClickable()||!directAllowed(scope))return "delete_selection_changed";
+      if(!check.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))return "delete_selection_changed";
+     }finally{check.recycle();}
+    }finally{fresh.recycle();}
+    long action=++serial;planBusy=true;
+    h.postDelayed(()->continueMessageDelete(action,pkg,header,text,scope,callId,0,false),110);
+    return "delete_message_pending";
+   }finally{row.recycle();}
+  }finally{tree.recycle();}
+ }
+ private void continueMessageDelete(long action,String pkg,String header,String text,String scope,String callId,int attempt,boolean dialog){
+  if(action!=serial||!pkg.equals(target)||!directAllowed(scope)||!planBusy)return;
+  String result="delete_selection_unverified";
+  AccessibilityNodeInfo tree=root();
+  if(tree!=null)try{
+   if(header.equals(whatsappHeader(tree,pkg))){
+    if(dialog){
+     AccessibilityNodeInfo button=attachmentControl(tree,pkg,new String[0],"Delete for me","حذف لدي","حذف لديّ","حذف عندي","حذف لي");
+     if(button!=null)try{
+      if(button.refresh()&&attachmentSafe(button,tree,pkg)&&button.isClickable()&&directAllowed(scope)){
+       result=button.performAction(AccessibilityNodeInfo.ACTION_CLICK)?"delete_local_requested_not_verified":"delete_selection_changed";
+      }
+     }finally{button.recycle();}
+    }else{
+     AccessibilityNodeInfo row=uniqueMessageRow(tree,pkg,text);
+     if(row!=null)try{
+      if(singleMessageSelected(tree,pkg,row)){
+       AccessibilityNodeInfo delete=deleteToolbar(tree,pkg);
+       if(delete!=null)try{
+        if(delete.refresh()&&attachmentSafe(delete,tree,pkg)&&delete.isClickable()&&directAllowed(scope)&&delete.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+         h.postDelayed(()->continueMessageDelete(action,pkg,header,text,scope,callId,0,true),110);return;
+        }
+       }finally{delete.recycle();}
+      }
+     }finally{row.recycle();}
+    }
+   }
+  }finally{tree.recycle();}
+  if("delete_selection_unverified".equals(result)&&attempt<5){
+   h.postDelayed(()->continueMessageDelete(action,pkg,header,text,scope,callId,attempt+1,dialog),140);return;
+  }
+  planBusy=false;LiveVoiceService.reportNavigationReview(scope,callId,result);
  }
  String loginToClinicDemo(String scope){
   String prep=prepareForeground(scope);

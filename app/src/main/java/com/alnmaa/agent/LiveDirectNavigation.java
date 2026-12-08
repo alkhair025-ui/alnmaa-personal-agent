@@ -10,7 +10,7 @@ final class LiveDirectNavigation {
  }
  static String clean(String raw){return norm(raw).replaceFirst("^(?:(?:لو سمحت|ممكن|طيب|يلا|هلا|بدي ياك|بدي اياك) )+","").trim();}
  static String tab(String raw){
-  String n=clean(raw).replaceFirst("^(?:افتح(?:لي)?|روح(?:لي)?|فوت(?:لي)?|ادخل(?:لي)?|انتقل|حول(?:ني)?|اضغط|اكبس|اختار|اختر|رجعني|وديني)(?: (?:على|علي|ع|ل|الى|الي|لعند|عند|تبويب|قسم))* ","").replaceFirst("^(?:ع|ل)(?=ال)","").replaceFirst("^(?:تبويب|قسم) ","").trim();
+  String n=clean(raw).replaceFirst("^(?:افتح(?:لي)?|روح(?:لي)?|فوت(?:لي)?|ادخل(?:لي)?|انتقل|حول(?:ني)?|اضغط|اكبس|اختار|اختر|رجعني|وديني)(?: (?:على|علي|ع|ل|الى|الي|لعند|عند|تبويب|قسم))* ","").replaceFirst("^لل","ال").replaceFirst("^(?:ع|ل)(?=ال)","").replaceFirst("^(?:تبويب|قسم) ","").trim();
   if(Arrays.asList("التحديثات","تحديثات","الحالات","حالات","الحاله","ستاتوس","updates","status").contains(n))return "updates";
   if(Arrays.asList("المكالمات","مكالمات","الاتصالات","اتصالات","سجل المكالمات","calls","call log").contains(n))return "calls";
   if(Arrays.asList("الدردشات","دردشات","المحادثات","محادثات","قائمه المحادثات","قائمه الدردشات","الشاتات","chats","chat list").contains(n))return "chats";

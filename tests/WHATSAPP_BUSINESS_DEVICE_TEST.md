@@ -14,3 +14,5 @@ Measure end-to-dispatch and first recognition with varied Syrian spoken phrases 
 
 ## 2.2.23 — no assistant confirmation overlay
 Verify direct Updates, Calls, Chats, Tools, exact chat titles with self suffix and digits, Back/Home, literal writing/append, send button on a manually typed and assistant-written composer, no assistant confirmation overlay, no guessed targets. Compare end-to-dispatch trace and recognition against 2.2.22; device UI compatibility and network ASR need physical-device test.
+
+Delete a uniquely identified visible message locally; duplicates or unverified selection or dialog must stop. Native WhatsApp confirmation can remain if not verifiable. Re-test manually typed draft clear and Send. Android resource names and layout are not verified on device.

@@ -914,7 +914,11 @@ public final class LiveVoiceService extends Service {
    }
    if(!actionHistory.reserve(id,name)){end("انتهى حد إجراءات الجلسة؛ ابدأ جلسة جديدة.",false);return;}
    JSONObject args=call.optJSONObject("args");
-   if("stop_session".equals(name)){end("تم الإيقاف بالصوت.",false);return;}
+   if("stop_session".equals(name)){
+    String actual=transcript.length()>0?transcript.toString():inputClosed?lastUserText:"";
+    if(stopPhrase(actual)){end("تم الإيقاف بالصوت.",false);return;}
+    actionHistory.finish(id,"explicit_stop_required");replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result","explicit_stop_required")));continue;
+   }
    boolean readOnly="inspect_current_screen".equals(name)||"get_device_time".equals(name)||"recent_action_receipts".equals(name)||"recipient_review_status".equals(name)
      ||"get_media_volume".equals(name)||"get_battery_status".equals(name);
    String utterance=transcript.length()>0?transcript.toString():inputClosed?lastUserText:"";
@@ -1036,15 +1040,11 @@ public final class LiveVoiceService extends Service {
      if(recipientBusy())result="recipient_selection_in_progress";
      else{
       result=LivePhoneActions.whatsapp(this,who,message,variant);
-      if(needsRecipientSelection(result))result=queueRecipientTask(who,message,variant,id);
+      // Ambiguous recipient: no automatic confirmation window.
      }
     }
    }else if("request_phone_task".equals(name)&&args!=null){
-    String command=args.optString("command","").trim();
-    if(!command.isEmpty()&&command.length()<=600){
-     if(queueTask(command)){publish("محادثة مباشرة — مهمة جاهزة للمراجعة. اضغط الإشعار.");result="queued_for_user_review_not_executed";}
-     else result="another_task_waiting_for_review";
-    }
+    result="unsupported_direct_command";
    }
    actionHistory.finish(id,result);
    if(!readOnly){qaTrace.result(id,result);if(quietActionTurn)publish(actionHistory.latestLabel());}
