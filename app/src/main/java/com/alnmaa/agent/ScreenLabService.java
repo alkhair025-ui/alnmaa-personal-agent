@@ -427,7 +427,8 @@ public class ScreenLabService extends AccessibilityService {
   return ok;
  }
  void click(Item item){boolean ok=verifiedClick(item);if(status!=null)status.setText(ok?"Click requested; inspect result. Read again for new screen.":"Control changed or unavailable; nothing confirmed. Read again.");}
- boolean calculator(){return Arrays.asList("com.sec.android.app.popupcalculator","com.google.android.calculator","com.android.calculator2").contains(target);}
+ private static boolean calculatorPackage(String pkg){return Arrays.asList("com.sec.android.app.popupcalculator","com.google.android.calculator","com.android.calculator2").contains(pkg);}
+ boolean calculator(){return calculatorPackage(target);}
  String calcKey(String label){
   if(label.trim().equals("."))return ".";
   String x=normalize(label);
@@ -469,10 +470,11 @@ public class ScreenLabService extends AccessibilityService {
  boolean localMessagingNavigation(){
   return Arrays.asList("com.whatsapp","com.whatsapp.w4b","org.telegram.messenger","org.telegram.messenger.web","org.thoughtcrime.securesms").contains(target);
  }
- boolean genericNavigationAllowed(){
-  if(!allowed(target,getPackageName()))return false;
+ boolean genericNavigationAllowed(){return genericNavigationAllowed(target);}
+ private boolean genericNavigationAllowed(String application){
+  if(!allowed(application,getPackageName()))return false;
   // Keep generic button matching out of private applications.
-  String pkg=target.toLowerCase(Locale.ROOT);
+  String pkg=application.toLowerCase(Locale.ROOT);
   for(String word:new String[]{"whatsapp","telegram","messag","sms","mail","contact","dialer","phone","signal","chat","bank","wallet","pay","auth","password","health","clinic","medical","browser","chrome","firefox","account","camera","gallery","photo","files","documents"})if(pkg.contains(word))return false;
   return true;
  }
@@ -1893,9 +1895,15 @@ public class ScreenLabService extends AccessibilityService {
   OpenGoal task=pendingOpenGoal;
   if(task!=null&&(id==null||id.equals(task.id)))task.finish("v4_goal_cancelled");
  }
- String tryOpenGoal(String label,String scope,String id){
+ boolean eligibleOpenGoalPackage(String pkg){
+  return LiveControlPreferences.allowed(this,pkg)&&genericNavigationAllowed(pkg)&&!calculatorPackage(pkg);
+ }
+ String tryOpenGoal(String label,String scope,String id){return tryOpenGoal(label,scope,id,null);}
+ String tryOpenGoal(String label,String scope,String id,String expectedPkg){
   if(label==null||!LiveVisibleTargets.permittedLabel(label))return null;
+  if(expectedPkg!=null&&(!eligibleOpenGoalPackage(expectedPkg)||!v3ForegroundPackage(expectedPkg)))return "foreground_app_unavailable";
   String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
+  if(expectedPkg!=null&&!expectedPkg.equals(target))return "foreground_app_unavailable";
   if(!genericNavigationAllowed()||calculator())return null;
   String pkg=target;
   if(!navigationPilotAllowed(scope,pkg)||pendingOpenGoal!=null)return "screen_lab_busy";

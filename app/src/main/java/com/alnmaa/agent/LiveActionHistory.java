@@ -70,6 +70,7 @@ final class LiveActionHistory {
    case "open_settings":return "فتح الإعدادات";
    case "propose_screen_button":return "اختيار زر للتنفيذ";
    case "live_navigate":return "التنقّل داخل التطبيق";
+   case "v4_app_goal":return "فتح تطبيق والوصول للهدف";
    case "send_current_draft":case "send_written_draft":return "إرسال المسودة الحالية";
    case "attachment_open":case "prepare_attachment":return "فتح المرفقات";
    case "attachment_kind":return "اختيار نوع المرفق";
@@ -200,6 +201,7 @@ final class LiveActionHistory {
   if(result.equals("draft_field_scan_incomplete")||result.equals("draft_field_unavailable")||result.equals("draft_write_unavailable"))return "تعذر الوصول إلى حقل الكتابة";
   if(result.equals("invalid_draft"))return "النص فارغ أو يتجاوز الحد المسموح";
   if(result.equals("navigation_click_requested_not_verified"))return "طلب الضغط مقبول؛ تحقق من الشاشة";
+  if(result.equals("v4_goal_app_launch_pending"))return "جارٍ التحقق من فتح التطبيق المطلوب";
   if(result.equals("v4_goal_pending"))return "جارٍ البحث عن الهدف في التطبيق الحالي";
   if(result.equals("v4_goal_verified"))return "تم التحقق من ظهور الصفحة المطلوبة";
   if(result.equals("v4_goal_cancelled"))return "توقفت المهمة";

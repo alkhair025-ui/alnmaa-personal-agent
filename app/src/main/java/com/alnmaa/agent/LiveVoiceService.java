@@ -353,6 +353,7 @@ public final class LiveVoiceService extends Service {
   return service!=null&&service.active&&service.ready&&!service.textOnly&&service.unlocked()?service.liveControlId():"";
  }
  private static void revokeNavigation(){
+  LiveVoiceService service=instance;if(service!=null)service.cancelAppGoal();
   ScreenLabService lab=ScreenLabService.active;
   if(lab!=null)lab.revokeDirectNavigation();
  }
@@ -388,7 +389,7 @@ public final class LiveVoiceService extends Service {
   if(pendingSequence!=null){publish("هناك مهمة قيد التحقق؛ يمكنك إيقاف الجلسة لإلغائها.");return false;}
   if(!textOnly&&speakerGuardActive()){publish("انتظر اكتمال الدور الصوتي قبل إرسال النص.");return false;}
   try{
-   ScreenLabService goalLab=ScreenLabService.active;if(goalLab!=null)goalLab.cancelOpenGoal(null);
+   cancelAppGoal();ScreenLabService goalLab=ScreenLabService.active;if(goalLab!=null)goalLab.cancelOpenGoal(null);
    qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
    // Explicit, uniquely resolved typed app launches need no remote plan.
     if(tryExplicitAppLaunch(V4RequestInput.capture(text,"",textOnly,true,false,false,false),true))return true;
@@ -557,7 +558,7 @@ public final class LiveVoiceService extends Service {
   if(scope==null||!scope.equals(navigationSessionId())||callId==null)return;
   LiveActionHistory.Receipt old=actionHistory.find(callId);
   if(old==null)return;
-  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name))&&
+  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name)||"v4_app_goal".equals(old.name))&&
     Arrays.asList("v4_goal_pending",V4NavigationPilot.PENDING,"visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified",V4ChatPilot.PENDING,"navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
   boolean draft="live_write_draft".equals(old.name)&&"draft_hint_review_required".equals(old.result);
   boolean sent=("send_written_draft".equals(old.name)||"send_current_draft".equals(old.name))&&Arrays.asList("send_requested_not_verified","send_button_waiting").contains(old.result);
@@ -848,14 +849,14 @@ public final class LiveVoiceService extends Service {
    }
    JSONObject server=msg.optJSONObject("serverContent");
    if(server!=null){
-    if(server.optBoolean("interrupted")){if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);chatReference.clear();bargeIn.serverInterrupted();cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
+    if(server.optBoolean("interrupted")){cancelAppGoal();if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);chatReference.clear();bargeIn.serverInterrupted();cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
     JSONObject in=server.optJSONObject("inputTranscription");
     if(in!=null&&!textOnly){
      String t=in.optString("text","");
      if(!t.isEmpty()){inputTranscriptions++;if(!t.trim().isEmpty()){staleTools.freshInput();lastTranscriptAt=SystemClock.elapsedRealtime();}}
      String previous=transcript.toString(),delta=t;
      if(in.optBoolean("finished")&&previous.length()>=12&&t.length()>=previous.length()&&t.startsWith(previous))delta=t.substring(previous.length());
-     if(!delta.trim().isEmpty()&&ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);
+     if(!delta.trim().isEmpty()){cancelAppGoal();if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);}
      if(transcript.length()+delta.length()<=1200){transcript.append(delta);lastUserText=transcript.toString();if(!delta.isEmpty())conversation.append(true,delta);}else transcriptTruncated=true;
       // Partial text must not silence a normal conversation.
       boolean finalInput=in.optBoolean("finished");if(finalInput)inputClosed=true;
@@ -1411,7 +1412,7 @@ public final class LiveVoiceService extends Service {
     String skipped="explicit_command_required";actionHistory.finish(id,skipped);
     replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result",skipped).put("silent_action",true)));continue;
    }
-   if((handled||turnActionAttempted||pendingSequence!=null)&&!readOnly){
+   if((handled||turnActionAttempted||pendingSequence!=null||pendingAppGoal!=null)&&!readOnly){
     String skipped="not_executed_parallel_step";
     actionHistory.finish(id,skipped);
     replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result",skipped)));
@@ -1695,6 +1696,10 @@ public final class LiveVoiceService extends Service {
   if(!typed&&request.source!=V4RequestInput.Source.VOICE)return false;
   if(typed&&!textOnly&&(!currentUtterance().trim().isEmpty()||deferredCalls!=null||utteranceActive))return false;
   if(!typed&&(textOnly||!typedTurnInput.isEmpty()||!inputClosed||!bargeIn.permitsVoiceAction()))return false;
+  if(closed&&!textOnly){
+   V4AppGoalRequest goal=V4AppGoalRequest.parse(request.text);
+   if(goal!=null)return tryAppGoal(request,goal,typed);
+  }
   String query=request.launchQuery(closed);
   if(query.isEmpty())return false;
   AppDirectory.Match match=AppDirectory.findLiteral(this,query);
@@ -1714,6 +1719,58 @@ public final class LiveVoiceService extends Service {
    main.postDelayed(()->verifyLocalLaunch(e,id,entry.pkg,0),350);
   }
   return true;
+ }
+ private V4AppGoalTask pendingAppGoal;
+ /** Explicit compound request: resolve both literal names and the destination
+  * permission before opening anything. The common screen goal runner owns
+  * subsequent navigation. No automatic fallback to a partial app launch. */
+ private boolean tryAppGoal(V4RequestInput request,V4AppGoalRequest goal,boolean typed){
+  if(pendingAppGoal!=null)return false;
+  String id=UUID.randomUUID().toString(),scope=navigationSessionId();
+  if(!actionHistory.reserve(id,"v4_app_goal"))return false;
+  if(typed){lastUserText=request.text;lastAssistantText="";conversation.message(true,request.text);}
+  else{quietAction();localSendHandled=true;turnActionAttempted=true;}
+  qaTrace.start(id,"v4_app_goal",SystemClock.elapsedRealtime());
+  ScreenLabService lab=ScreenLabService.active;
+  AppDirectory.Match match=AppDirectory.findLiteral(this,goal.app);
+  if(scope.isEmpty()||lab==null||!match.exact||match.entries.size()!=1||
+     !LiveVisibleTargets.permittedLabel(goal.goal)||!lab.eligibleOpenGoalPackage(match.entries.get(0).pkg)){
+   finishAppGoal(id,"v4_goal_stopped_app_or_page_not_eligible");return true;
+  }
+  AppDirectory.Entry entry=match.entries.get(0);
+  V4AppGoalTask task=new V4AppGoalTask(id,new V4AppGoalTask.Device(){
+   public boolean active(){
+    return scope.equals(navigationSessionId())&&ScreenLabService.active==lab&&lab.eligibleOpenGoalPackage(entry.pkg);
+   }
+   public boolean foreground(){return active()&&lab.v3ForegroundPackage(entry.pkg);}
+   public String launch(){return active()?launchResolvedApp(entry,entry.pkg):"launch_unavailable";}
+   public String startGoal(){return active()?lab.tryOpenGoal(goal.goal,scope,id,entry.pkg):null;}
+  });
+  pendingAppGoal=task;
+  actionHistory.finish(id,task.result());qaTrace.result(id,task.result());publish(actionHistory.latestLabel());
+  // Start on the same serialized service handler, after recording the request.
+  main.post(()->{
+   if(pendingAppGoal!=task)return;
+   task.start(SystemClock.elapsedRealtime());advanceAppGoal(task);
+  });
+  return true;
+ }
+ private void advanceAppGoal(V4AppGoalTask task){
+  if(pendingAppGoal!=task)return;
+  if(task.waiting()){
+   main.postDelayed(()->{if(pendingAppGoal==task){task.poll(SystemClock.elapsedRealtime());advanceAppGoal(task);}},150);return;
+  }
+  pendingAppGoal=null;
+  finishAppGoal(task.id,task.result());
+ }
+ private void finishAppGoal(String id,String result){
+  actionHistory.finish(id,result);qaTrace.result(id,result);
+  if(!"v4_goal_pending".equals(result))qaTrace.finish();
+  if(active)publish(actionHistory.latestLabel());
+ }
+ private void cancelAppGoal(){
+  V4AppGoalTask task=pendingAppGoal;if(task==null)return;
+  pendingAppGoal=null;task.cancel();finishAppGoal(task.id,task.result());
  }
  private void verifyLocalLaunch(int e,String id,String pkg,int attempt){
   if(!current(e)||!ready||!unlocked()||!LiveControlPreferences.allowed(this,pkg))return;
