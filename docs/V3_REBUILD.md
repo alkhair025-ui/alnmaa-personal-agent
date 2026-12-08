@@ -22,3 +22,7 @@ Gemini Live advertises submit_phone_task_v3. V3TaskEngine drives bounded plans t
 
 ## Voice latency instrumentation
 Replace the fixed 600 ms playback startup/rebuffer target with a 240–600 ms bounded policy reacting to observed AudioTrack underruns. This is an engineering starting point, not a measured speedup. Preserve the existing half-duplex guard until physical-device echo and interruption tests. Log captured/forwarded/blocked audio duration, high-energy blocked duration (could be echo or noise), actual buffer wait and target, and transcription-to-dispatch intervals in opt-in local reports. No raw audio retained. Add a pure deterministic counter/policy test to V3 CI.
+
+
+## Experimental headset interruption
+Optional, disabled by default and negotiated per new chat. During active playback, overlap is allowed only when AudioTrack reports wired headset/headphones or USB headset, with no pending task. Unknown routes, speakers and disconnected headsets fall back to the original capture guard. Any overlapping capture quarantines voice actions; server interruption preserves quarantine until a later non-interrupted turn completes with new input. This is a conservative experiment for conversation only; repeat an overlapping action request after the reply. Audio route detection is not proof of isolation or speaker identity. Physical phone and actual Gemini VAD tests are mandatory before making this mode a default or extending it to speakers. No accuracy or interruption success is claimed.

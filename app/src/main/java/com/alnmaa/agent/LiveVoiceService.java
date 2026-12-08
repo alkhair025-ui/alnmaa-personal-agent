@@ -39,7 +39,7 @@ public final class LiveVoiceService extends Service {
  }
  private void closeArchive(String reason){
   conversation.finish();qaTrace.finish();
-  if(archive!=null){archive.record("diagnostics",voiceStatus()+"\n"+screenStatus());archive.record("audio_metrics",audioMetrics.report()+" | target_ms="+playbackTargetMs);archive.record("session_end",reason);}
+  if(archive!=null){archive.record("diagnostics",voiceStatus()+"\n"+screenStatus());archive.record("audio_metrics",audioMetrics.report()+" | target_ms="+playbackTargetMs+" | "+bargeIn.report());archive.record("session_end",reason);}
   conversation.setJournal(null);actionHistory.setJournal(null);qaTrace.setJournal(null);archive=null;
  }
  /** Only the visible chat may switch off Live and keep the conversation. Notification stop still ends everything. */
@@ -86,7 +86,8 @@ public final class LiveVoiceService extends Service {
   sessionNonce=UUID.randomUUID().toString();lastUserText="";lastAssistantText="";newOutput=true;conversation.clear();hadReady=false;
   sessionHistory=pendingContinuation;pendingContinuation=null;
   if(sessionHistory!=null)conversation.restoreHistory(sessionHistory.messages);
-  stableVoice=true; // V2.1.9: prioritize half-duplex stability.
+  stableVoice=!getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE).getBoolean(HEADSET_BARGE_IN,false);
+  bargeIn.start(!stableVoice);
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;sentTurns=0;sentAudioFrames=0;blockedFrames=0;recordedFrames=0;micLevel=0;peakMicLevel=0;inputTranscriptions=0;receivedAudioBytes=0;playedAudioBytes=0;micSilenced=false;invalidServerMessages=0;
   qaTrace.clear();audioMetrics.reset();playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();
   archive=V3ChatArchive.begin(this,sessionNonce,textOnly?"typed":"voice");
@@ -164,6 +165,8 @@ public final class LiveVoiceService extends Service {
  private final Object inputLock=new Object();
  private final LiveQaTrace qaTrace=new LiveQaTrace();
  private final V3AudioMetrics audioMetrics=new V3AudioMetrics();
+ private final V3BargeIn bargeIn=new V3BargeIn();
+ static final String HEADSET_BARGE_IN="v3_headset_barge_in";
  private volatile int playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;
  private boolean localSendHandled=false,quietActionTurn=false;
  private final StringBuilder quietText=new StringBuilder();
@@ -211,6 +214,17 @@ public final class LiveVoiceService extends Service {
   main.post(()->{if(audioCurrent(e,generation))retry(e,message);});
  }
  private volatile int serverInterruptions=0,completedTurns=0;
+ private boolean headsetPlayback(){
+  if(stableVoice)return false;
+  synchronized(outputLock){
+   try{
+    AudioTrack p=player;if(p==null||p.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING||SystemClock.elapsedRealtime()>=speakerPlaybackEnd)return false;
+    AudioDeviceInfo route=p.getRoutedDevice();if(route==null||!route.isSink())return false;
+    int type=route.getType();return type==AudioDeviceInfo.TYPE_WIRED_HEADSET||type==AudioDeviceInfo.TYPE_WIRED_HEADPHONES||type==AudioDeviceInfo.TYPE_USB_HEADSET;
+   }catch(RuntimeException ignored){return false;}
+  }
+ }
+ private boolean overlapAllowed(){boolean headset=headsetPlayback();return bargeIn.canOverlap(headset,pendingSequence!=null,headset);}
  private boolean speakerGuardActive(){
   return pendingSequence!=null||turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
  }
@@ -220,7 +234,7 @@ public final class LiveVoiceService extends Service {
   if(service.textOnly)return "وضع الكتابة — الميكروفون والصوت متوقفان";
   if(!service.ready||!service.audioRunning)return "جاري تجهيز الاتصال الصوتي…";
   if(service.micSilenced)return "Android يحجب الميكروفون — أغلق أي تطبيق آخر يستخدمه";
-  if(service.speakerGuardActive())return "جاري الرد — انتظر حتى يعود الاستماع";
+  if(service.speakerGuardActive())return service.overlapAllowed()?"تجربة المقاطعة عبر سماعات الرأس — للمحادثة فقط أثناء التداخل":"جاري الرد — انتظر حتى يعود الاستماع";
   return "الميكروفون يستمع | المستوى: "+service.micLevel+" | المرسل: "+service.sentAudioFrames;
  }
  static String voiceStatus(){
@@ -233,6 +247,7 @@ public final class LiveVoiceService extends Service {
     +"\nمستوى الصوت: "+service.micLevel+" | أعلى مستوى: "+service.peakMicLevel+" | قراءات: "+service.recordedFrames
     +"\nدفعات أرسلت: "+service.sentAudioFrames+" | محجوبة: "+service.blockedFrames+" | تفريغ الكلام: "+service.inputTranscriptions
     +"\nصوت مستلم: "+service.receivedAudioBytes+" بايت | للتشغيل: "+service.playedAudioBytes+" بايت | أخطاء رسائل: "+service.invalidServerMessages
+    +"\n"+service.bargeIn.report()+" | headset_playback="+service.headsetPlayback()
     +"\n"+service.audioMetrics.report()+" | target_ms="+service.playbackTargetMs
     +"\n"+service.audioRouteStatus()
     +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions
@@ -554,7 +569,7 @@ public final class LiveVoiceService extends Service {
    return START_NOT_STICKY;
   }
   textOnly=false;textAwaiting=false;
-  stableVoice=true; // V2.1.9: prioritize half-duplex stability.
+  // Keep the interruption policy negotiated for this session.
   if(upgrade){
    if(ready&&socket!=null){if(!startAudio(epoch,socket)){end("تعذر تشغيل الميكروفون أو الصوت.",true);return START_NOT_STICKY;}publish("متصل — الميكروفون يعمل.");}
    else publish("جاري الاتصال بخدمة Live...");
@@ -729,7 +744,7 @@ public final class LiveVoiceService extends Service {
    if(incomingCall!=null){JSONArray fs=incomingCall.optJSONArray("functionCalls");if(fs!=null)for(int i=0;i<fs.length();i++){JSONObject fc=fs.optJSONObject(i);if(fc!=null&&LiveCommandIntent.noSpeechForTool(fc.optString("name",""))){quietAction();break;}}}
    JSONObject server=msg.optJSONObject("serverContent");
    if(server!=null){
-    if(server.optBoolean("interrupted")){cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
+    if(server.optBoolean("interrupted")){bargeIn.serverInterrupted();cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
     JSONObject in=server.optJSONObject("inputTranscription");
     if(in!=null&&!textOnly){
      String t=in.optString("text","");
@@ -741,8 +756,8 @@ public final class LiveVoiceService extends Service {
       boolean finalInput=in.optBoolean("finished");if(finalInput)inputClosed=true;
       inputEvidence.observe(t,in.has("finished"),finalInput);
      qaTrace.transcript(SystemClock.elapsedRealtime(),!t.isEmpty(),finalInput);
-     if(finalInput&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
-     if(finalInput&&!transcriptTruncated&&!localSendHandled&&!turnActionAttempted){
+     if(finalInput&&bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
+     if(finalInput&&currentInputReady()&&!transcriptTruncated&&!localSendHandled&&!turnActionAttempted){
       String raw=transcript.toString();
        if(isLocalCandidate(raw)){quietAction();if(applyDraftCommand(raw,false)){localSendHandled=true;turnActionAttempted=true;}}
        else if(!quietActionTurn&&LiveFastCommand.informative(raw))authorizeConversation();
@@ -782,7 +797,7 @@ public final class LiveVoiceService extends Service {
      if(quietActionTurn)turnGate.completeQuiet(SystemClock.elapsedRealtime());else turnGate.complete(SystemClock.elapsedRealtime());
      completedTurns++;
      if(textOnly){textAwaiting=false;publish("متصل — محادثة كتابية");}
-     if(stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
+     if(bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
       if(!localSendHandled&&!transcriptTruncated&&!turnActionAttempted&&typedTurnInput.isEmpty()&&currentInputReady()&&transcript.length()>0&&isLocalCandidate(transcript.toString())){
        quietAction();
        if(applyDraftCommand(transcript.toString(),false)){localSendHandled=true;turnActionAttempted=true;}
@@ -799,7 +814,7 @@ public final class LiveVoiceService extends Service {
      else {discardHeldReply();turnGate.completeQuiet(SystemClock.elapsedRealtime());}
     }
     if(quietActionTurn)turnGate.completeQuiet(SystemClock.elapsedRealtime());
-    qaTrace.finish();turnActionAttempted=false;transcriptTruncated=false;localSendHandled=false;resetQuiet();
+    qaTrace.finish();bargeIn.completed(server.optBoolean("interrupted"),transcript.length()>0||!typedTurnInput.isEmpty());turnActionAttempted=false;transcriptTruncated=false;localSendHandled=false;resetQuiet();
     transcript.setLength(0);conversation.finish();newOutput=true;
    }
    if(msg.has("goAway")&&current(e))retry(e,"جاري تجديد اتصال المحادثة...");
@@ -807,7 +822,7 @@ public final class LiveVoiceService extends Service {
  }
  private boolean turnActionAttempted,transcriptTruncated;
  private String currentUtterance(){return !typedTurnInput.isEmpty()?typedTurnInput:transcript.toString();}
- private boolean currentInputReady(){return inputEvidence.ready(inputClosed,transcriptTruncated,currentUtterance());}
+ private boolean currentInputReady(){return (!typedTurnInput.isEmpty()||bargeIn.permitsVoiceAction())&&inputEvidence.ready(inputClosed,transcriptTruncated,currentUtterance());}
  private static final class DeferredCalls {
   final int epoch;final WebSocket ws;final JSONArray calls;
   DeferredCalls(int e,WebSocket ws,JSONArray calls){this.epoch=e;this.ws=ws;this.calls=calls;}
@@ -1156,7 +1171,7 @@ public final class LiveVoiceService extends Service {
      ||"get_media_volume".equals(name)||"get_battery_status".equals(name)||"get_execution_context".equals(name);
    String utterance=currentUtterance();
    if("stop_session".equals(name)){
-    if(!transcriptTruncated&&inputClosed&&stopPhrase(utterance)){end("تم الإيقاف بالصوت.",false);return;}
+    if(currentInputReady()&&inputClosed&&stopPhrase(utterance)){end("تم الإيقاف بالصوت.",false);return;}
     actionHistory.finish(id,"explicit_stop_required");
     replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result","explicit_stop_required")));continue;
    }
@@ -1442,7 +1457,9 @@ public final class LiveVoiceService extends Service {
     byte[] buffer=new byte[1280];int emptyReads=0;
     while(audioCurrent(e,generation)){
      try{
-      boolean blockedBeforeRead=speakerGuardActive();
+      boolean guardedBeforeRead=speakerGuardActive();
+      boolean overlapBeforeRead=guardedBeforeRead&&overlapAllowed();
+      boolean blockedBeforeRead=guardedBeforeRead&&!overlapBeforeRead;
       int n=mic.read(buffer,0,buffer.length);
       if(!audioCurrent(e,generation))break;
       if(n<0){audioFailure(e,generation,"تعذر قراءة الميكروفون (رمز "+n+").");break;}
@@ -1460,7 +1477,10 @@ public final class LiveVoiceService extends Service {
       if(ws.queueSize()>262144){audioFailure(e,generation,"الاتصال الصوتي بطيء؛ إعادة الاتصال.");break;}
       synchronized(inputLock){
        if(!audioCurrent(e,generation))break;
-       boolean blocked=blockedBeforeRead||speakerGuardActive();
+       boolean guardedNow=speakerGuardActive();
+       boolean overlapNow=guardedNow&&overlapAllowed();
+       boolean blocked=blockedBeforeRead||(guardedNow&&!overlapNow)||(overlapBeforeRead&&!overlapNow);
+       if(!blocked&&(overlapBeforeRead||overlapNow))bargeIn.overlappingCapture();
        qaTrace.frame(SystemClock.elapsedRealtime(),micLevel,blocked);
        audioMetrics.captured(n,blocked,micLevel);
        // Let server VAD detect even quiet speech; never feed echo or synthetic silence.
