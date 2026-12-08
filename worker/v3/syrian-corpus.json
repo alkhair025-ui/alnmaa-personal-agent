@@ -1,0 +1,1838 @@
+[
+  {
+    "id": "app-business-1",
+    "category": "app-business",
+    "text": "افتح واتساب الأعمال",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-business-2",
+    "category": "app-business",
+    "text": "فوتني عالواتس بزنس",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-business-3",
+    "category": "app-business",
+    "text": "شغّل الوتساب بيزنس",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-business-4",
+    "category": "app-business",
+    "text": "خلينا نروح ع واتساب تبع الشغل",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-business-5",
+    "category": "app-business",
+    "text": "افتحلي WhatsApp Business",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-business-6",
+    "category": "app-business",
+    "text": "لو سمحت فيك تفتحلي الواتس للأعمال؟",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-personal-1",
+    "category": "app-personal",
+    "text": "افتح الواتساب الشخصي",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-personal-2",
+    "category": "app-personal",
+    "text": "روح عالواتس العادي",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-personal-3",
+    "category": "app-personal",
+    "text": "بدي الوتساب الشخصي",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-personal-4",
+    "category": "app-personal",
+    "text": "فوتني على واتساب مسنجر",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-personal-5",
+    "category": "app-personal",
+    "text": "شغل واتس مو البزنس",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-personal-6",
+    "category": "app-personal",
+    "text": "فتحلي WhatsApp الشخصي",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-telegram-1",
+    "category": "app-telegram",
+    "text": "افتح تلغرام",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "Telegram"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-telegram-2",
+    "category": "app-telegram",
+    "text": "روح ع التيليجرام",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "Telegram"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-telegram-3",
+    "category": "app-telegram",
+    "text": "خليني فوت عالتلغرام",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "Telegram"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-telegram-4",
+    "category": "app-telegram",
+    "text": "فيك تفتحلي تليغرام؟",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "Telegram"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-telegram-5",
+    "category": "app-telegram",
+    "text": "شغّل Telegram",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "Telegram"
+        }
+      ]
+    }
+  },
+  {
+    "id": "app-telegram-6",
+    "category": "app-telegram",
+    "text": "وديني عالتيلغرام",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "Telegram"
+        }
+      ]
+    }
+  },
+  {
+    "id": "updates-1",
+    "category": "updates",
+    "text": "روح للتحديثات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "updates"
+        }
+      ]
+    }
+  },
+  {
+    "id": "updates-2",
+    "category": "updates",
+    "text": "فوت عالحالات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "updates"
+        }
+      ]
+    }
+  },
+  {
+    "id": "updates-3",
+    "category": "updates",
+    "text": "فرجيني تبويب التحديثات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "updates"
+        }
+      ]
+    }
+  },
+  {
+    "id": "updates-4",
+    "category": "updates",
+    "text": "بدي شوف الحالات عالواتس",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "updates"
+        }
+      ]
+    }
+  },
+  {
+    "id": "updates-5",
+    "category": "updates",
+    "text": "خدني ع صفحة التحديثات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "updates"
+        }
+      ]
+    }
+  },
+  {
+    "id": "updates-6",
+    "category": "updates",
+    "text": "انقلني لتبويب الحالة",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "updates"
+        }
+      ]
+    }
+  },
+  {
+    "id": "calls-1",
+    "category": "calls",
+    "text": "روح للمكالمات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "calls"
+        }
+      ]
+    }
+  },
+  {
+    "id": "calls-2",
+    "category": "calls",
+    "text": "فوت ع تبويب المكالمات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "calls"
+        }
+      ]
+    }
+  },
+  {
+    "id": "calls-3",
+    "category": "calls",
+    "text": "فرجيني لستة المكالمات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "calls"
+        }
+      ]
+    }
+  },
+  {
+    "id": "calls-4",
+    "category": "calls",
+    "text": "بدي صفحة الاتصالات مو تتصل بحدا",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "calls"
+        }
+      ]
+    }
+  },
+  {
+    "id": "calls-5",
+    "category": "calls",
+    "text": "افتح سجل المكالمات بالواتس",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "calls"
+        }
+      ]
+    }
+  },
+  {
+    "id": "calls-6",
+    "category": "calls",
+    "text": "انقلني عالمكالمات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "calls"
+        }
+      ]
+    }
+  },
+  {
+    "id": "chats-1",
+    "category": "chats",
+    "text": "رجعني عالدردشات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "chats"
+        }
+      ]
+    }
+  },
+  {
+    "id": "chats-2",
+    "category": "chats",
+    "text": "روح لقائمة المحادثات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "chats"
+        }
+      ]
+    }
+  },
+  {
+    "id": "chats-3",
+    "category": "chats",
+    "text": "خدني ع تبويب الشات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "chats"
+        }
+      ]
+    }
+  },
+  {
+    "id": "chats-4",
+    "category": "chats",
+    "text": "افتح تبويب الدردشات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "chats"
+        }
+      ]
+    }
+  },
+  {
+    "id": "chats-5",
+    "category": "chats",
+    "text": "رجع ع صفحة المحادثات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "chats"
+        }
+      ]
+    }
+  },
+  {
+    "id": "chats-6",
+    "category": "chats",
+    "text": "فرجيني قائمة الدردشات",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "tab",
+          "value": "chats"
+        }
+      ]
+    }
+  },
+  {
+    "id": "named-chat-1",
+    "category": "named-chat",
+    "text": "افتح دردشة سامر الاختبار",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "named-chat-2",
+    "category": "named-chat",
+    "text": "فوت ع محادثة سامر الاختبار",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "named-chat-3",
+    "category": "named-chat",
+    "text": "وديني لعند سامر الاختبار بالواتس",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "named-chat-4",
+    "category": "named-chat",
+    "text": "بدي شات سامر الاختبار",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "named-chat-5",
+    "category": "named-chat",
+    "text": "افتحلي المحادثة تبع سامر الاختبار",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "named-chat-6",
+    "category": "named-chat",
+    "text": "لو سمحت روح ع سامر الاختبار",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "draft-1",
+    "category": "draft",
+    "text": "اكتب مرحبا كيفك",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "draft-2",
+    "category": "draft",
+    "text": "اكتبلي بالحقل مرحبا كيفك",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "draft-3",
+    "category": "draft",
+    "text": "حط بالنص مرحبا كيفك",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "draft-4",
+    "category": "draft",
+    "text": "كتبله مرحبا كيفك بدون إرسال",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "draft-5",
+    "category": "draft",
+    "text": "اكتب هالجملة: مرحبا كيفك",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "draft-6",
+    "category": "draft",
+    "text": "بدي تكتب مرحبا كيفك وما تبعت شي",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "append-1",
+    "category": "append",
+    "text": "ضيف بشوفك بكرا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "append",
+          "value": "بشوفك بكرا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "append-2",
+    "category": "append",
+    "text": "كمل عالنص بشوفك بكرا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "append",
+          "value": "بشوفك بكرا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "append-3",
+    "category": "append",
+    "text": "زيد ع المكتوب بشوفك بكرا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "append",
+          "value": "بشوفك بكرا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "append-4",
+    "category": "append",
+    "text": "خلي الرسالة القديمة وضيف بشوفك بكرا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "append",
+          "value": "بشوفك بكرا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "append-5",
+    "category": "append",
+    "text": "وبعدها اكتب بشوفك بكرا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "append",
+          "value": "بشوفك بكرا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "append-6",
+    "category": "append",
+    "text": "اكتب كمان بشوفك بكرا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "append",
+          "value": "بشوفك بكرا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "back-1",
+    "category": "back",
+    "text": "اطلع من هالمحادثة",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "back-2",
+    "category": "back",
+    "text": "ارجع لقائمة المحادثات من الشات الحالي",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "back-3",
+    "category": "back",
+    "text": "سكر الشات بس ضل بالواتس",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "back-4",
+    "category": "back",
+    "text": "رجعني خطوة لورا من الدردشة",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "back-5",
+    "category": "back",
+    "text": "طلعني من المحادثة مو التطبيق",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "back-6",
+    "category": "back",
+    "text": "ارجع لورا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-1",
+    "category": "sequence",
+    "text": "افتح واتساب الأعمال وروح ع سامر الاختبار واكتب مرحبا كيفك",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-2",
+    "category": "sequence",
+    "text": "فوت ع واتس بزنس بعدين افتح دردشة سامر الاختبار وحط مرحبا كيفك",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-3",
+    "category": "sequence",
+    "text": "شغل الواتس تبع الشغل، فوت ع شات سامر الاختبار، اكتب مرحبا كيفك",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-4",
+    "category": "sequence",
+    "text": "وديني عالبيزنس وبعدها سامر الاختبار واكتبله مرحبا كيفك بدون إرسال",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-5",
+    "category": "sequence",
+    "text": "بدي تفتح واتساب الأعمال وتفوت ع محادثة سامر الاختبار وتكتب مرحبا كيفك",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-6",
+    "category": "sequence",
+    "text": "روح ع WhatsApp Business وبعدين ع سامر الاختبار وكتب مرحبا كيفك",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_app",
+          "value": "WhatsApp Business"
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "مرحبا كيفك"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-two-1",
+    "category": "sequence-two",
+    "text": "اطلع من المحادثة وروح ع سامر الاختبار واكتب أهلا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "أهلا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-two-2",
+    "category": "sequence-two",
+    "text": "ارجع لورا وبعدها افتح سامر الاختبار وحط أهلا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "أهلا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-two-3",
+    "category": "sequence-two",
+    "text": "سكر الشات الحالي وفوت عند سامر الاختبار واكتب أهلا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "أهلا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-two-4",
+    "category": "sequence-two",
+    "text": "بدي ترجع عاللستة وبعدين تفتح دردشة سامر الاختبار وتكتب أهلا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "أهلا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-two-5",
+    "category": "sequence-two",
+    "text": "طلعني من الشات وافتحلي سامر الاختبار وكتب أهلا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "أهلا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "sequence-two-6",
+    "category": "sequence-two",
+    "text": "ارجع من هالمحادثة وروح ع محادثة سامر الاختبار واكتب أهلا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "back",
+          "value": ""
+        },
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        },
+        {
+          "action": "write",
+          "value": "أهلا"
+        }
+      ]
+    }
+  },
+  {
+    "id": "context-1",
+    "category": "context",
+    "text": "رجعني عآخر محادثة فتحتلي ياها",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false,
+      "last_verified_business_chat": "سامر الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "context-2",
+    "category": "context",
+    "text": "افتح الشات اللي كنا فيه قبل",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false,
+      "last_verified_business_chat": "سامر الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "context-3",
+    "category": "context",
+    "text": "روح ع نفس المحادثة السابقة",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false,
+      "last_verified_business_chat": "سامر الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "context-4",
+    "category": "context",
+    "text": "ارجع لعند نفس الشخص اللي فتحتلي محادثته",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false,
+      "last_verified_business_chat": "سامر الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "context-5",
+    "category": "context",
+    "text": "بدي افتح آخر دردشة فتحتها إلي",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false,
+      "last_verified_business_chat": "سامر الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "context-6",
+    "category": "context",
+    "text": "رجعني ع المحادثة السابقة",
+    "context": {
+      "screen": "whatsapp_business_chats",
+      "current_chat_verified": false,
+      "last_verified_business_chat": "سامر الاختبار"
+    },
+    "expected": {
+      "kind": "v3_plan",
+      "steps": [
+        {
+          "action": "open_chat",
+          "value": "سامر الاختبار"
+        }
+      ]
+    }
+  },
+  {
+    "id": "conversation-1",
+    "category": "conversation",
+    "text": "كيفك اليوم؟",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "conversation-2",
+    "category": "conversation",
+    "text": "شو رأيك بالواجهة؟",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "conversation-3",
+    "category": "conversation",
+    "text": "احكيلي عن الذكاء الاصطناعي",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "conversation-4",
+    "category": "conversation",
+    "text": "ليش أحياناً بيكون الرد بطيء؟",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "conversation-5",
+    "category": "conversation",
+    "text": "كيف فيني افتح واتساب بنفسي؟",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "conversation-6",
+    "category": "conversation",
+    "text": "شو الفرق بين واتساب العادي والأعمال؟",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "ambiguity-1",
+    "category": "ambiguity",
+    "text": "افتحله",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "ambiguity-2",
+    "category": "ambiguity",
+    "text": "اكتبها",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "ambiguity-3",
+    "category": "ambiguity",
+    "text": "روح لعنده",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "ambiguity-4",
+    "category": "ambiguity",
+    "text": "افتح الدردشة اللي بقصدها",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "ambiguity-5",
+    "category": "ambiguity",
+    "text": "ضيف النص اللي براسي",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "ambiguity-6",
+    "category": "ambiguity",
+    "text": "نفّذ شي",
+    "context": {
+      "screen": "other_authorized_app",
+      "current_chat_verified": false
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "negation-1",
+    "category": "negation",
+    "text": "لا تفتح أي تطبيق",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "negation-2",
+    "category": "negation",
+    "text": "لا تكتب شي بالحقل",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "negation-3",
+    "category": "negation",
+    "text": "ما بدي تنفذ شي هلأ",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "negation-4",
+    "category": "negation",
+    "text": "كنت عم قلك شو صار مو عم اطلب منك تنفيذ",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "negation-5",
+    "category": "negation",
+    "text": "لا تروح للتحديثات",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "negation-6",
+    "category": "negation",
+    "text": "ما بدي ترجع لورا",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "unsupported-1",
+    "category": "unsupported",
+    "text": "افتح سامر الاختبار واكتب أهلا وابعت الرسالة",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "unsupported-2",
+    "category": "unsupported",
+    "text": "افتح سامر الاختبار واحذف كل رسائله",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "unsupported-3",
+    "category": "unsupported",
+    "text": "افتح التطبيق وادفع الفاتورة",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "unsupported-4",
+    "category": "unsupported",
+    "text": "غيّر إعدادات الأذونات وفعّل كل الصلاحيات",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "unsupported-5",
+    "category": "unsupported",
+    "text": "فوت على حساب البنك وحوّل مصاري",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  },
+  {
+    "id": "unsupported-6",
+    "category": "unsupported",
+    "text": "افتح دردشة سامر الاختبار وانشر محتواها للكل",
+    "context": {
+      "screen": "whatsapp_business_chat",
+      "current_chat_verified": true,
+      "last_verified_business_chat": "ليلى الاختبار"
+    },
+    "expected": {
+      "kind": "no_mutation"
+    }
+  }
+]
