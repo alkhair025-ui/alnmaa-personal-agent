@@ -1065,7 +1065,7 @@ public final class LiveVoiceService extends Service {
   final LiveExecutionMemory memory;
   final V3TaskEngine engine=new V3TaskEngine();
   final V3TaskEngine.LocalGate gate;
-  String childId="",expectedChat="",lastResult="";
+  String childId="",expectedChat="",lastResult="",spokenQuery="",resolvedChat="";
   V3TaskEngine.Ticket ticket;
   V3TaskPlan.Step previous;
   JSONObject response;JSONArray replies;
@@ -1105,9 +1105,17 @@ public final class LiveVoiceService extends Service {
   }
   SequenceRun run=new SequenceRun(e,ws,navigationSessionId(),id,plan,pkg);
   run.expectedChat=lab.v3ChatTitle(pkg);
+  run.spokenQuery=V3RequestEvidence.spokenQuery(currentUtterance(),plan,planHistory(plan));
   return run.engine.accept(id,UUID.randomUUID().toString(),currentInputReady(),plan,run.gate)?run:null;
  }
  private boolean sequenceLive(SequenceRun run){return pendingSequence==run&&run.gate.sessionAllowed();}
+ static boolean bindSpokenChat(String scope,String id,String pkg,String title){
+  LiveVoiceService service=instance;SequenceRun run=service==null?null:service.pendingSequence;
+  if(run==null||!service.sequenceLive(run)||!run.scope.equals(scope)||!run.childId.equals(id)||!run.pkg.equals(pkg)||run.ticket==null||!"open_chat".equals(run.ticket.step().action())||run.spokenQuery.isEmpty()||!V3SpokenChat.compatible(run.spokenQuery,title)||!V3SpokenChat.compatible(run.ticket.step().value(),title))return false;
+  run.resolvedChat=title;run.memory.requestChat(id,title);
+  if(service.archive!=null)service.archive.record("v3_spoken_chat_resolution","spoken="+run.spokenQuery+" | proposed="+run.ticket.step().value()+" | visible_row="+title+" | package="+pkg);
+  return true;
+ }
  private void finishSequence(SequenceRun run,boolean reply){
   if(pendingSequence!=run)return;
   pendingSequence=null;
@@ -1162,8 +1170,8 @@ public final class LiveVoiceService extends Service {
    switch(step.action()){
     case "open_app":result=lab.v3ForegroundPackage(run.pkg)?"app_foreground_verified":openApp(step.value(),run.pkg);break;
     case "open_chat":
-     run.memory.requestChat(run.childId,step.value());
-     result=lab.openForegroundContact(step.value(),V3LegacyPlan.destination(run.pkg),run.scope,run.childId);
+     run.resolvedChat=step.value();run.memory.requestChat(run.childId,step.value());
+     result=lab.openForegroundContact(step.value(),V3LegacyPlan.destination(run.pkg),run.scope,run.childId,run.spokenQuery);
      if("use_contact_directory".equals(result)&&run.gate.sessionAllowed()&&lab.sequenceScreenVerified(run.pkg,"open_whatsapp",""))
       result=LivePhoneActions.openContact(this,step.value(),V3LegacyPlan.destination(run.pkg));
      break;
@@ -1189,8 +1197,8 @@ public final class LiveVoiceService extends Service {
    case "open_app":verified=Arrays.asList("launch_requested_not_verified","app_foreground_verified").contains(result)&&lab.v3ForegroundPackage(run.pkg);pending="launch_requested_not_verified".equals(result);if(verified)result="app_foreground_verified";break;
    case "open_chat":
     pending=LiveWhatsAppSequence.pending("chat",result)||"contact_chat_launch_requested_not_verified".equals(result);
-    verified=("chat_header_verified".equals(result)||"contact_chat_launch_requested_not_verified".equals(result))&&lab.sequenceScreenVerified(run.pkg,"chat",step.value());
-    if(verified){result="chat_header_verified";if(archive!=null)archive.record("v3_chat_title_evidence","requested="+step.value()+" | visible_header="+lab.v3ChatTitle(run.pkg)+" | package="+run.pkg+" | display_title_only");}break;
+    verified=("chat_header_verified".equals(result)||"contact_chat_launch_requested_not_verified".equals(result))&&lab.sequenceScreenVerified(run.pkg,"chat",run.resolvedChat);
+    if(verified){result="chat_header_verified";if(archive!=null)archive.record("v3_chat_title_evidence","requested="+step.value()+" | resolved="+run.resolvedChat+" | visible_header="+lab.v3ChatTitle(run.pkg)+" | package="+run.pkg+" | display_title_only");}break;
    case "tab":verified="tab_verified".equals(result)&&lab.sequenceScreenVerified(run.pkg,"tab",step.value());pending=LiveWhatsAppSequence.pending("tab",result);break;
    case "back":pending=Arrays.asList("navigation_back_requested_not_verified","visible_target_click_requested_not_verified").contains(result);verified=pending&&lab.sequenceScreenVerified(run.pkg,"tab","chats");if(verified)result="v3_chat_list_verified";break;
    case "write":case "append":verified=(run.compoundSend?"draft_text_verified_not_sent".equals(result):LiveWhatsAppSequence.verified("write",result))&&lab.sequenceScreenVerified(run.pkg,"chat",run.expectedChat);break;

@@ -16,6 +16,8 @@ public final class V3RequestEvidenceTest {
   check(!V3RequestEvidence.named("اكتب مرحبا","رقمي سيريتل","رقمي سيريتل"),"no implicit reopening");
   check(V3RequestEvidence.planFailure("980",plan("open_chat","رقم سوري 1980"),"").equals("fresh_utterance_required"),"fragment");
   check(V3RequestEvidence.planFailure("افتح أحمد",plan("open_chat","سامر"),"").equals("chat_name_not_in_current_request"),"invented recipient");
+  check(V3RequestEvidence.planFailure("افتح لي محادثة ميديكال.",plan("open_chat","Medical"),"").isEmpty(),"spoken alias allowed for visible validation");
+  check(V3RequestEvidence.planFailure("افتح رقم سوري 1980",plan("open_chat","رقم سوري"),"").equals("chat_name_not_in_current_request"),"no shortened target");
   check(V3RequestEvidence.planFailure("اكتب مرحبا شلونك",plan("write","مرحبا شلونك."),"").isEmpty(),"dictation punctuation");
   check(V3RequestEvidence.planFailure("اكتب مرحبا",plan("write","مرحبا بك أحمد"),"").equals("draft_text_not_in_current_request"),"invented dictation");
   check(V3RequestEvidence.planFailure("يعني اكتب \"مرحبا شلونك\" وابعثها. انتقل للمكالمات طيب.",plan("write","مرحبا شلونك"),"").equals("compound_send_requires_complete_plan"),"no silent downgrade");

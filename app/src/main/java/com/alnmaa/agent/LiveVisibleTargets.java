@@ -30,7 +30,7 @@ final class LiveVisibleTargets {
  }
  static final class Result {
   final List<Target> matches=new ArrayList<>();
-  boolean chatOnly,exactOnly;
+  boolean chatOnly,exactOnly,spokenOnly;
   int visited;
   boolean incomplete;
   Target unique(){return !incomplete&&matches.size()==1?matches.get(0):null;}
@@ -175,7 +175,7 @@ final class LiveVisibleTargets {
   if(result.chatOnly){
    match=null;
    if(!rowTitle.isEmpty()){
-    int score=directChatTitle(rowTitle,wanted)?0:result.exactOnly?AppNameMatcher.NONE:rank(rowTitle,wanted);
+    int score=result.spokenOnly?(V3SpokenChat.compatible(wanted,rowTitle)?0:AppNameMatcher.NONE):directChatTitle(rowTitle,wanted)?0:result.exactOnly?AppNameMatcher.NONE:rank(rowTitle,wanted);
     String digits=numbers(normalize(wanted));
     if(!result.exactOnly&&score==AppNameMatcher.NONE&&digits.matches("\\|[0-9]{3,}")&&digits.equals(numbers(normalize(rowTitle))))score=20;
     if(score<AppNameMatcher.NONE)match=new Match(rowTitle,score);
@@ -206,6 +206,12 @@ final class LiveVisibleTargets {
  }
  static Result find(AccessibilityNodeInfo root,String pkg,String requested,boolean chatOnly){return findInternal(root,pkg,requested,chatOnly,false);}
  static Result findExact(AccessibilityNodeInfo root,String pkg,String requested,boolean chatOnly){return findInternal(root,pkg,requested,chatOnly,true);}
+ static Result findSpoken(AccessibilityNodeInfo root,String pkg,String spoken){
+  Result result=new Result();result.chatOnly=true;result.exactOnly=true;result.spokenOnly=true;
+  if(root==null||pkg==null||!permittedLabel(spoken)){result.incomplete=true;return result;}
+  walk(root,pkg,spoken,new int[0],null,null,result);
+  return result;
+ }
  private static Result findInternal(AccessibilityNodeInfo root,String pkg,String requested,boolean chatOnly,boolean exactOnly){
   Result result=new Result();result.chatOnly=chatOnly;result.exactOnly=exactOnly;
   if(root==null||pkg==null||!permittedLabel(requested)){result.incomplete=true;return result;}
@@ -251,6 +257,10 @@ final class LiveVisibleTargets {
  }
  static boolean click(AccessibilityNodeInfo root,String pkg,String requested,Target expected){
   Result scan=expected!=null&&expected.score==0?findExact(root,pkg,requested,expected.chatTitle):find(root,pkg,requested,expected!=null&&expected.chatTitle);
+  return clickMatched(root,pkg,scan,expected);
+ }
+ static boolean clickSpoken(AccessibilityNodeInfo root,String pkg,String spoken,Target expected){return clickMatched(root,pkg,findSpoken(root,pkg,spoken),expected);}
+ private static boolean clickMatched(AccessibilityNodeInfo root,String pkg,Result scan,Target expected){
   if(scan.incomplete||expected==null||(expected.chatTitle&&expected.score==0&&scan.unique()==null))return false;
   Target fresh=null;
   for(Target t:scan.matches)if(t.same(expected)){if(fresh!=null)return false;fresh=t;}

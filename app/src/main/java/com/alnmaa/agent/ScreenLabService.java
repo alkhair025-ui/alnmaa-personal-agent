@@ -1224,7 +1224,8 @@ public class ScreenLabService extends AccessibilityService {
   }
   LiveVoiceService.reportNavigationReview(scope,callId,result);
  }
- String openForegroundContact(String name,String dest,String scope,String callId){
+ String openForegroundContact(String name,String dest,String scope,String callId){return openForegroundContact(name,dest,scope,callId,"");}
+ String openForegroundContact(String name,String dest,String scope,String callId,String spoken){
   AccessibilityNodeInfo activeRoot=getRootInActiveWindow();
   if(activeRoot==null)return "use_contact_directory";
   String pkg;
@@ -1244,41 +1245,41 @@ public class ScreenLabService extends AccessibilityService {
   if(tree==null)return "selected_app_not_visible";
   try{
    String header=whatsappHeader(tree,pkg);
-   if(!header.isEmpty()&&LiveVisibleTargets.directChatTitle(header,name))return "chat_header_verified";
+   if(!header.isEmpty()&&LiveVisibleTargets.directChatTitle(header,name)&&(spoken.isEmpty()||V3ChatIdentity.exact(spoken,name)))return "chat_header_verified";
    if(!header.isEmpty()&&LiveVisibleTargets.permittedLabel(name)){
     String back=requestBack(tree,scope);
     if(!"visible_target_click_requested_not_verified".equals(back)&&!"navigation_back_requested_not_verified".equals(back))return back;
     long request=++serial;planBusy=true;
-    h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0),100);
+    h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0,spoken),100);
     return "chat_switch_pending";
    }
    // Named opens use only a fresh unique literal match in this account.
-   String result=reviewVisibleTarget(tree,name,scope,callId,true);
+   String result=spoken.isEmpty()?reviewVisibleTarget(tree,name,scope,callId,true):reviewSpokenChat(tree,pkg,name,spoken,scope,callId);
    if("visible_target_not_found".equals(result)){
     AccessibilityNodeInfo chats=tabNode(tree,pkg,"chats");
     if(chats!=null)try{
      if(!tabSelected(chats)&&directAllowed(scope)&&chats.refresh()&&chats.isClickable()&&chats.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
-      long request=++serial;planBusy=true;h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0),100);return "chat_switch_pending";
+      long request=++serial;planBusy=true;h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0,spoken),100);return "chat_switch_pending";
      }
     }finally{chats.recycle();}
-    return "use_contact_directory";
+    return spoken.isEmpty()||V3ChatIdentity.exact(spoken,name)?"use_contact_directory":"spoken_chat_not_visible";
    }
    return result;
   }finally{tree.recycle();}
  }
  /** Continue the same explicit chat-opening request after leaving the old chat.
   * Poll read-only for the list; never issue Back or click a row twice. */
- private void finishChatSwitch(long request,String pkg,String name,String scope,String callId,int attempt){
+ private void finishChatSwitch(long request,String pkg,String name,String scope,String callId,int attempt,String spoken){
   if(request!=serial||!pkg.equals(target)||!directAllowed(scope)||!planBusy)return;
   AccessibilityNodeInfo tree=root();
   String result="chat_switch_list_unverified";
   if(tree!=null)try{
    if(whatsappHeader(tree,pkg).isEmpty()){
-    LiveVisibleTargets.Result scan=LiveVisibleTargets.findExact(tree,pkg,name,true);
+    LiveVisibleTargets.Result scan=spoken.isEmpty()?LiveVisibleTargets.findExact(tree,pkg,name,true):LiveVisibleTargets.findSpoken(tree,pkg,spoken);
     if(scan.incomplete)result="visible_target_scan_incomplete";
     else if(!scan.matches.isEmpty()){
      planBusy=false;
-     result=reviewVisibleTarget(tree,name,scope,callId,true);
+     result=spoken.isEmpty()?reviewVisibleTarget(tree,name,scope,callId,true):reviewSpokenChat(tree,pkg,name,spoken,scope,callId);
      LiveVoiceService.reportNavigationReview(scope,callId,result);
      return;
     }else{
@@ -1292,7 +1293,7 @@ public class ScreenLabService extends AccessibilityService {
    }
   }finally{tree.recycle();}
   if("chat_switch_list_unverified".equals(result)&&attempt<5){
-   h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,attempt+1),140);return;
+   h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,attempt+1,spoken),140);return;
   }
   planBusy=false;
   LiveVoiceService.reportNavigationReview(scope,callId,result);
@@ -1327,6 +1328,22 @@ public class ScreenLabService extends AccessibilityService {
   long action=++serial;chatChoices=Collections.emptyList();
   clearChoices();panel.setVisibility(View.GONE);
   h.postDelayed(()->completeVisibleChoice(action,pkg,query,item,scope,callId,0),280);
+ }
+ private String reviewSpokenChat(AccessibilityNodeInfo tree,String pkg,String proposed,String spoken,String scope,String callId){
+  if(!directAllowed(scope)||!pkg.equals(target)||!whatsappHeader(tree,pkg).isEmpty())return "navigation_control_changed";
+  LiveVisibleTargets.Result scan=LiveVisibleTargets.findSpoken(tree,pkg,spoken);
+  if(scan.incomplete)return "visible_target_scan_incomplete";
+  if(scan.matches.isEmpty())return "visible_target_not_found";
+  LiveVisibleTargets.Target row=scan.unique();
+  if(row==null)return "visible_target_ambiguous";
+  if(!V3SpokenChat.compatible(proposed,row.label))return "chat_name_not_in_current_request";
+  AccessibilityNodeInfo fresh=root();if(fresh==null)return "selected_app_not_visible";
+  try{
+   if(!directAllowed(scope)||!pkg.equals(target)||!whatsappHeader(fresh,pkg).isEmpty()||!LiveVoiceService.bindSpokenChat(scope,callId,pkg,row.label))return "navigation_control_changed";
+   if(!LiveVisibleTargets.clickSpoken(fresh,pkg,spoken,row))return "navigation_control_changed";
+   forgetDraft();checkChatWindow(++serial,pkg,row.label,scope,callId,0,null);
+   return "visible_target_click_requested_not_verified";
+  }finally{fresh.recycle();}
  }
  private String reviewVisibleTarget(AccessibilityNodeInfo r,String requested,String liveId,String callId){
   return reviewVisibleTarget(r,requested,liveId,callId,false);
