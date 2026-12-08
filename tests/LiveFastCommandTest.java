@@ -1,0 +1,39 @@
+package com.alnmaa.agent;
+public final class LiveFastCommandTest {
+ static void check(boolean ok){if(!ok)throw new AssertionError();}
+ static void parse(String raw,LiveFastCommand.Kind kind,String value){
+  LiveFastCommand c=LiveFastCommand.parse(raw);check(c!=null&&c.kind==kind&&value.equals(c.value));
+ }
+ public static void main(String[] args){
+  parse("افتحلي واتساب الأعمال",LiveFastCommand.Kind.APP,"واتساب الأعمال");
+  parse("فوت على محادثة أحمد",LiveFastCommand.Kind.CHAT,"أحمد");
+  parse("ادخل على دردشة محمد",LiveFastCommand.Kind.CHAT,"محمد");
+  parse("اكتبلي مرحبا، شلونك؟",LiveFastCommand.Kind.WRITE,"مرحبا، شلونك؟");
+  parse("ضيف عليها يعطيك العافية",LiveFastCommand.Kind.APPEND,"يعطيك العافية");
+  parse("اضغط على زر المرفقات",LiveFastCommand.Kind.ATTACH_OPEN,"");
+  parse("اختار المعرض",LiveFastCommand.Kind.ATTACH_KIND,"image");
+  parse("اختر المستندات",LiveFastCommand.Kind.ATTACH_KIND,"file");
+  parse("حدد ملف report.pdf",LiveFastCommand.Kind.ATTACH_SELECT,"report.pdf");
+  parse("ابعت الصورة",LiveFastCommand.Kind.ATTACH_SEND,"");
+  parse("ابعت ملف report.pdf",LiveFastCommand.Kind.ATTACH_SEND,"report.pdf");
+  check(LiveFastCommand.parse("لا تفتح واتساب")==null);
+  check(LiveFastCommand.parse("افتح واتساب وبعدين افتح المحادثة")==null);
+  check(LiveFastCommand.parse("كيف أفتح المرفقات")==null);
+  check(LiveFastCommand.parse("شو أخبارك")==null);
+  check(LiveFastCommand.completionClaim("تمام، تم التنفيذ بنجاح"));
+  check(!LiveFastCommand.completionClaim("هذه معلومة عامة"));
+  check(LiveFastCommand.informative("شو الوقت"));
+  check(!LiveFastCommand.informative("هل أرسلت"));
+  check(LiveAttachmentPolicy.matchesName("Report.pdf","report.pdf"));
+  check(LiveAttachmentPolicy.matchesName("report","report.pdf"));
+  check(!LiveAttachmentPolicy.matchesName("rep","report.pdf"));
+  check(!LiveAttachmentPolicy.matchesName("report.pdf","report2.pdf"));
+  check(!LiveAttachmentPolicy.validName("../report.pdf"));
+  check(!LiveAttachmentPolicy.pickerPackage("com.example.other"));
+  check(LiveAttachmentPolicy.headerMatches("أحمد","أحمد"));
+  check(!LiveAttachmentPolicy.headerMatches("أحمد","محمد"));
+  check(LiveAttachmentPolicy.live("session","session",100,200));
+  check(!LiveAttachmentPolicy.live("session","session",200,200));
+  System.out.println("Fast command and attachment policy tests passed");
+ }
+}

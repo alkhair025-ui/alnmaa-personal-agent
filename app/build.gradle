@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.alnmaa.agent'; compileSdk 35
- defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 61; versionName '2.2.21-whatsapp-qa' }
+ defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 62; versionName '2.2.22-whatsapp-qa' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -78,9 +78,16 @@ tasks.register('liveCommandIntentTest', JavaExec) {
     mainClass = 'com.alnmaa.agent.LiveCommandIntentTest'
 }
 tasks.register('compileLiveCommandIntentTest', JavaCompile) {
-    source = files('src/main/java/com/alnmaa/agent/LiveCommandIntent.java', '../tests/LiveCommandIntentTest.java')
+    source = files('src/main/java/com/alnmaa/agent/LiveCommandIntent.java', 'src/main/java/com/alnmaa/agent/LiveFastCommand.java', 'src/main/java/com/alnmaa/agent/LiveAttachmentPolicy.java', '../tests/LiveCommandIntentTest.java', '../tests/LiveFastCommandTest.java')
     classpath = files()
     destinationDirectory = layout.buildDirectory.dir('live-command-test')
     options.release = 17
 }
 tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveCommandIntentTest' }
+
+tasks.register('liveFastCommandTest', JavaExec) {
+    dependsOn 'compileLiveCommandIntentTest'
+    classpath = files(layout.buildDirectory.dir('live-command-test'))
+    mainClass = 'com.alnmaa.agent.LiveFastCommandTest'
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveFastCommandTest' }
