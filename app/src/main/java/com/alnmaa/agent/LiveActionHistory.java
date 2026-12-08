@@ -89,6 +89,11 @@ final class LiveActionHistory {
   if(result.equals("tab_not_visible")||result.equals("tab_result_unverified"))return "تعذر التحقق من التبويب المطلوب";
   if(result.equals("home_requested_not_verified"))return "طُلب الخروج إلى الشاشة الرئيسية";
   if(result.equals("explicit_command_required"))return "الأمر المسموع غير واضح؛ لم يُنفذ";
+  if(result.equals("delete_message_pending"))return "جارٍ تحديد الرسالة المطلوبة";
+  if(result.equals("delete_local_requested_not_verified"))return "طُلب حذف الرسالة لديّ؛ النتيجة غير مؤكدة";
+  if(result.equals("delete_message_not_unique"))return "لم أجد رسالة واحدة مطابقة للنص؛ لم تُحذف أي رسالة";
+  if(result.equals("delete_exact_text_required"))return "حدد نص الرسالة المقصودة";
+  if(result.equals("delete_selection_unverified")||result.equals("delete_selection_changed"))return "تعذر التحقق من الرسالة أو خيار الحذف المحلي؛ لم يُضغط تأكيد الحذف";
   if(result.equals("chat_switch_pending"))return "جارٍ الانتقال من المحادثة الحالية إلى المطلوبة";
   if(result.equals("chat_switch_target_not_visible"))return "قائمة المحادثات ظاهرة؛ المحادثة المطلوبة غير ظاهرة";
   if(result.equals("chat_switch_list_unverified"))return "تعذر التحقق من الرجوع إلى قائمة المحادثات";
