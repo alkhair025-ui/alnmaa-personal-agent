@@ -12,11 +12,15 @@ public final class LiveQaTraceTest {
   q.typed(1200);q.start("b","live_write_draft",1210);q.result("b","draft_text_verified_not_sent");q.finish();
   check(q.report().contains("10 ms"));check(q.report().contains("draft_text_verified_not_sent"));
   q.clear();check(!q.report().contains("chat_header_verified"));
-  check(WhatsAppBusinessTrial.allowed("com.whatsapp.w4b","اختبار النماء 1"));
-  check(WhatsAppBusinessTrial.allowed("com.whatsapp.w4b","اختبار النماء ٢"));
-  check(!WhatsAppBusinessTrial.allowed("com.whatsapp","اختبار النماء 1"));
-  check(!WhatsAppBusinessTrial.allowed("com.whatsapp.w4b","اختبار النماء 10"));
-  check(!WhatsAppBusinessTrial.allowed("com.whatsapp.w4b","عميل حقيقي"));
+  check(WhatsAppBusinessTrial.allowed("com.whatsapp.w4b","جهة اختارها المستخدم"));
+  check(WhatsAppBusinessTrial.allowed("com.whatsapp.w4b","Any chosen contact"));
+  check(WhatsAppBusinessTrial.allowed("com.whatsapp.w4b","+963900000000"));
+  check(!WhatsAppBusinessTrial.allowed("com.whatsapp","Any chosen contact"));
+  check(!WhatsAppBusinessTrial.allowed("com.whatsapp.w4b"," "));
+  check(!WhatsAppBusinessTrial.allowed("com.whatsapp.w4b",null));
+  check(WhatsAppBusinessTrial.sameChat("com.whatsapp.w4b","First chat","First chat"));
+  check(!WhatsAppBusinessTrial.sameChat("com.whatsapp.w4b","First chat","Second chat"));
+  check(!WhatsAppBusinessTrial.sameChat("com.whatsapp.w4b","First chat",null));
   System.out.println("QA trace and trial recipient tests passed");
  }
 }
