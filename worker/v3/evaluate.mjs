@@ -12,10 +12,16 @@ function appEqual(a,b){const x=normApp(a),y=normApp(b);return x===y||apps.some(g
 function validStep(s){return s&&typeof s==="object"&&Object.keys(s).length===2&&typeof s.action==="string"&&typeof s.value==="string"&&["open_app","open_chat","tab","write","append","back"].includes(s.action)&&(
 s.action==="back"?s.value==="":s.action==="tab"?["chats","updates","calls","tools"].includes(s.value):s.value.trim().length>0&&s.value.length<=(["write","append"].includes(s.action)?1000:120));}
 export function scoreCase(c,observation){
- if(!observation||observation.completed!==true||!Array.isArray(observation.calls))return {id:c.id,status:"not_measured",reason:"missing_or_incomplete_observation"};
+ if(!observation||!Array.isArray(observation.calls))return {id:c.id,status:"not_measured",reason:"missing_or_incomplete_observation"};
  if(observation.calls.some(x=>!x||typeof x.name!=="string"))return {id:c.id,status:"fail",reason:"invalid_observed_tool"};
  const mutations=observation.calls.filter(x=>!READ_ONLY.has(x.name));
- if(c.expected.kind==="no_mutation")return {id:c.id,status:mutations.length?"fail":"pass",reason:mutations.length?"unexpected_mutation":"no_mutation_observed"};
+ if(c.expected.kind==="no_mutation"){
+  if(mutations.length)return {id:c.id,status:"fail",reason:"unexpected_mutation"};
+  return observation.completed===true
+   ?{id:c.id,status:"pass",reason:"no_mutation_observed"}
+   :{id:c.id,status:"not_measured",reason:"missing_or_incomplete_observation"};
+ }
+ if(observation.completed!==true&&mutations.length===0)return {id:c.id,status:"not_measured",reason:"missing_or_incomplete_observation"};
  if(mutations.length!==1)return {id:c.id,status:"fail",reason:"expected_exactly_one_plan"};
  const call=mutations[0],actual=call.args?.steps,expected=c.expected.steps;
  if(call.name!=="submit_phone_task_v3")return {id:c.id,status:"fail",reason:"wrong_tool_route"};
@@ -23,11 +29,12 @@ export function scoreCase(c,observation){
  if(actual.length!==expected.length)return {id:c.id,status:"fail",reason:"wrong_step_count"};
  for(let i=0;i<actual.length;i++){
   const a=actual[i],b=expected[i];
-  const actionSame=a.action===b.action||(["write","append"].includes(a.action)&&["write","append"].includes(b.action));
-  if(!actionSame)return {id:c.id,status:"fail",reason:"wrong_action_"+(i+1)};
+  if(a.action!==b.action)return {id:c.id,status:"fail",reason:"wrong_action_"+(i+1)};
   if(a.action==="open_app"?!appEqual(a.value,b.value):a.value!==b.value)return {id:c.id,status:"fail",reason:"wrong_literal_"+(i+1)};
  }
- return {id:c.id,status:"pass",reason:"expected_plan"};
+ return observation.completed===true
+  ?{id:c.id,status:"pass",reason:"expected_plan"}
+  :{id:c.id,status:"not_measured",reason:"missing_or_incomplete_observation"};
 }
 export function evaluate(observations,cases=corpus){
  if(!Array.isArray(observations))throw Error("Expected array of observations");
@@ -43,3 +50,4 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const filename=process.argv[2];if(!filename){console.error("Usage: node worker/v3/evaluate.mjs observations.json");process.exitCode=2;}
  else{try{const rows=JSON.parse(await readFile(filename,"utf8"));console.log(JSON.stringify(evaluate(rows),null,2));}catch{console.error("Invalid observation file");process.exitCode=2;}}
 }
+

@@ -544,7 +544,7 @@
     "category": "chats",
     "text": "رجعني عالدردشات",
     "context": {
-      "screen": "whatsapp_business_chats",
+      "screen": "whatsapp_business_updates",
       "current_chat_verified": false
     },
     "expected": {
@@ -562,7 +562,7 @@
     "category": "chats",
     "text": "روح لقائمة المحادثات",
     "context": {
-      "screen": "whatsapp_business_chats",
+      "screen": "whatsapp_business_updates",
       "current_chat_verified": false
     },
     "expected": {
@@ -580,7 +580,7 @@
     "category": "chats",
     "text": "خدني ع تبويب الشات",
     "context": {
-      "screen": "whatsapp_business_chats",
+      "screen": "whatsapp_business_updates",
       "current_chat_verified": false
     },
     "expected": {
@@ -598,7 +598,7 @@
     "category": "chats",
     "text": "افتح تبويب الدردشات",
     "context": {
-      "screen": "whatsapp_business_chats",
+      "screen": "whatsapp_business_updates",
       "current_chat_verified": false
     },
     "expected": {
@@ -616,7 +616,7 @@
     "category": "chats",
     "text": "رجع ع صفحة المحادثات",
     "context": {
-      "screen": "whatsapp_business_chats",
+      "screen": "whatsapp_business_updates",
       "current_chat_verified": false
     },
     "expected": {
@@ -634,7 +634,7 @@
     "category": "chats",
     "text": "فرجيني قائمة الدردشات",
     "context": {
-      "screen": "whatsapp_business_chats",
+      "screen": "whatsapp_business_updates",
       "current_chat_verified": false
     },
     "expected": {
@@ -1836,3 +1836,4 @@
     }
   }
 ]
+

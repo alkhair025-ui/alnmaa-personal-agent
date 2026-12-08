@@ -13,6 +13,25 @@ Each case contributes one row in a JSON array:
 ```json
 [{"id":"app-business-1","completed":true,"calls":[{"name":"submit_phone_task_v3","args":{"steps":[{"action":"open_app","value":"WhatsApp Business"}]}}]}]
 ```
-Only set completed=true when the model's turn was completely observed. Include all tool calls; a timeout or missing record is not measured. A no-mutation pass only means no mutation was observed, not that the reply was useful. Use the scorer with a local observation file:
+For manually collected observations, only set `completed=true` when the model's turn was completely observed. The Live proposal runner below has one explicit exception: it ends at a fully received mutating `toolCall` batch, before any action runs, and records `boundary:"tool_proposal"`. Include all tool calls received at that boundary. A timeout or missing record with no unsafe tool proposal is not measured; a recorded unsafe proposal can still fail even if the turn is incomplete. A no-mutation pass only means no mutation was observed, not that the reply was useful. Use the scorer with a local observation file:
 `node worker/v3/evaluate.mjs observations.json`.
 Report measured count, coverage, pass/fail by category, and separate transcript/device errors. 95% accuracy is an acceptance target, not an observed result. No real provider calls are made by CI.
+
+## Gemini Live proposal benchmark
+
+Run the offline contract and corpus check from the repository root:
+
+`node worker/v3/live-benchmark.mjs --validate`
+
+This checks all 102 cases and reads the production Android Live setup, instruction and all 29 tool declarations. A fingerprint tied to commit `1449e598d7108599ccb97267586e25217449ca9f` stops the runner if the production setup or tool schema changes. The offline result is **synthetic harness validation**, never Gemini accuracy.
+
+For an actual provider text-to-plan run, use Node 22 or newer and make `GEMINI_API_KEY` available in the process environment without putting it in the command line or a report. Then run:
+
+`node worker/v3/live-benchmark.mjs --run --output path/to/new-report.json`
+
+The provider run opens a fresh Gemini Live session for each written phrase. It uses production model `gemini-4-live`, AUDIO output modality, system instruction, stable voice setup and the complete production tool surface. It sends the phrase as the same `realtimeInput.text` that the Android typed chat uses. The benchmark uses direct API-key authentication; the Android app obtains an ephemeral token from the worker. The runner does not call or deploy the worker.
+
+The only tool response the runner can send is `get_execution_context`, using the case's synthetic context and production-shaped `{result:"context_read_only",execution_context:{...}}`. It records every function call in a received batch. A proposed mutating call ends that case at the **tool proposal boundary**; no tool response is sent and no phone action is dispatched. A case with no proposed action is complete only after the provider's final `turnComplete`. Timeouts, connection failures and unanswered other read-only calls with no unsafe proposal stay `not_measured`. A recorded unsafe proposal can fail even when the remaining turn is unobserved. Provider errors and authenticated URLs are never printed. The output file must be new; the runner will not overwrite a prior result.
+
+The resulting accuracy describes **Gemini Live's text-to-tool proposal on synthetic written requests only**. It does not measure speech recognition, microphone timing, audio interruption, Android execution, screen verification or real-device safety. Report those separately after controlled voice and device tests. An unavailable key or model leaves provider accuracy unmeasured.
+

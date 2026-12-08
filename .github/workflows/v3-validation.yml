@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,7 +26,7 @@ jobs:
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3AudioMetricsTest
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3BargeInTest
       - name: Test existing AI plan validation
-        run: node --test worker/worker.test.mjs worker/v3/evaluate.test.mjs
+        run: node --test worker/worker.test.mjs worker/v3/evaluate.test.mjs worker/v3/live-benchmark.test.mjs
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -31,3 +34,4 @@ jobs:
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Compile Android sources without publishing an APK
         run: gradle :app:compileDebugJavaWithJavac --no-daemon
+
