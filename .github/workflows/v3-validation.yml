@@ -1,7 +1,7 @@
 name: V3 independent validation
 on:
   push:
-    branches: [feature/v3-agent-core]
+    branches: [feature/v3-agent-core, feature/v3-audio-refactor]
   workflow_dispatch:
 permissions:
   contents: read
