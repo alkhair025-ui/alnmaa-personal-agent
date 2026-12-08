@@ -2,11 +2,13 @@ package com.alnmaa.agent;
 
 import java.util.ArrayDeque;
 
-/** In-memory transcript for the current live session. Never persisted or replayed. */
+/** Current chat bubbles; optional archive listener receives finalized messages before eviction. */
 final class LiveConversation {
  private static final int MAX_MESSAGES=40,MAX_CHARS=4000;
  private final ArrayDeque<Entry> entries=new ArrayDeque<>();
  private Entry draft;
+ private java.util.function.BiConsumer<Boolean,String> journal;
+ synchronized void setJournal(java.util.function.BiConsumer<Boolean,String> next){journal=next;}
  private static final class Entry {
   final boolean user;
   final StringBuilder text=new StringBuilder();
@@ -20,7 +22,10 @@ final class LiveConversation {
  }
  synchronized void message(boolean user,String text){finish();append(user,text);finish();}
  synchronized void finish(){
-  if(draft!=null&&draft.text.length()>0){entries.addLast(draft);while(entries.size()>MAX_MESSAGES)entries.removeFirst();}
+  if(draft!=null&&draft.text.length()>0){
+   if(journal!=null)journal.accept(draft.user,draft.text.toString());
+   entries.addLast(draft);while(entries.size()>MAX_MESSAGES)entries.removeFirst();
+  }
   draft=null;
  }
  synchronized void clear(){entries.clear();draft=null;}

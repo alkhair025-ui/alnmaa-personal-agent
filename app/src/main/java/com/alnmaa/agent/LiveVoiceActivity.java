@@ -16,7 +16,8 @@ import java.util.*;
 /** Native conversation-first surface. Service owns the visible, revocable Live session. */
 public final class LiveVoiceActivity extends Activity {
  private final Handler ui=new Handler(Looper.getMainLooper());
- private static final int SCREEN_REQUEST=46;
+ private static final int SCREEN_REQUEST=46,CHAT_EXPORT=49;
+ private String pendingExport="";
  private TextView state,latestAction,task,diagnostics,audioIndicator;
  private LinearLayout messages,taskCard;
  private ChatHistoryScroll historyScroll;
@@ -175,6 +176,8 @@ public final class LiveVoiceActivity extends Activity {
   LinearLayout header=row();header.setPadding(dp(16),dp(8),dp(16),dp(8));
   LinearLayout brand=column();brand.addView(strong("Alnmaa",23,ink));brand.addView(text("V"+installedVersion(),10,muted));state=text("جاهز",12,muted);state.setMaxLines(2);brand.addView(state);
   header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+  Button history=button("☰",false,this::showChatHistory);history.setContentDescription("الدردشات المحفوظة");header.addView(history,new LinearLayout.LayoutParams(dp(48),dp(44)));
+  Button fresh=button("+",false,this::newChat);fresh.setContentDescription("دردشة جديدة");header.addView(fresh,new LinearLayout.LayoutParams(dp(48),dp(44)));
   Button menu=button("⋯",false,this::showOptions);menu.setContentDescription("خيارات وإعدادات المساعد");header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(44)));
   root.addView(header,new LinearLayout.LayoutParams(-1,-2));
   View divider=new View(this);divider.setBackgroundColor(line);root.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
@@ -199,7 +202,7 @@ public final class LiveVoiceActivity extends Activity {
   send=button("↑",true,this::sendMessage);
   send.setTextSize(23);send.setContentDescription("إرسال الطلب المكتوب");weighted(controls,shareScreen);weighted(controls,voice);controls.addView(send,new LinearLayout.LayoutParams(dp(46),dp(46)));
   composer.addView(controls);audioIndicator=text("الميكروفون متوقف",12,muted);audioIndicator.setPadding(dp(8),dp(4),dp(8),dp(2));composer.addView(audioIndicator);bottom.addView(composer,new LinearLayout.LayoutParams(-1,-2));
-  TextView footer=text("جلسة مؤقتة • التنفيذ بحسب صلاحيات الهاتف",11,muted);footer.setGravity(Gravity.CENTER);gap(bottom,6);bottom.addView(footer);root.addView(bottom,new LinearLayout.LayoutParams(-1,-2));
+  TextView footer=text("التنفيذ بحسب صلاحيات الهاتف • سجل الدردشات من ☰",11,muted);footer.setGravity(Gravity.CENTER);gap(bottom,6);bottom.addView(footer);root.addView(bottom,new LinearLayout.LayoutParams(-1,-2));
   root.setFocusableInTouchMode(true);setContentView(root);root.requestFocus();
   root.requestApplyInsets();renderMessages(LiveVoiceService.conversationMessages());
   bound=bindService(new Intent(this,LiveVoiceService.class),chatConnection,Context.BIND_AUTO_CREATE);
@@ -235,6 +238,47 @@ public final class LiveVoiceActivity extends Activity {
     }).show();
   }else if(LiveVoiceService.showFloating())finish();
   else Toast.makeText(this,"تعذر إظهار اللوحة.",Toast.LENGTH_SHORT).show();
+ }
+ private void newChat(){
+  pendingText="";pendingScreenUntil=0;pendingLaunch=false;shortcutConsumed=true;
+  LiveVoiceService.newConversation();typed.setText("");renderMessages(LiveVoiceService.conversationMessages());historyScroll.followLatest();
+ }
+ private void showChatHistory(){
+  if(isFinishing()||isDestroyed())return;
+  LinearLayout content=column();content.setPadding(dp(16),dp(8),dp(16),dp(12));
+  Switch save=new Switch(this);save.setText("حفظ الدردشات على الهاتف");save.setChecked(V3ChatArchive.enabled(this));
+  content.addView(save);content.addView(text("الحفظ المشفّر يبدأ مع الدردشة التالية. يحفظ نص الكلام المفرّغ والردود ونتائج التنفيذ والتوقيت. لا يحفظ الصوت أو صور الشاشة. تجنّب إدخال بيانات خاصة. الحفظ اختياري، والمشاركة بموافقتك فقط.",13,muted));
+  save.setOnCheckedChangeListener((v,on)->{V3ChatArchive.setEnabled(this,on);Toast.makeText(this,"ينطبق على الدردشة التالية.",Toast.LENGTH_SHORT).show();});
+  String warning=V3ChatArchive.status();if(!warning.isEmpty())content.addView(text(warning,13,ink));
+  LinearLayout rows=column();content.addView(rows);rows.addView(text("جارٍ قراءة السجل…",13,muted));
+  ScrollView scroll=new ScrollView(this);scroll.addView(content);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("الدردشات المحفوظة").setView(scroll).setPositiveButton("تم",null).create();dialog.show();
+  V3ChatArchive.list(this,items->{if(!dialog.isShowing()||isFinishing()||isDestroyed())return;rows.removeAllViews();
+   if(items.isEmpty())rows.addView(text("لا توجد دردشات محفوظة بعد.",14,muted));
+   for(V3ChatArchive.Summary item:items){Button b=button(item.label(),false,()->{dialog.dismiss();openSavedChat(item);});rows.addView(b);gap(rows,5);}
+  });
+ }
+ private void openSavedChat(V3ChatArchive.Summary item){
+  V3ChatArchive.report(this,item.id,report->{if(isFinishing()||isDestroyed())return;
+   if(report.isEmpty()){Toast.makeText(this,"تعذر قراءة الدردشة.",Toast.LENGTH_SHORT).show();return;}
+   TextView body=text(report,14,ink);body.setTextIsSelectable(true);body.setPadding(dp(12),dp(8),dp(12),dp(8));ScrollView scroll=new ScrollView(this);scroll.addView(body);
+   AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(item.title).setView(scroll).setPositiveButton("مشاركة التقرير",(d,w)->shareChatReport(report)).setNegativeButton("إغلاق",null);
+   if(!item.id.equals(LiveVoiceService.activeArchiveId()))b.setNeutralButton("حذف",(d,w)->new AlertDialog.Builder(this).setTitle("حذف الدردشة؟").setMessage("سيُحذف السجل المحلي لهذه الدردشة نهائياً.").setNegativeButton("إلغاء",null).setPositiveButton("حذف",(dd,ww)->{if(item.id.equals(LiveVoiceService.activeArchiveId()))return;V3ChatArchive.delete(this,item.id,ok->{Toast.makeText(this,ok?"تم حذف الدردشة":"تعذر حذفها",Toast.LENGTH_SHORT).show();});}).show());
+   b.show();
+  });
+ }
+ private void shareChatReport(String report){
+  new AlertDialog.Builder(this).setTitle("مشاركة الدردشة والتشخيص").setMessage("قد يتضمن التقرير كلامك وأسماء أشخاص ونصوص رسائل. راجعه قبل المشاركة. لا تُرسل أي بيانات تلقائياً.")
+   .setNegativeButton("إلغاء",null).setPositiveButton("مشاركة نص",(d,w)->{
+    if(report.length()>120000){saveChatReport(report);return;}
+    Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Alnmaa Agent — chat QA").putExtra(Intent.EXTRA_TEXT,report);
+    try{startActivity(Intent.createChooser(share,"مشاركة التقرير"));}catch(RuntimeException e){saveChatReport(report);}
+   }).setNeutralButton("حفظ ملف",(d,w)->saveChatReport(report)).show();
+ }
+ private void saveChatReport(String report){
+  pendingExport=report;
+  Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"alnmaa-chat-qa-"+System.currentTimeMillis()+".txt");
+  try{startActivityForResult(intent,CHAT_EXPORT);}catch(RuntimeException e){pendingExport="";Toast.makeText(this,"تعذر فتح مكان الحفظ.",Toast.LENGTH_SHORT).show();}
  }
  private void showOptions(){
   LinearLayout content=column();content.setPadding(dp(18),dp(12),dp(18),dp(18));
@@ -281,6 +325,9 @@ public final class LiveVoiceActivity extends Activity {
  }
  @Override protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);
+  if(request==CHAT_EXPORT){String report=pendingExport;pendingExport="";if(result==RESULT_OK&&data!=null&&data.getData()!=null&&!report.isEmpty()){
+   android.net.Uri uri=data.getData();new Thread(()->{boolean ok=false;try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"w")){if(out!=null){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));ok=true;}}catch(Exception ignored){}boolean saved=ok;runOnUiThread(()->Toast.makeText(this,saved?"تم حفظ التقرير":"تعذر حفظ التقرير",Toast.LENGTH_SHORT).show());},"chat-report-export").start();
+  }return;}
   if(request!=SCREEN_REQUEST||result!=RESULT_OK||data==null)return;
   Intent command=LiveVoiceService.screenIntent(this,data);
   if(command==null){Toast.makeText(this,"ابدأ المحادثة قبل مشاركة الشاشة.",Toast.LENGTH_SHORT).show();return;}

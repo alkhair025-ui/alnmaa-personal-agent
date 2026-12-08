@@ -16,7 +16,7 @@ import okio.ByteString;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** User-started, visible live microphone session. Transcripts exist only in session memory. */
+/** User-started visible Live session. Chat history is optional, local and encrypted. */
 public final class LiveVoiceService extends Service {
  static final String START="com.alnmaa.agent.LIVE_START",STOP="com.alnmaa.agent.LIVE_STOP";
  static final String CHANNEL="alnmaa_live",ERROR_CHANNEL="alnmaa_live_status";
@@ -24,6 +24,14 @@ public final class LiveVoiceService extends Service {
  private volatile boolean textOnly=false;
  private boolean textAwaiting=false;
  private boolean chatBound=false;
+ private V3ChatArchive archive;
+ static String activeArchiveId(){LiveVoiceService s=instance;return s!=null&&s.active&&s.archive!=null?s.sessionNonce:"";}
+ static void newConversation(){LiveVoiceService s=instance;if(s!=null&&s.active)s.end("بدأت دردشة جديدة.",false);conversation.clear();}
+ private void closeArchive(String reason){
+  conversation.finish();qaTrace.finish();
+  if(archive!=null){archive.record("diagnostics",voiceStatus()+"\\n"+screenStatus());archive.record("session_end",reason);}
+  conversation.setJournal(null);actionHistory.setJournal(null);qaTrace.setJournal(null);archive=null;
+ }
  /** Only the visible chat may switch off Live and keep the conversation. Notification stop still ends everything. */
  static boolean returnToText(){
   LiveVoiceService service=instance;
@@ -69,6 +77,9 @@ public final class LiveVoiceService extends Service {
   stableVoice=true; // V2.1.9: prioritize half-duplex stability.
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;sentTurns=0;sentAudioFrames=0;blockedFrames=0;recordedFrames=0;micLevel=0;peakMicLevel=0;inputTranscriptions=0;receivedAudioBytes=0;playedAudioBytes=0;micSilenced=false;invalidServerMessages=0;
   qaTrace.clear();localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();
+  archive=V3ChatArchive.begin(this,sessionNonce,textOnly?"typed":"voice");
+  V3ChatArchive journal=archive;
+  if(journal!=null){conversation.setJournal((user,text)->journal.record(user?"user":"assistant",text));actionHistory.setJournal((id,name,result)->journal.record("action_receipt",id+" | "+name+" | "+result));qaTrace.setJournal(text->journal.record("timing",text));}
  }
  private volatile LiveScreenCapture screen;
  private volatile String lastScreenStop="";
@@ -1077,6 +1088,7 @@ public final class LiveVoiceService extends Service {
    }
    if(!actionHistory.reserve(id,name)){end("انتهى حد إجراءات الجلسة؛ ابدأ جلسة جديدة.",false);return;}
    JSONObject args=call.optJSONObject("args");
+   if(archive!=null)archive.tool(id,name,args);
    // stop_session is checked against the current explicit request below.
    boolean readOnly="inspect_current_screen".equals(name)||"get_device_time".equals(name)||"recent_action_receipts".equals(name)||"recipient_review_status".equals(name)
      ||"get_media_volume".equals(name)||"get_battery_status".equals(name)||"get_execution_context".equals(name);
@@ -1482,6 +1494,7 @@ public final class LiveVoiceService extends Service {
   boolean failedDuringSetup=!ready;
   ready=false;
   textAwaiting=false;lastDisconnect=message;reconnectCount++;
+  if(archive!=null)archive.record("connection_retry",message);
   qaTrace.interrupted();conversation.finish();++epoch;WebSocket ws=socket;socket=null;if(ws!=null)ws.cancel();stopAudio();
   // A rejected or stale resumption handle must not trap all retries in the same failed setup.
   if(failedDuringSetup&&!resumeHandle.isEmpty()&&!resumeFallbackUsed&&failures>=1){
@@ -1495,6 +1508,7 @@ public final class LiveVoiceService extends Service {
   cancelSequence();
   revokeNavigation();revokeRecipientTasks();
   if(floating!=null)floating.hide();
+  if(active)closeArchive(message);
   boolean wasText=textOnly;textAwaiting=false;textOnly=false;
   active=false;stopScreen(false);running=false;ready=false;++epoch;state=message;lastUserText="";lastAssistantText="";if(error)conversation.finish();else conversation.clear();clearTask();resumeHandle="";transcript.setLength(0);actionHistory.clear();executionMemory.clear();
   main.removeCallbacksAndMessages(null);WebSocket ws=socket;socket=null;if(ws!=null)ws.cancel();stopAudio();
@@ -1509,7 +1523,7 @@ public final class LiveVoiceService extends Service {
   revokeNavigation();revokeRecipientTasks();
   if(floating!=null)floating.hide();
   if(active)state="تم إيقاف المحادثة.";
-  if(instance==this){instance=null;conversation.finish();actionHistory.clear();}lastUserText="";lastAssistantText="";
+  if(instance==this){if(archive!=null)closeArchive("service_destroyed");instance=null;conversation.finish();actionHistory.clear();}lastUserText="";lastAssistantText="";
   active=false;stopScreen(false);running=false;ready=false;++epoch;clearTask();main.removeCallbacksAndMessages(null);
   if(socket!=null){socket.cancel();socket=null;}stopAudio();network.shutdownNow();http.dispatcher().cancelAll();
   if(screenOff!=null)try{unregisterReceiver(screenOff);}catch(Exception ignored){}

@@ -6,6 +6,8 @@ final class LiveQaTrace {
  private static final int MAX=12,VOICE_RMS=280;
  private final ArrayDeque<Sample> history=new ArrayDeque<>();
  private Sample current;
+ private java.util.function.Consumer<String> journal;
+ synchronized void setJournal(java.util.function.Consumer<String> next){journal=next;}
  private static final class Sample {
   String source="voice",id="",action="",result="";
   long lastVoice=-1,firstText=-1,start=-1,end=-1;
@@ -40,7 +42,9 @@ final class LiveQaTrace {
  synchronized void note(String result){sample().result=result;}
  synchronized void finish(){
   if(current==null)return;
-  current.finished=true;history.addLast(current);
+  current.finished=true;
+  if(journal!=null)journal.accept(line(current));
+  history.addLast(current);
   while(history.size()>MAX)history.removeFirst();current=null;
  }
  synchronized void interrupted(){

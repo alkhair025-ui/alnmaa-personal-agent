@@ -12,16 +12,21 @@ final class LiveActionHistory {
  }
  private final Map<String,Receipt> calls=new LinkedHashMap<>();
  private final ArrayDeque<Receipt> recent=new ArrayDeque<>();
+ interface Journal {void event(String id,String name,String result);}
+ private Journal journal;
+ synchronized void setJournal(Journal next){journal=next;}
  synchronized Receipt find(String id){return calls.get(id);}
  synchronized boolean reserve(String id,String name){
   if(calls.containsKey(id)||calls.size()>=MAX_CALLS)return false;
-  calls.put(id,new Receipt(name,"outcome_unknown_do_not_retry"));return true;
+  calls.put(id,new Receipt(name,"outcome_unknown_do_not_retry"));
+  if(journal!=null)journal.event(id,name,"reserved_not_yet_verified");return true;
  }
  synchronized void finish(String id,String result){
   Receipt before=calls.get(id);
   if(before==null)return;
   Receipt receipt=new Receipt(before.name,result);
   calls.put(id,receipt);
+  if(journal!=null)journal.event(id,receipt.name,result);
   recent.remove(before);
   if(!actionLabel(receipt.name).isEmpty()&&!Arrays.asList("local_command_no_spoken_reply","not_executed_parallel_step","explicit_stop_required").contains(result)){
    recent.addLast(receipt);
