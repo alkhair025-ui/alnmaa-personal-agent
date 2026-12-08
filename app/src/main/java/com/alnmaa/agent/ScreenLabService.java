@@ -28,6 +28,7 @@ public class ScreenLabService extends AccessibilityService {
  private long previewTicket=-1;
  private V4TabPilot pendingV4Tab;
  private V4ChatPilot pendingV4Chat;
+ private V4NavigationPilot pendingV4Navigation;
  private final byte[] indexedDraftKey=new byte[32];
  private TextView status;
  private WindowManager wm;
@@ -84,6 +85,7 @@ public class ScreenLabService extends AccessibilityService {
   clearMarkedPreview();previewTicket=-1;
   if(pendingV4Tab!=null){pendingV4Tab.cancel();pendingV4Tab=null;}
   if(pendingV4Chat!=null){pendingV4Chat.cancel();pendingV4Chat=null;}
+  if(pendingV4Navigation!=null){pendingV4Navigation.cancel();pendingV4Navigation=null;}
   Arrays.fill(indexedDraftKey,(byte)0);
   forgetDraft();
   clearAttachment();
@@ -1464,19 +1466,15 @@ public class ScreenLabService extends AccessibilityService {
      if(!calculator())return reviewVisibleTarget(r,value,liveId,callId);
      return "button_not_found_or_requires_review";
     }
-    // Re-resolve the exact node in the selected package immediately before clicking.
+    if(!calculator())return reviewVisibleTarget(r,value,liveId,callId);
+    // Keep calculator arithmetic controls in their existing path.
     if(!directAllowed(liveId))return "navigation_scope_required";
     boolean ok=verifiedClick(matches.get(0));
     if(status!=null)status.setText(ok?"طُلب الضغط على الزر — تحقق من الشاشة":"تغير الزر أو تعذر الضغط");
     return ok?"navigation_click_requested_not_verified":"navigation_control_changed";
    }
    if("scroll".equals(operation)&&LiveNavigationPolicy.scrollDirection(value)){
-    List<int[]> paths=new ArrayList<>();
-    collectScrollable(r,new int[0],paths,new int[]{0});
-    if(paths.size()!=1)return paths.isEmpty()?"scroll_control_not_found":"scroll_control_ambiguous";
-    boolean ok=verifiedScroll(paths.get(0),value,liveId);
-    if(status!=null)status.setText(ok?"طُلب تمرير الصفحة — تحقق من الشاشة":"تعذر تمرير الصفحة");
-    return ok?"navigation_scroll_requested_not_verified":"navigation_control_changed";
+    return scrollIndexed(r,value,liveId,callId);
    }
    return "navigation_operation_unsupported";
   }finally{r.recycle();}
@@ -1545,6 +1543,7 @@ public class ScreenLabService extends AccessibilityService {
   if("visible_target_not_found".equals(result)&&attempt<4){
    h.postDelayed(()->finishTelegramSaved(request,pkg,scope,callId,attempt+1),250);return;
   }
+  if(V4NavigationPilot.PENDING.equals(result)){LiveVoiceService.reportNavigationReview(scope,callId,result);return;}
   if(!"visible_target_review_required".equals(result))planBusy=false;
   if(!"visible_target_review_required".equals(result)){
    String message="visible_target_click_requested_not_verified".equals(result)?"طلبت فتح الرسائل المحفوظة.":"تعذّر العثور على الرسائل المحفوظة في القائمة.";
@@ -1688,6 +1687,8 @@ public class ScreenLabService extends AccessibilityService {
   try{
    if(!directAllowed(liveId)||!pkg.equals(target)||!header.equals(whatsappHeader(fresh,pkg)))return "navigation_control_changed";
    if(chatOnly)return clickIndexedChat(fresh,pkg,requested,item,liveId,callId,false);
+   if(!item.chatTitle&&item.score==0&&LiveVisibleTargets.normalize(requested).equals(LiveVisibleTargets.normalize(item.label)))
+    return clickIndexedNavigation(fresh,pkg,requested,item,liveId,callId);
    boolean clicked=LiveVisibleTargets.click(fresh,pkg,requested,item);
    if(clicked&&item.chatTitle){forgetDraft();checkChatWindow(++serial,pkg,item.label,liveId,callId,0,null);}
    return clicked?"visible_target_click_requested_not_verified":"navigation_control_changed";
@@ -1770,37 +1771,125 @@ public class ScreenLabService extends AccessibilityService {
   LiveVoiceService.reportNavigationReview(liveId,callId,ok?"visible_target_click_requested_not_verified":"navigation_control_changed");
   if(ok&&item.chatTitle)checkChatWindow(id,pkg,item.label,liveId,callId,0,requested);
  }
- private void collectScrollable(AccessibilityNodeInfo node,int[] path,List<int[]> out,int[] budget){
-  if(budget[0]++>=MAX_NODES||path.length>16||out.size()>1||blocked(node)||!node.isVisibleToUser())return;
-  if(node.isEnabled()&&node.isScrollable()){
-   out.add(path);return; // prefer the outermost visible scroll container
+ /** Shared local indexed navigation, no app-specific executor. */
+ private boolean navigationPilotAllowed(String scope,String pkg){
+  return directAllowed(scope)&&pkg.equals(target)&&!planBusy&&!voicePending&&pendingV4Navigation==null;
+ }
+ private V4ScreenIndex.Element navigationProjection(LiveVisibleTargets.Target item){
+  if(item==null||item.chatTitle||item.score!=0)return null;
+  android.graphics.Rect b=item.bounds;
+  return new V4ScreenIndex.Element(item.path,item.window,V4NavigationPilot.CONTROL,item.id,item.cls,b.left,b.top,b.right,b.bottom,V4ScreenIndex.CLICK);
+ }
+ private String clickIndexedNavigation(AccessibilityNodeInfo tree,String pkg,String requested,LiveVisibleTargets.Target item,String scope,String id){
+  if(!navigationPilotAllowed(scope,pkg)||!LiveVisibleTargets.permittedLabel(requested))return "navigation_control_changed";
+  V4NavigationPilot pilot=new V4NavigationPilot(id,pkg,V4ScreenIndex.CLICK,()->directAllowed(scope)&&pkg.equals(target),SystemClock.elapsedRealtime());
+  if(!pilot.offer(navigationProjection(item),SystemClock.elapsedRealtime())){pilot.cancel();return "navigation_control_changed";}
+  LiveScreenEvidence before=LiveScreenEvidence.capture(tree,"");
+  try{
+   boolean accepted=LiveVisibleTargets.clickV4Navigation(tree,pkg,requested,item,fresh->
+    navigationPilotAllowed(scope,pkg)&&pilot.dispatch(navigationProjection(fresh),SystemClock.elapsedRealtime()));
+   if(!accepted){pilot.cancel();return "navigation_control_changed";}
+   return observeNavigation(pilot,before,pkg,scope,id);
+  }catch(RuntimeException ex){pilot.cancel();return "navigation_control_changed";}
+ }
+ private static final class ScrollTarget {
+  final V4ScreenIndex.Element element;final int androidAction;
+  ScrollTarget(V4ScreenIndex.Element e,int action){element=e;androidAction=action;}
+  boolean same(ScrollTarget b){return b!=null&&androidAction==b.androidAction&&element.same(b.element);}
+ }
+ private static final class ScrollScan {
+  final List<ScrollTarget> matches=new ArrayList<>();int visited;boolean complete=true;
+  ScrollTarget unique(){return complete&&matches.size()==1?matches.get(0):null;}
+ }
+ private ScrollTarget scrollTarget(AccessibilityNodeInfo node,int[] path,int window,String pkg,String direction){
+  if(node==null||node.getWindowId()!=window||node.getPackageName()==null||!pkg.contentEquals(node.getPackageName())||
+     blocked(node)||!node.isVisibleToUser()||!node.isEnabled()||!node.isScrollable())return null;
+  boolean down="down".equals(direction);
+  int actual=down?AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId():AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.getId();
+  int fallback=down?AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+  String cls=String.valueOf(node.getClassName());
+  boolean verticalFallback=cls.endsWith("ScrollView")&&!cls.endsWith("HorizontalScrollView");
+  boolean found=false,foundFallback=false;
+  for(AccessibilityNodeInfo.AccessibilityAction action:node.getActionList()){
+   if(action.getId()==actual)found=true;
+   if(action.getId()==fallback)foundFallback=true;
   }
-  for(int i=0;i<node.getChildCount()&&budget[0]<MAX_NODES&&out.size()<=1;i++){
-   AccessibilityNodeInfo child=node.getChild(i);if(child==null)continue;
+  if(!found){if(!verticalFallback||!foundFallback)return null;actual=fallback;}
+  android.graphics.Rect b=new android.graphics.Rect();node.getBoundsInScreen(b);
+  if(b.isEmpty())return null;
+  return new ScrollTarget(new V4ScreenIndex.Element(path,window,V4NavigationPilot.SCROLL,node.getViewIdResourceName(),cls,
+   b.left,b.top,b.right,b.bottom,down?V4ScreenIndex.SCROLL_FORWARD:V4ScreenIndex.SCROLL_BACKWARD),actual);
+ }
+ private void collectVerticalScroll(AccessibilityNodeInfo node,int[] path,int window,String pkg,String direction,ScrollScan scan){
+  if(!scan.complete||scan.matches.size()>1)return;
+  if(++scan.visited>MAX_NODES||path.length>16){scan.complete=false;return;}
+  if(blocked(node)||!node.isVisibleToUser())return;
+  if(node.getWindowId()!=window||node.getPackageName()==null||!pkg.contentEquals(node.getPackageName())){scan.complete=false;return;}
+  if(node.isScrollable()){
+   ScrollTarget t=scrollTarget(node,path,window,pkg,direction);
+   if(t!=null)scan.matches.add(t);
+   return;
+  }
+  for(int i=0;i<node.getChildCount()&&scan.complete&&scan.matches.size()<=1;i++){
+   AccessibilityNodeInfo child=node.getChild(i);if(child==null){scan.complete=false;break;}
    int[] next=Arrays.copyOf(path,path.length+1);next[path.length]=i;
-   try{collectScrollable(child,next,out,budget);}finally{child.recycle();}
+   try{collectVerticalScroll(child,next,window,pkg,direction,scan);}finally{child.recycle();}
   }
  }
- private boolean verifiedScroll(int[] path,String direction,String liveId){
-  if(!directAllowed(liveId))return false;
-  AccessibilityNodeInfo node=root();if(node==null)return false;
+ private ScrollScan scrollScan(AccessibilityNodeInfo tree,String pkg,String direction){
+  ScrollScan scan=new ScrollScan();
+  if(tree==null){scan.complete=false;return scan;}
+  collectVerticalScroll(tree,new int[0],tree.getWindowId(),pkg,direction,scan);
+  return scan;
+ }
+ private String scrollIndexed(AccessibilityNodeInfo shown,String direction,String scope,String id){
+  String pkg=target;
+  if(!navigationPilotAllowed(scope,pkg)||!LiveNavigationPolicy.scrollDirection(direction))return "navigation_control_changed";
+  ScrollScan initial=scrollScan(shown,pkg,direction);
+  if(!initial.complete)return "visible_target_scan_incomplete";
+  ScrollTarget original=initial.unique();
+  if(original==null)return initial.matches.isEmpty()?"scroll_control_not_found":"scroll_control_ambiguous";
+  V4NavigationPilot pilot=new V4NavigationPilot(id,pkg,original.element.actions,()->directAllowed(scope)&&pkg.equals(target),SystemClock.elapsedRealtime());
+  if(!pilot.offer(original.element,SystemClock.elapsedRealtime())){pilot.cancel();return "navigation_control_changed";}
+  AccessibilityNodeInfo tree=root(),node=null;
+  if(tree==null){pilot.cancel();return "navigation_control_changed";}
   try{
-   for(int index:path){
-    if(blocked(node))return false;
-    AccessibilityNodeInfo child=node.getChild(index);node.recycle();node=child;
-    if(node==null)return false;
+   ScrollTarget fresh=scrollScan(tree,pkg,direction).unique();
+   if(!original.same(fresh)){pilot.cancel();return "navigation_control_changed";}
+   node=AccessibilityNodeInfo.obtain(tree);
+   for(int child:fresh.element.path()){
+    if(node==null||!attachmentSafe(node,tree,pkg)){pilot.cancel();return "navigation_control_changed";}
+    AccessibilityNodeInfo next=node.getChild(child);node.recycle();node=next;
    }
-   if(blocked(node)||!node.isVisibleToUser()||!node.isEnabled()||!node.isScrollable()||!directAllowed(liveId))return false;
-   int action="down".equals(direction)?AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId():AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.getId();
-   for(AccessibilityNodeInfo.AccessibilityAction a:node.getActionList())if(a.getId()==action)return node.performAction(action);
-   // Forward/backward may be horizontal; do not guess the axis of a generic container.
-   String cls=String.valueOf(node.getClassName());
-   if(!cls.endsWith("ScrollView")||cls.endsWith("HorizontalScrollView"))return false;
-   int fallback="down".equals(direction)?AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
-   for(AccessibilityNodeInfo.AccessibilityAction a:node.getActionList())if(a.getId()==fallback)return node.performAction(fallback);
-   return false;
-  }catch(RuntimeException ignored){return false;}
-  finally{if(node!=null)node.recycle();}
+   if(node==null||!node.refresh()){pilot.cancel();return "navigation_control_changed";}
+   LiveScreenEvidence before=LiveScreenEvidence.capture(tree,"");
+   ScrollTarget current=scrollTarget(node,fresh.element.path(),tree.getWindowId(),pkg,direction);
+   if(!fresh.same(current)||!navigationPilotAllowed(scope,pkg)||!pilot.dispatch(current.element,SystemClock.elapsedRealtime())||
+      !node.performAction(current.androidAction)){pilot.cancel();return "navigation_control_changed";}
+   return observeNavigation(pilot,before,pkg,scope,id);
+  }catch(RuntimeException ex){pilot.cancel();return "navigation_control_changed";}
+  finally{if(node!=null)node.recycle();tree.recycle();}
+ }
+ private String observeNavigation(V4NavigationPilot pilot,LiveScreenEvidence before,String pkg,String scope,String id){
+  pendingV4Navigation=pilot;planBusy=true;long action=++serial;
+  h.postDelayed(()->verifyNavigationObservation(action,pilot,before,pkg,scope,id,0),180);
+  return V4NavigationPilot.PENDING;
+ }
+ private void verifyNavigationObservation(long action,V4NavigationPilot pilot,LiveScreenEvidence before,String pkg,String scope,String id,int attempt){
+  if(pendingV4Navigation!=pilot)return;
+  if(action!=serial||!pkg.equals(target)||!directAllowed(scope)){
+   pilot.cancel();if(pendingV4Navigation==pilot){pendingV4Navigation=null;planBusy=false;}return;
+  }
+  AccessibilityNodeInfo tree=root();LiveScreenEvidence after=null;
+  if(tree!=null)try{after=LiveScreenEvidence.capture(tree,"");}catch(RuntimeException ignored){}finally{tree.recycle();}
+  if(pendingV4Navigation!=pilot)return;
+  String layout=LiveScreenEvidence.compare(before,after);
+  if(!V4NavigationPilot.CHANGED.equals(V4NavigationPilot.observationCode(layout))&&attempt<2){
+   h.postDelayed(()->verifyNavigationObservation(action,pilot,before,pkg,scope,id,attempt+1),180);return;
+  }
+  String result=pilot.finish(layout,SystemClock.elapsedRealtime());
+  pendingV4Navigation=null;planBusy=false;
+  LiveVoiceService.reportNavigationReview(scope,id,result);
  }
  /** Live can request one locally matched button in a user-selected, timed lab session.
   * The model cannot inspect the accessibility tree or execute the click itself. */

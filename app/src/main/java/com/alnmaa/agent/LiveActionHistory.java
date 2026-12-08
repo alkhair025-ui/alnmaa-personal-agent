@@ -200,6 +200,10 @@ final class LiveActionHistory {
   if(result.equals("draft_field_scan_incomplete")||result.equals("draft_field_unavailable")||result.equals("draft_write_unavailable"))return "تعذر الوصول إلى حقل الكتابة";
   if(result.equals("invalid_draft"))return "النص فارغ أو يتجاوز الحد المسموح";
   if(result.equals("navigation_click_requested_not_verified"))return "طلب الضغط مقبول؛ تحقق من الشاشة";
+  if(result.equals("v4_navigation_requested_not_verified"))return "طُلب الإجراء؛ جارٍ فحص الشاشة";
+  if(result.equals("v4_navigation_layout_changed_not_verified"))return "تغيرت الشاشة بعد الإجراء؛ الهدف غير مؤكد";
+  if(result.equals("v4_navigation_layout_unchanged_not_verified"))return "لم يُرصد تغير في بنية الشاشة؛ النتيجة غير مؤكدة";
+  if(result.equals("v4_navigation_observation_unavailable"))return "طُلب الإجراء؛ تعذر فحص النتيجة";
   if(result.equals("navigation_scroll_requested_not_verified"))return "طلب التمرير مقبول؛ تحقق من الشاشة";
   if(result.equals("navigation_control_changed"))return "تغيّر العنصر أو تعذر التنفيذ";
   if(result.equals("button_not_found_or_requires_review"))return "الزر غير مطابق أو يحتاج مراجعة";

@@ -556,8 +556,8 @@ public final class LiveVoiceService extends Service {
   if(scope==null||!scope.equals(navigationSessionId())||callId==null)return;
   LiveActionHistory.Receipt old=actionHistory.find(callId);
   if(old==null)return;
-  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name))&&
-    Arrays.asList("visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified",V4ChatPilot.PENDING,"navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
+  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name))&&
+    Arrays.asList(V4NavigationPilot.PENDING,"visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified",V4ChatPilot.PENDING,"navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
   boolean draft="live_write_draft".equals(old.name)&&"draft_hint_review_required".equals(old.result);
   boolean sent=("send_written_draft".equals(old.name)||"send_current_draft".equals(old.name))&&Arrays.asList("send_requested_not_verified","send_button_waiting").contains(old.result);
   boolean attachment=("attachment_send".equals(old.name)&&"attachment_send_pending".equals(old.result))||("prepare_attachment".equals(old.name)&&"attachment_picker_pending".equals(old.result));
@@ -1651,6 +1651,10 @@ public final class LiveVoiceService extends Service {
     String outcome=response.optString("result");
     if("conversation_not_action".equals(outcome)){
      if(context==null)context=executionContext();response.put("execution_context",context);continue;
+    }
+    if(V4NavigationPilot.terminal(outcome)){
+     response.put("terminal",true).put("requires_new_user_request",true).put("next_action","The navigation action may already have occurred. Do not repeat it or claim that the goal was verified. Wait for the next user request.");
+     continue;
     }
     if(Arrays.asList("explicit_command_required","fresh_utterance_required","chat_name_not_in_current_request","draft_text_not_in_current_request","compound_send_requires_complete_plan","compound_send_unconfirmed","compound_input_not_complete","chat_input_not_complete","whatsapp_account_mismatch","not_executed_parallel_step","v3_plan_unsupported_or_not_authorized","send_explicit_verified_draft_required").contains(outcome)){
      response.put("terminal",true).put("requires_new_user_request",true).put("next_action","Do not retry or switch tools for this request. Wait for new user input.");

@@ -270,6 +270,16 @@ final class LiveVisibleTargets {
   if(scan.unique()==null)return false;
   return clickMatched(root,pkg,scan,expected,beforeClick);
  }
+ /** Preserve unique exact local label resolution and bind the fresh
+  * resolved node to a V4 ticket. No generic index exposed to the model. */
+ static boolean clickV4Navigation(AccessibilityNodeInfo root,String pkg,String requested,Target expected,
+                                   java.util.function.Predicate<Target> beforeClick){
+  if(expected==null||expected.chatTitle||expected.score!=0||beforeClick==null||
+     !normalize(requested).equals(normalize(expected.label)))return false;
+  Result scan=findExact(root,pkg,requested,false);
+  if(scan.unique()==null||!expected.same(scan.unique()))return false;
+  return clickMatched(root,pkg,scan,expected,beforeClick);
+ }
  private static boolean clickMatched(AccessibilityNodeInfo root,String pkg,Result scan,Target expected){
   return clickMatched(root,pkg,scan,expected,null);
  }
@@ -288,6 +298,10 @@ final class LiveVisibleTargets {
    if(beforeClick!=null&&!n.refresh())return false;
    if(!safe(n,pkg)||!clickable(n)||!allowedAncestor(n)||n.getWindowId()!=fresh.window||
       !Objects.equals(fresh.id,n.getViewIdResourceName())||!fresh.cls.equals(String.valueOf(n.getClassName())))return false;
+   if(beforeClick!=null&&!fresh.chatTitle){
+    Target stillUnique=findExact(root,pkg,fresh.label,false).unique();
+    if(stillUnique==null||!fresh.same(stillUnique))return false;
+   }
    Rect b=new Rect();n.getBoundsInScreen(b);
    return fresh.bounds.equals(b)&&(!fresh.chatTitle||oneChatTitle(n,pkg,fresh.label))&&
      (beforeClick==null||beforeClick.test(fresh))&&n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
