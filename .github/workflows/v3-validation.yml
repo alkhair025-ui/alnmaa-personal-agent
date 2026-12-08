@@ -20,7 +20,7 @@ jobs:
       - name: Test pure V3 contracts (no APK)
         run: |
           mkdir -p /tmp/v3-contracts
-          javac -encoding UTF-8 -d /tmp/v3-contracts app/src/main/java/com/alnmaa/agent/v3/V3TaskPlan.java app/src/main/java/com/alnmaa/agent/v3/V3TaskEngine.java tests/V3TaskEngineTest.java app/src/main/java/com/alnmaa/agent/LiveConversation.java app/src/main/java/com/alnmaa/agent/V3HistoryContext.java tests/V3HistoryContextTest.java app/src/main/java/com/alnmaa/agent/V3AudioMetrics.java tests/V3AudioMetricsTest.java app/src/main/java/com/alnmaa/agent/V3BargeIn.java tests/V3BargeInTest.java app/src/main/java/com/alnmaa/agent/v3/V3LegacyPlan.java tests/V3LegacyPlanTest.java app/src/main/java/com/alnmaa/agent/LiveTurnGate.java tests/LiveTurnGateTest.java app/src/main/java/com/alnmaa/agent/V3ScreenEvidence.java tests/V3ScreenEvidenceTest.java app/src/main/java/com/alnmaa/agent/V3ChatIdentity.java tests/V3ChatIdentityTest.java
+          javac -encoding UTF-8 -d /tmp/v3-contracts app/src/main/java/com/alnmaa/agent/v3/V3TaskPlan.java app/src/main/java/com/alnmaa/agent/v3/V3TaskEngine.java tests/V3TaskEngineTest.java app/src/main/java/com/alnmaa/agent/LiveConversation.java app/src/main/java/com/alnmaa/agent/V3HistoryContext.java tests/V3HistoryContextTest.java app/src/main/java/com/alnmaa/agent/V3AudioMetrics.java tests/V3AudioMetricsTest.java app/src/main/java/com/alnmaa/agent/V3BargeIn.java tests/V3BargeInTest.java app/src/main/java/com/alnmaa/agent/v3/V3LegacyPlan.java tests/V3LegacyPlanTest.java app/src/main/java/com/alnmaa/agent/LiveTurnGate.java tests/LiveTurnGateTest.java app/src/main/java/com/alnmaa/agent/V3ScreenEvidence.java tests/V3ScreenEvidenceTest.java app/src/main/java/com/alnmaa/agent/V3ChatIdentity.java tests/V3ChatIdentityTest.java app/src/main/java/com/alnmaa/agent/V3SendGate.java tests/V3SendGateTest.java
           java -cp /tmp/v3-contracts com.alnmaa.agent.v3.V3TaskEngineTest
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3HistoryContextTest
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3AudioMetricsTest
@@ -29,6 +29,7 @@ jobs:
           java -cp /tmp/v3-contracts com.alnmaa.agent.LiveTurnGateTest
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3ScreenEvidenceTest
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3ChatIdentityTest
+          java -cp /tmp/v3-contracts com.alnmaa.agent.V3SendGateTest
       - name: Test existing AI plan validation
         run: node --test worker/worker.test.mjs worker/v3/evaluate.test.mjs worker/v3/live-benchmark.test.mjs
       - uses: gradle/actions/setup-gradle@v4

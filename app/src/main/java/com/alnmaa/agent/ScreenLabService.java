@@ -558,7 +558,7 @@ public class ScreenLabService extends AccessibilityService {
   String preparation=prepareForeground(scope);
   if(!preparation.isEmpty())return preparation;
   if(planBusy||voicePending||!directAllowed(scope))return "screen_lab_busy";
-  if(lastDraftEditor==null||lastDraftHeader.isEmpty()||lastDraftValue==null||lastDraftValue.isEmpty())return "send_draft_unavailable";
+  if(lastDraftEditor==null||lastDraftHeader.isEmpty()||lastDraftValue==null||lastDraftValue.isEmpty())return "send_verified_draft_required";
   if(!WhatsAppBusinessTrial.allowed(target,lastDraftHeader))return "trial_chat_required";
   String pkg=target,header=lastDraftHeader,value=lastDraftValue;
   long operation=++serial;

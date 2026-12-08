@@ -46,3 +46,7 @@ The second device report records verified launch, two chat opens, draft write, a
 
 ## Incorrect reopened chat reported by tester
 Title-based receipts do not prove a globally unique recipient. Use strict full-title equality, preserving letters/punctuation and normalizing only presentation controls, spacing and decimal digits; require a unique fresh visible row with exactly one title node and a unique actual header; do not reuse remembered aliases in Business. Use strict saved-contact names for international WhatsApp lookup. Record requested and actual visible header in the opt-in report. Same-name chats outside the visible tree remain indistinguishable; the adapter does not expose stable recipient IDs. Real phone validation required.
+
+
+## Slow Send reported by tester
+First transcript to dispatch: 5838 ms; local click request: 215 ms. Add send_current_draft to production model tools, without a spoken preamble. Require current input, exact local explicit send phrase, no args, no active attachment, no earlier action or pending sequence. Use the existing previously verified agent-written draft binding for both tool and legacy current-text sends; do not replace it by adopting an arbitrary foreground composer. Manual-only or changed drafts now require a new verified write. Never retry a dispatched click. Direct literal send and explicit attachment workflows remain separately guarded. Physical-device speed and correctness still unmeasured after the patch.

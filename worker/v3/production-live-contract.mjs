@@ -10,10 +10,10 @@ export const PRODUCTION_AUTH_ENDPOINTS = Object.freeze({
   workerTokenUrl: 'https://alnmaa-agent-ai.alkhair025.workers.dev/live-token',
   constrainedLiveUrl: 'https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
 });
-// Source: reviewed V3.0.1 phone QA remediation (29 tools).
+// Source: reviewed V3.0.1 Send remediation (30 tools).
 // Any production setup, helper schema, or V3 declaration edit requires review.
 const PRODUCTION_DECLARATION_SHA256 =
-  '859628c8d610ee324941bdce16c701ec940e3728a81ba7cb85dde3d165d5efaa';
+  'd7d1f0660b0bea6eca6273da1a1c316541dbe035184703920571b16bd1e2b4b1';
 
 function sliceBetween(source, start, end) {
   const from = source.indexOf(start);
@@ -132,7 +132,7 @@ function declarations(voice, v3) {
     none('cancel_pending_recipient'), one('open_app'), ordered, task,
     none('get_media_volume'), one('set_media_volume'), none('get_battery_status'),
     one('open_settings'), one('propose_screen_button'), none('inspect_current_screen'),
-    two('live_navigate'), one('prepare_attachment'), one('live_write_draft'), one('start_timer'),
+    two('live_navigate'), one('prepare_attachment'), none('send_current_draft'), one('live_write_draft'), one('start_timer'),
     one('web_search'), one('map_search'), none('show_alarms'), two('set_alarm'),
     none('open_contacts'), one('choose_visible_chat'), two('open_contact'),
     one('dial_contact'), two('compose_sms'), whatsapp,
@@ -174,7 +174,7 @@ export async function loadProductionLiveContract(root) {
     '.put("contextWindowCompression",new JSONObject().put("slidingWindow",new JSONObject()))'
   ]) requireAt(voice, needle);
   const tools = declarations(voice, v3);
-  if (tools.length !== 29 || new Set(tools.map(tool => tool.name)).size !== tools.length)
+  if (tools.length !== 30 || new Set(tools.map(tool => tool.name)).size !== tools.length)
     throw new Error('Production Live tool set changed');
   return {model, authEndpoints: PRODUCTION_AUTH_ENDPOINTS, setup: {
     model: `models/${model}`,

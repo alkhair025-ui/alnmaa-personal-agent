@@ -70,7 +70,7 @@ final class LiveActionHistory {
    case "open_settings":return "فتح الإعدادات";
    case "propose_screen_button":return "اختيار زر للتنفيذ";
    case "live_navigate":return "التنقّل داخل التطبيق";
-   case "send_written_draft":return "إرسال المسودة الحالية";
+   case "send_current_draft":case "send_written_draft":return "إرسال المسودة الحالية";
    case "attachment_open":case "prepare_attachment":return "فتح المرفقات";
    case "attachment_kind":return "اختيار نوع المرفق";
    case "attachment_select":return "تحديد المرفق";
@@ -176,6 +176,7 @@ final class LiveActionHistory {
   if(result.equals("send_existing_draft_preserved"))return "توجد مسودة سابقة؛ تم الحفاظ عليها دون إرسال";
   if(result.equals("send_text_or_recipient_unclear"))return "نص الرسالة أو المستلم غير واضح؛ لم يتم الإرسال";
   if(result.equals("send_requested_not_verified"))return "طُلب إرسال المسودة في واتساب؛ الوصول غير مؤكّد";
+  if(result.equals("send_verified_draft_required")||result.equals("send_explicit_verified_draft_required"))return "يلزم أمر إرسال صريح ومسودة سبق التحقق منها في نفس المحادثة";
   if(result.equals("send_draft_changed")||result.equals("send_draft_unavailable"))return "تعذّر تأكيد نفس المسودة والمحادثة";
   if(result.equals("send_button_unavailable"))return "تعذّر الوصول إلى زر الإرسال";
   if(result.equals("navigation_menu_opening"))return "يجري البحث عن الرسائل المحفوظة في قائمة تلغرام";
