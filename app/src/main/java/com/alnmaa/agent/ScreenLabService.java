@@ -26,6 +26,7 @@ public class ScreenLabService extends AccessibilityService {
  private LinearLayout panel, choices;
  private android.graphics.Bitmap markedPreview;
  private long previewTicket=-1;
+ private V4TabPilot pendingV4Tab;
  private final byte[] indexedDraftKey=new byte[32];
  private TextView status;
  private WindowManager wm;
@@ -80,6 +81,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  void stopSession(){
   clearMarkedPreview();previewTicket=-1;
+  if(pendingV4Tab!=null){pendingV4Tab.cancel();pendingV4Tab=null;}
   Arrays.fill(indexedDraftKey,(byte)0);
   forgetDraft();
   clearAttachment();
@@ -1298,14 +1300,68 @@ public class ScreenLabService extends AccessibilityService {
   }
   return found;
  }
- private String clickTab(AccessibilityNodeInfo tree,String pkg,String tab,String scope){
-  if(tabScreenVerified(tree,pkg,tab))return "tab_verified";
-  AccessibilityNodeInfo node=tabNode(tree,pkg,tab);if(node==null)return "tab_not_visible";
+ /** Derive the real child path from the specialized tab node up to the
+  * selected root. Reject ambiguous, out-of-window or protected ancestry. */
+ private int[] tabPath(AccessibilityNodeInfo tree,AccessibilityNodeInfo node,String pkg){
+  List<Integer> reverse=new ArrayList<>();
+  AccessibilityNodeInfo current=AccessibilityNodeInfo.obtain(node);
   try{
-   if(tabSelected(node))return "tab_verified";
-   if(!node.refresh()||!attachmentSafe(node,tree,pkg)||!node.isClickable()||!directAllowed(scope))return "navigation_control_changed";
-   return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)?"tab_click_requested_not_verified":"navigation_control_changed";
-  }finally{node.recycle();}
+   while(!current.equals(tree)){
+    if(reverse.size()>=16||!attachmentSafe(current,tree,pkg))return null;
+    AccessibilityNodeInfo parent=current.getParent();
+    if(parent==null)return null;
+    try{
+     if(!attachmentSafe(parent,tree,pkg)||parent.getChildCount()>MAX_NODES)return null;
+     int found=-1;
+     for(int i=0;i<parent.getChildCount();i++){
+      AccessibilityNodeInfo child=parent.getChild(i);
+      if(child==null)return null;
+      try{if(current.equals(child)){if(found>=0)return null;found=i;}}finally{child.recycle();}
+     }
+     if(found<0)return null;
+     reverse.add(found);current.recycle();current=AccessibilityNodeInfo.obtain(parent);
+    }finally{parent.recycle();}
+   }
+   int[] path=new int[reverse.size()];for(int i=0;i<path.length;i++)path[i]=reverse.get(path.length-1-i);
+   return path;
+  }finally{current.recycle();}
+ }
+ private V4ScreenIndex.Element tabElement(AccessibilityNodeInfo tree,AccessibilityNodeInfo node,String pkg,String tab){
+  if(node==null||!attachmentSafe(node,tree,pkg)||!node.isClickable()||tabSelected(node)||!tabBounds(tree,node))return null;
+  int[] path=tabPath(tree,node,pkg);if(path==null)return null;
+  android.graphics.Rect b=new android.graphics.Rect();node.getBoundsInScreen(b);
+  if(b.isEmpty())return null;
+  return new V4ScreenIndex.Element(path,node.getWindowId(),tab,node.getViewIdResourceName(),String.valueOf(node.getClassName()),b.left,b.top,b.right,b.bottom,V4ScreenIndex.CLICK);
+ }
+ private String clickTab(AccessibilityNodeInfo tree,String pkg,String tab,String scope,String callId){
+  if(!V4TabPilot.supported(pkg,tab)||!directAllowed(scope))return "tab_not_visible";
+  if(tabScreenVerified(tree,pkg,tab))return "tab_verified";
+  // Keep the known tab locator as the local authorization boundary.
+  // V4 consumes a specialized single-target observation, never a model index.
+  V4TabPilot pilot=new V4TabPilot(callId,pkg,tab,()->directAllowed(scope)&&pkg.equals(target),SystemClock.elapsedRealtime());
+  AccessibilityNodeInfo original=tabNode(tree,pkg,tab);
+  if(original==null){pilot.cancel();return "tab_not_visible";}
+  try{
+   V4ScreenIndex.Element observed=tabElement(tree,original,pkg,tab);
+   if(observed==null){pilot.cancel();return "tab_not_visible";}
+   if(!pilot.offer(observed,SystemClock.elapsedRealtime())){pilot.cancel();return "navigation_control_changed";}
+   AccessibilityNodeInfo fresh=root();if(fresh==null){pilot.cancel();return "navigation_control_changed";}
+   try{
+    // No cross-window/account transition, including a chat opening between reads.
+    if(fresh.getWindowId()!=tree.getWindowId()||!whatsappHeader(fresh,pkg).isEmpty()||!directAllowed(scope)){pilot.cancel();return "navigation_control_changed";}
+    if(tabScreenVerified(fresh,pkg,tab)){pilot.cancel();return "tab_verified";}
+    AccessibilityNodeInfo node=tabNode(fresh,pkg,tab);
+    if(node==null){pilot.cancel();return "navigation_control_changed";}
+    try{
+     if(!node.equals(original)||!node.refresh()||!pilot.dispatch(tabElement(fresh,node,pkg,tab),SystemClock.elapsedRealtime())){pilot.cancel();return "navigation_control_changed";}
+     // Never retry after a dispatch ticket, even if Android returns false.
+     if(!node.performAction(AccessibilityNodeInfo.ACTION_CLICK)){pilot.finish(false,SystemClock.elapsedRealtime());return "navigation_control_changed";}
+     pendingV4Tab=pilot;
+     return "tab_click_requested_not_verified";
+    }finally{node.recycle();}
+   }finally{fresh.recycle();}
+  }catch(RuntimeException ex){pilot.cancel();return "navigation_control_changed";}
+  finally{original.recycle();}
  }
  String openWhatsAppTab(String tab,String scope,String callId){
   if(LiveDirectNavigation.labels(tab).length==0)return "tab_not_visible";
@@ -1319,8 +1375,8 @@ public class ScreenLabService extends AccessibilityService {
     long action=++serial;planBusy=true;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,false),100);
     return "tab_switch_pending";
    }
-   String result=clickTab(tree,pkg,tab,scope);
-   if("tab_click_requested_not_verified".equals(result)){long action=++serial;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true),100);}
+   String result=clickTab(tree,pkg,tab,scope,callId);
+   if("tab_click_requested_not_verified".equals(result)){long action=++serial;planBusy=true;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true),100);}
    return result;
   }finally{tree.recycle();}
  }
@@ -1329,11 +1385,16 @@ public class ScreenLabService extends AccessibilityService {
   String result="tab_not_visible";AccessibilityNodeInfo tree=root();
   if(tree!=null)try{
    if(clicked){if(tabScreenVerified(tree,pkg,tab))result="tab_verified";}
-   else result=clickTab(tree,pkg,tab,scope);
+   else result=clickTab(tree,pkg,tab,scope,callId);
   }finally{tree.recycle();}
-  if("tab_click_requested_not_verified".equals(result)){planBusy=false;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true),100);return;}
+  if("tab_click_requested_not_verified".equals(result)){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true),100);return;}
   if("tab_not_visible".equals(result)&&attempt<16){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,attempt+1,clicked),130);return;}
-  planBusy=false;LiveVoiceService.reportNavigationReview(scope,callId,clicked&&"tab_not_visible".equals(result)?"tab_result_unverified":result);
+  if(clicked){
+   V4TabPilot pilot=pendingV4Tab;pendingV4Tab=null;
+   boolean verified=pilot!=null&&pilot.finish("tab_verified".equals(result),SystemClock.elapsedRealtime());
+   result=verified?"tab_verified":"tab_result_unverified";
+  }
+  planBusy=false;LiveVoiceService.reportNavigationReview(scope,callId,result);
  }
  String leaveForegroundApp(String scope){
   String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
