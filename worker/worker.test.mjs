@@ -83,3 +83,27 @@ test("Live token failure does not expose provider body",async()=>{liveStatus=403
 test("Live token rejects malformed credential",async()=>{liveResponse={name:"invalid"};try{assert.equal((await worker.fetch(liveRequest(),env({}))).status,502);}finally{liveResponse={name:"auth_tokens/mock-token-123456"};}});
 
 test("Live token safe upstream reason",async()=>{liveStatus=400;liveResponse={error:{status:"INVALID_ARGUMENT",message:"private detail"}};try{const r=await worker.fetch(liveRequest(),env({}));assert.equal(r.status,502);assert.deepEqual(await r.json(),{error:"Live token unavailable",code:"GOOGLE_HTTP",upstream_status:400,upstream_reason:"INVALID_ARGUMENT"});}finally{liveStatus=200;liveResponse={name:"auth_tokens/mock-token-123456"};}});
+
+const goalOffer="12345678-1234-1234-1234-123456789abc";
+const goalOptions=[{id:1,kind:"open_menu"},{id:2,kind:"scroll_down"}];
+function goalRequest(body={offer:goalOffer,goal:"الأقسام",options:goalOptions},auth=token){
+ return new Request("https://test.invalid/v4-goal-choice",{method:"POST",headers:{Authorization:"Bearer "+auth},body:JSON.stringify(body)});
+}
+test("V4 goal planner selects an offered abstract option",async()=>{
+ const r=await worker.fetch(goalRequest(),env({choice:1}));
+ assert.equal(r.status,200);assert.deepEqual(await r.json(),{offer:goalOffer,choice:1});
+});
+test("V4 goal planner can stop without an action",async()=>{
+ const r=await worker.fetch(goalRequest(),env({choice:0}));assert.deepEqual(await r.json(),{offer:goalOffer,choice:0});
+});
+test("V4 goal planner rejects unknown actions and arbitrary UI data",async()=>{
+ for(const options of [[{id:1,kind:"send"},{id:2,kind:"scroll_down"}],[{id:1,kind:"open_menu",label:"private label"},{id:2,kind:"scroll_down"}],[{id:1,kind:"open_menu"},{id:2,kind:"open_menu"}]]){
+  const r=await worker.fetch(goalRequest({offer:goalOffer,goal:"target",options}),env({choice:1}));assert.equal(r.status,400);
+ }
+});
+test("V4 goal planner rejects invented IDs and extra model output",async()=>{
+ for(const plan of [{choice:99},{choice:1,action:"send"},{choice:"1"}])assert.equal((await worker.fetch(goalRequest(),env(plan))).status,502);
+});
+test("V4 goal planner requires existing worker authentication",async()=>{
+ assert.equal((await worker.fetch(goalRequest(undefined,"wrong"),env({choice:1}))).status,401);
+});

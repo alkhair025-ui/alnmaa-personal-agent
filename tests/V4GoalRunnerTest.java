@@ -51,6 +51,23 @@ public final class V4GoalRunnerTest {
   f=new Fake("example.app");run=runner(f,1);run.step();run.receipt(V4PlanningLoop.Outcome.VERIFIED_STEP);
   check(!run.completed()&&!run.needsStep(),"budget without goal");
   f=new Fake("example.app");run=runner(f,4);run.step();run.cancel();run.step();check(f.dispatches==1&&!run.waiting(),"cancel");
+  f=new Fake("example.app");run=runner(f,4);
+  V4PlanningLoop.Offer offered=run.offerStep();
+  check(offered!=null&&run.awaiting(offered)&&f.dispatches==0,"wait asynchronously for planner");
+  run.step();check(f.dispatches==0,"no parallel observation");
+  run.choose(offered,new V4GoalRunner.Choice(1,V4ScreenIndex.SCROLL_FORWARD));
+  check(run.waiting()&&f.dispatches==1,"current offer accepted once");
+  run.choose(offered,new V4GoalRunner.Choice(1,V4ScreenIndex.SCROLL_FORWARD));
+  check(f.dispatches==1,"duplicate proposal ignored");
+  f.page++;run.receipt(V4PlanningLoop.Outcome.VERIFIED_STEP);
+  V4PlanningLoop.Offer fresh=run.offerStep();
+  run.choose(offered,new V4GoalRunner.Choice(1,V4ScreenIndex.SCROLL_FORWARD));
+  check(run.awaiting(fresh)&&f.dispatches==1,"old offer cannot consume new screen");
+  run.cancel();run.choose(fresh,new V4GoalRunner.Choice(1,V4ScreenIndex.SCROLL_FORWARD));
+  check(f.dispatches==1,"late model result after cancel ignored");
+  f=new Fake("example.app");run=runner(f,4);offered=run.offerStep();f.now+=31000;
+  run.choose(offered,new V4GoalRunner.Choice(1,V4ScreenIndex.SCROLL_FORWARD));
+  check(f.dispatches==0&&!run.waiting(),"late beyond task deadline");
   System.out.println("V4GoalRunnerTest passed");
  }
 }

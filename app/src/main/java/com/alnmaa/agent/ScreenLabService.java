@@ -1782,6 +1782,10 @@ public class ScreenLabService extends AccessibilityService {
   * app search and no sending, typing or destructive action. The planner picks
   * click if the unique target is visible, otherwise a unique vertical scroll.
   * It re-observes after verified movement, not after a mere accepted request. */
+ void cancelOpenGoal(String id){
+  OpenGoal task=pendingOpenGoal;
+  if(task!=null&&(id==null||id.equals(task.id)))task.finish("v4_goal_cancelled");
+ }
  String tryOpenGoal(String label,String scope,String id){
   if(label==null||!LiveVisibleTargets.permittedLabel(label))return null;
   String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
@@ -1792,8 +1796,7 @@ public class ScreenLabService extends AccessibilityService {
   pendingOpenGoal=task;planBusy=true;
   if(!task.subscribe()){pendingOpenGoal=null;planBusy=false;task.close();return null;}
   task.runner=new V4GoalRunner(id,pkg,V4ScreenIndex.CLICK|V4ScreenIndex.SCROLL_FORWARD,4,task,
-    screen->{V4ScreenIndex.Element item=screen.element(1);return item==null?null:new V4GoalRunner.Choice(1,item.actions);},
-    SystemClock::elapsedRealtime);
+    screen->null,SystemClock::elapsedRealtime);
   // Post so the original call's pending receipt is recorded before any result.
   h.post(()->task.tick());
   return "v4_goal_pending";
@@ -1801,6 +1804,9 @@ public class ScreenLabService extends AccessibilityService {
  private final class OpenGoal implements V4GoalRunner.Device {
   final String pkg,label,scope,id;
   V4GoalRunner runner;
+  V4GoalChoiceClient choiceClient;
+  final Set<String> visitedMenus=new HashSet<>();
+  String waitingKind="",waitingLabel="";
   AccessibilityNodeInfo scrollNode;
   int oldEventTypes=-1,window=-1,waitingAction,checks;
   long dispatchedAt,lastScrollAt;
@@ -1818,24 +1824,53 @@ public class ScreenLabService extends AccessibilityService {
    return pendingOpenGoal==this&&pkg.equals(target)&&directAllowed(scope)&&genericNavigationAllowed();
   }
   public boolean permits(V4ScreenIndex.Element item,int action){
-   return active()&&((action==V4ScreenIndex.CLICK&&V4NavigationPilot.CONTROL.equals(item.label))||
-     (action==V4ScreenIndex.SCROLL_FORWARD&&V4NavigationPilot.SCROLL.equals(item.label)));
+   return active()&&((action==V4ScreenIndex.CLICK&&(V4GoalOptions.TARGET.equals(item.label)||
+     ((V4GoalOptions.MENU.equals(item.label)||V4GoalOptions.CATEGORIES.equals(item.label))&&!visitedMenus.contains(item.label))))||
+     (action==V4ScreenIndex.SCROLL_FORWARD&&V4GoalOptions.DOWN.equals(item.label)));
   }
   public boolean goalVerified(){return active()&&goal;}
+  private V4ScreenIndex.Element tagged(V4ScreenIndex.Element e,String kind){
+   return e==null?null:new V4ScreenIndex.Element(e.path(),e.window,kind,e.resource,e.cls,e.left,e.top,e.right,e.bottom,e.actions);
+  }
+  private String[] aliases(String kind){
+   return V4GoalOptions.MENU.equals(kind)?new String[]{"Menu","Open menu","Navigation menu","Open navigation drawer","القائمة","فتح القائمة","فتح قائمة التنقل"}:
+    new String[]{"Categories","All categories","الفئات","الأقسام"};
+  }
+  /** Only fixed common navigation controls; never expose arbitrary observed
+   * text to the model. Require a real uniquely resolved ordinary button. */
+  private LiveVisibleTargets.Target menu(AccessibilityNodeInfo tree,String kind){
+   LiveVisibleTargets.Target found=null;
+   for(String alias:aliases(kind)){
+    LiveVisibleTargets.Result result=LiveVisibleTargets.findExact(tree,pkg,alias,false);
+    if(result.incomplete||result.matches.size()>1)return null;
+    LiveVisibleTargets.Target match=result.unique();
+    if(match==null)continue;
+    if(match.chatTitle||match.score!=0||!match.cls.endsWith("Button")||
+      !LiveNavigationPolicy.knownNavigation(LiveVisibleTargets.normalize(match.label)))continue;
+    if(found!=null&&!found.same(match))return null;
+    found=match;
+   }
+   return found;
+  }
   private V4ScreenIndex.Snapshot snapshot(AccessibilityNodeInfo tree,long generation){
    if(tree==null||!active())return null;
    int w=tree.getWindowId();if(window<0)window=w;
-   if(window!=w)return null; // never follow a scroll into a different window
+   if(window!=w)return null;
    LiveVisibleTargets.Result matches=LiveVisibleTargets.findExact(tree,pkg,label,false);
    if(matches.incomplete||matches.matches.size()>1)return null;
-   V4ScreenIndex.Element item=null;
-   if(matches.unique()!=null)item=navigationProjection(matches.unique());
-   else{
+   List<V4ScreenIndex.Element> items=new ArrayList<>();
+   if(matches.unique()!=null){
+    V4ScreenIndex.Element goalItem=tagged(navigationProjection(matches.unique()),V4GoalOptions.TARGET);
+    if(goalItem==null)return null;items.add(goalItem);
+   }else{
+    for(String kind:new String[]{V4GoalOptions.MENU,V4GoalOptions.CATEGORIES})if(!visitedMenus.contains(kind)){
+     LiveVisibleTargets.Target m=menu(tree,kind);
+     if(m!=null){V4ScreenIndex.Element e=tagged(navigationProjection(m),kind);if(e!=null)items.add(e);}
+    }
     ScrollTarget scroll=scrollScan(tree,pkg,"down").unique();
-    if(scroll!=null)item=scroll.element;
+    if(scroll!=null)items.add(tagged(scroll.element,V4GoalOptions.DOWN));
    }
-   return new V4ScreenIndex.Snapshot(pkg,w,generation,SystemClock.elapsedRealtime(),true,
-      item==null?Collections.emptyList():Collections.singletonList(item));
+   return new V4ScreenIndex.Snapshot(pkg,w,generation,SystemClock.elapsedRealtime(),true,items);
   }
   public V4ScreenIndex.Snapshot observe(long generation){
    if(!active())return null;
@@ -1850,19 +1885,25 @@ public class ScreenLabService extends AccessibilityService {
     V4ScreenIndex.Snapshot fresh=snapshot(tree,ticket.screen.generation);
     V4ScreenIndex.Element expected=V4IndexedAction.resolve(ticket.screen,fresh,ticket.number,ticket.action,SystemClock.elapsedRealtime());
     if(expected==null)return V4GoalRunner.Dispatch.STALE;
+    String kind=expected.label;
     if(ticket.action==V4ScreenIndex.CLICK){
-     LiveVisibleTargets.Target row=LiveVisibleTargets.findExact(tree,pkg,label,false).unique();
-     if(row==null||!expected.same(navigationProjection(row)))return V4GoalRunner.Dispatch.STALE;
-     beforeClick=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(label));
-     boolean clicked=LiveVisibleTargets.clickV4Navigation(tree,pkg,label,row,current->{
-      V4ScreenIndex.Snapshot again=new V4ScreenIndex.Snapshot(pkg,current.window,ticket.screen.generation,SystemClock.elapsedRealtime(),true,Collections.singletonList(navigationProjection(current)));
-      return active()&&gate.authorize(again);
+     LiveVisibleTargets.Target row=V4GoalOptions.TARGET.equals(kind)?LiveVisibleTargets.findExact(tree,pkg,label,false).unique():menu(tree,kind);
+     if(row==null||!expected.same(tagged(navigationProjection(row),kind)))return V4GoalRunner.Dispatch.STALE;
+     String requested=V4GoalOptions.TARGET.equals(kind)?label:row.label;
+     beforeClick=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(requested));
+     // Re-read the entire authorized candidate set at the final click boundary.
+     boolean clicked=LiveVisibleTargets.clickV4Navigation(tree,pkg,requested,row,current->{
+      V4ScreenIndex.Snapshot again=snapshot(tree,ticket.screen.generation);
+      V4ScreenIndex.Element finalItem=again==null?null:again.element(ticket.number);
+      return active()&&expected.same(finalItem)&&expected.same(tagged(navigationProjection(current),kind))&&gate.authorize(again);
      });
      if(!clicked)return V4GoalRunner.Dispatch.UNKNOWN;
-     waitingAction=ticket.action;checks=0;return V4GoalRunner.Dispatch.REQUESTED;
+     waitingKind=kind;waitingLabel=requested;waitingAction=ticket.action;checks=0;
+     if(!V4GoalOptions.TARGET.equals(kind))visitedMenus.add(kind);
+     return V4GoalRunner.Dispatch.REQUESTED;
     }
     ScrollTarget targetScroll=scrollScan(tree,pkg,"down").unique();
-    if(targetScroll==null||!expected.same(targetScroll.element))return V4GoalRunner.Dispatch.STALE;
+    if(targetScroll==null||!expected.same(tagged(targetScroll.element,V4GoalOptions.DOWN)))return V4GoalRunner.Dispatch.STALE;
     node=AccessibilityNodeInfo.obtain(tree);
     for(int child:expected.path()){
      if(node==null||!attachmentSafe(node,tree,pkg))return V4GoalRunner.Dispatch.STALE;
@@ -1871,8 +1912,8 @@ public class ScreenLabService extends AccessibilityService {
     if(node==null||!node.refresh())return V4GoalRunner.Dispatch.STALE;
     ScrollTarget current=scrollTarget(node,expected.path(),tree.getWindowId(),pkg,"down");
     if(!targetScroll.same(current)||!active())return V4GoalRunner.Dispatch.STALE;
-    V4ScreenIndex.Snapshot again=new V4ScreenIndex.Snapshot(pkg,window,ticket.screen.generation,SystemClock.elapsedRealtime(),true,Collections.singletonList(current.element));
-    if(!gate.authorize(again))return V4GoalRunner.Dispatch.STALE;
+    V4ScreenIndex.Snapshot again=snapshot(tree,ticket.screen.generation);
+    if(again==null||!expected.same(again.element(ticket.number))||!gate.authorize(again))return V4GoalRunner.Dispatch.STALE;
     // Bind evidence to this exact source and dispatch time. No event data
     // is retained except the local movement flag and monotonic timestamp.
     scrollNode=AccessibilityNodeInfo.obtain(node);scrollObserved=false;lastScrollAt=0;
@@ -1895,7 +1936,32 @@ public class ScreenLabService extends AccessibilityService {
   void tick(){
    if(pendingOpenGoal!=this)return;
    if(!active()){finish("v4_goal_cancelled");return;}
-   if(runner.needsStep())runner.step();
+   if(runner.needsStep()){
+    V4PlanningLoop.Offer observed=runner.offerStep();
+    if(observed!=null){
+     V4GoalOptions.Offer options=V4GoalOptions.from(UUID.randomUUID().toString(),observed.screen);
+     if(options==null||options.size()==0)runner.choose(observed,null);
+     else{
+      V4GoalRunner.Choice direct=options.direct();
+      if(direct!=null)runner.choose(observed,direct);
+      else{
+       choiceClient=new V4GoalChoiceClient(ScreenLabService.this,h,label,options,choice->{
+        choiceClient=null;
+        if(pendingOpenGoal!=this||!active()||!runner.awaiting(observed))return;
+        runner.choose(observed,choice);tick();
+       });
+       choiceClient.start();
+       h.postDelayed(()->{
+        if(pendingOpenGoal==this&&runner.awaiting(observed)){
+         if(choiceClient!=null){choiceClient.cancel();choiceClient=null;}
+         runner.choose(observed,null);tick();
+        }
+       },12000);
+       return;
+      }
+     }
+    }
+   }
    if(pendingOpenGoal!=this)return;
    if(runner.waiting()){h.postDelayed(()->verify(),200);return;}
    if(runner.needsStep()){h.postDelayed(()->tick(),120);return;}
@@ -1907,13 +1973,20 @@ public class ScreenLabService extends AccessibilityService {
    AccessibilityNodeInfo tree=root();boolean verified=false;
    if(tree!=null)try{
     if(waitingAction==V4ScreenIndex.CLICK){
-     LiveScreenEvidence after=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(label));
-     goal=LiveScreenEvidence.newlyVisibleHeading(beforeClick,after);verified=goal;
+     LiveScreenEvidence after=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(waitingLabel));
+     boolean newHeading=LiveScreenEvidence.newlyVisibleHeading(beforeClick,after);
+     if(V4GoalOptions.TARGET.equals(waitingKind)){goal=newHeading;verified=goal;}
+     else if(tree.getWindowId()==window){
+      // Only continue if this intermediate navigation actually exposed the
+      // named target or a new matching heading. A layout hash is insufficient.
+      LiveVisibleTargets.Target exposed=LiveVisibleTargets.findExact(tree,pkg,label,false).unique();
+      verified=newHeading||exposed!=null;
+     }
     }else verified=tree.getWindowId()==window&&scrollObserved&&SystemClock.uptimeMillis()-lastScrollAt>=150;
    }catch(RuntimeException ignored){}finally{tree.recycle();}
    if(pendingOpenGoal!=this)return;
    if(!verified&&++checks<7){h.postDelayed(()->verify(),200);return;}
-   clearScroll();waitingAction=0;beforeClick=null;
+   clearScroll();waitingAction=0;waitingKind="";waitingLabel="";beforeClick=null;
    runner.receipt(verified?V4PlanningLoop.Outcome.VERIFIED_STEP:V4PlanningLoop.Outcome.UNKNOWN);
    tick();
   }
@@ -1922,6 +1995,7 @@ public class ScreenLabService extends AccessibilityService {
    pendingOpenGoal=null;planBusy=false;close();LiveVoiceService.reportNavigationReview(scope,id,result);
   }
   void close(){
+   if(choiceClient!=null){choiceClient.cancel();choiceClient=null;}
    if(runner!=null)runner.cancel();clearScroll();beforeClick=null;
    if(oldEventTypes!=-1)try{
     android.accessibilityservice.AccessibilityServiceInfo info=getServiceInfo();

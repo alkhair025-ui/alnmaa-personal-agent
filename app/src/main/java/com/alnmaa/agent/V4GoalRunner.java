@@ -28,6 +28,7 @@ final class V4GoalRunner {
  private final V4PlanningLoop loop;
  private long generation;
  private V4PlanningLoop.Ticket pending;
+ private V4PlanningLoop.Offer awaiting;
  private String terminal="";
  V4GoalRunner(String turn,String deviceScope,int allowed,int budget,Device device,Planner planner,LongSupplier clock){
   this.device=Objects.requireNonNull(device);this.planner=Objects.requireNonNull(planner);this.clock=Objects.requireNonNull(clock);
@@ -44,15 +45,24 @@ final class V4GoalRunner {
  boolean waiting(){return state()==V4PlanningLoop.State.WAITING_RECEIPT&&pending!=null;}
  boolean needsStep(){return terminal.isEmpty()&&state()==V4PlanningLoop.State.NEED_SCREEN;}
  boolean completed(){return state()==V4PlanningLoop.State.COMPLETED;}
- /** Host calls once per iteration; never busy-loop or execute a batch blindly. */
- void step(){
-  if(!needsStep())return;
+ /** Capture a new observation, then allow asynchronous model selection.
+  * The caller must retain the exact Offer object, never recreate it from wire
+  * data. A delayed/cancelled/duplicate proposal cannot consume another offer. */
+ V4PlanningLoop.Offer offerStep(){
+  if(!needsStep())return null;
   try{
-   V4ScreenIndex.Snapshot observed=device.observe(++generation);
-   V4PlanningLoop.Offer offer=loop.screen(observed,clock.getAsLong());
-   if(offer==null)return;
-   Choice choice=planner.choose(offer.screen);
-   if(choice==null){terminal="goal_no_authorized_step";loop.cancel();return;}
+   awaiting=loop.screen(device.observe(++generation),clock.getAsLong());
+   return awaiting;
+  }catch(RuntimeException ex){terminal="goal_observation_unavailable";loop.cancel();return null;}
+ }
+ boolean awaiting(V4PlanningLoop.Offer offer){
+  return offer!=null&&awaiting==offer&&state()==V4PlanningLoop.State.NEED_PROPOSAL;
+ }
+ void choose(V4PlanningLoop.Offer offer,Choice choice){
+  if(!awaiting(offer))return;
+  awaiting=null;
+  if(choice==null){terminal="goal_no_authorized_step";loop.cancel();return;}
+  try{
    V4PlanningLoop.Ticket ticket=loop.propose(offer,choice.number,choice.action,clock.getAsLong());
    if(ticket==null)return;
    pending=ticket;
@@ -71,6 +81,12 @@ final class V4GoalRunner {
    else{terminal="goal_observation_unavailable";loop.cancel();}
   }
  }
+ /** Synchronous compatibility for local deterministic planners. */
+ void step(){
+  V4PlanningLoop.Offer offer=offerStep();if(offer==null)return;
+  Choice choice=null;try{choice=planner.choose(offer.screen);}catch(RuntimeException ignored){}
+  choose(offer,choice);
+ }
  /** The trusted device, not the planner, reports an observed effect. */
  boolean receipt(V4PlanningLoop.Outcome outcome){
   if(!waiting()||(outcome!=V4PlanningLoop.Outcome.VERIFIED_STEP&&outcome!=V4PlanningLoop.Outcome.UNKNOWN&&outcome!=V4PlanningLoop.Outcome.FAILED))return false;
@@ -79,5 +95,5 @@ final class V4GoalRunner {
   if(state()==V4PlanningLoop.State.VERIFY_GOAL)loop.checkGoal(clock.getAsLong());
   return true;
  }
- void cancel(){pending=null;loop.cancel();}
+ void cancel(){awaiting=null;pending=null;loop.cancel();}
 }

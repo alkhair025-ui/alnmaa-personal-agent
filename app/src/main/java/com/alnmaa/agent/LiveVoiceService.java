@@ -388,6 +388,7 @@ public final class LiveVoiceService extends Service {
   if(pendingSequence!=null){publish("هناك مهمة قيد التحقق؛ يمكنك إيقاف الجلسة لإلغائها.");return false;}
   if(!textOnly&&speakerGuardActive()){publish("انتظر اكتمال الدور الصوتي قبل إرسال النص.");return false;}
   try{
+   ScreenLabService goalLab=ScreenLabService.active;if(goalLab!=null)goalLab.cancelOpenGoal(null);
    qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
    // Explicit, uniquely resolved typed app launches need no remote plan.
     if(tryExplicitAppLaunch(V4RequestInput.capture(text,"",textOnly,true,false,false,false),true))return true;
@@ -836,6 +837,10 @@ public final class LiveVoiceService extends Service {
     String handle=update.optString("newHandle","");if(!handle.isEmpty()&&handle.length()<=4096)resumeHandle=handle;
    }
    JSONObject cancelledCall=msg.optJSONObject("toolCallCancellation");
+   if(cancelledCall!=null&&ScreenLabService.active!=null){
+    JSONArray ids=cancelledCall.optJSONArray("ids");
+    if(ids!=null)for(int i=0;i<ids.length();i++){String cancelled=ids.optString(i,"");if(!cancelled.isEmpty())ScreenLabService.active.cancelOpenGoal(cancelled);}
+   }
    if(cancelledCall!=null&&deferredCalls!=null){JSONArray ids=cancelledCall.optJSONArray("ids");if(ids!=null&&deferredCalls.matches(ids))deferredCalls=null;}
    if(cancelledCall!=null&&pendingSequence!=null){
     JSONArray ids=cancelledCall.optJSONArray("ids");
@@ -843,13 +848,14 @@ public final class LiveVoiceService extends Service {
    }
    JSONObject server=msg.optJSONObject("serverContent");
    if(server!=null){
-    if(server.optBoolean("interrupted")){chatReference.clear();bargeIn.serverInterrupted();cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
+    if(server.optBoolean("interrupted")){if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);chatReference.clear();bargeIn.serverInterrupted();cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
     JSONObject in=server.optJSONObject("inputTranscription");
     if(in!=null&&!textOnly){
      String t=in.optString("text","");
      if(!t.isEmpty()){inputTranscriptions++;if(!t.trim().isEmpty()){staleTools.freshInput();lastTranscriptAt=SystemClock.elapsedRealtime();}}
      String previous=transcript.toString(),delta=t;
      if(in.optBoolean("finished")&&previous.length()>=12&&t.length()>=previous.length()&&t.startsWith(previous))delta=t.substring(previous.length());
+     if(!delta.trim().isEmpty()&&ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);
      if(transcript.length()+delta.length()<=1200){transcript.append(delta);lastUserText=transcript.toString();if(!delta.isEmpty())conversation.append(true,delta);}else transcriptTruncated=true;
       // Partial text must not silence a normal conversation.
       boolean finalInput=in.optBoolean("finished");if(finalInput)inputClosed=true;
