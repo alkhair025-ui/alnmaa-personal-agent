@@ -467,6 +467,10 @@ public class ScreenLabService extends AccessibilityService {
     return reviewVisibleTarget(r,value,liveId,callId);
    }
    if("click".equals(operation)){
+    if(LiveNavigationPolicy.backLabel(LiveVisibleTargets.normalize(value))){
+     String back=requestBack(r,liveId);
+     if(!"visible_target_not_found".equals(back))return back;
+    }
     String alt=LiveNavigationPolicy.alternateLabel(normalize(value==null?"":value));
     if(alt!=null){
      String exact=clickUniqueTitle(r,value,liveId,false);
@@ -507,6 +511,27 @@ public class ScreenLabService extends AccessibilityService {
    return "navigation_operation_unsupported";
   }finally{r.recycle();}
  }
+ /** First use the app's visible navigation control; system Back is a
+  * narrowly scoped fallback only inside a verified WhatsApp conversation. */
+ private String requestBack(AccessibilityNodeInfo tree,String scope){
+  for(String label:new String[]{"Navigate up","Back","Go back","رجوع","الرجوع","عودة","العودة"}){
+   String result=clickUniqueTitle(tree,label,scope,false);
+   if(!"visible_target_not_found".equals(result)){
+    if("visible_target_click_requested_not_verified".equals(result))forgetDraft();
+    return result;
+   }
+  }
+  if(whatsappHeader(tree,target).isEmpty()||!directAllowed(scope))return "visible_target_not_found";
+  AccessibilityNodeInfo fresh=root();
+  if(fresh==null)return "selected_app_not_visible";
+  try{
+   String header=whatsappHeader(tree,target);
+   if(header.isEmpty()||!header.equals(whatsappHeader(fresh,target))||!directAllowed(scope))return "navigation_control_changed";
+   boolean ok=performGlobalAction(GLOBAL_ACTION_BACK);
+   if(ok)forgetDraft();
+   return ok?"navigation_back_requested_not_verified":"navigation_control_changed";
+  }finally{fresh.recycle();}
+ }
  /** Resolve an exact visible label (including nested text in a row or card).
   * Unknown controls always require review, and private labels stay on device. */
  private String clickUniqueTitle(AccessibilityNodeInfo tree,String title,String scope,boolean saved){
@@ -527,7 +552,7 @@ public class ScreenLabService extends AccessibilityService {
   String result=clickUniqueTitle(tree,label,scope,true);
   if("visible_target_ambiguous".equals(result))return reviewVisibleTarget(tree,label,scope,callId);
   if(!"visible_target_not_found".equals(result))return result;
-  for(String menu:new String[]{"Open navigation menu","فتح قائمة التنقل","فتح قائمة التنقل الجانبية","فتح قائمة التصفح"}){
+  for(String menu:new String[]{"Open navigation menu","Open navigation drawer","Navigation menu","Menu","فتح قائمة التنقل","فتح قائمة التنقل الجانبية","فتح القائمة","القائمة","فتح قائمة التصفح"}){
    String opened=clickUniqueTitle(tree,menu,scope,false);
    if("visible_target_not_found".equals(opened))continue;
    if(!"visible_target_click_requested_not_verified".equals(opened))return opened;
@@ -578,6 +603,15 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo tree=root();
   if(tree==null)return "selected_app_not_visible";
   try{
+   String header=whatsappHeader(tree,pkg);
+   if(!header.isEmpty()&&LiveVisibleTargets.directChatTitle(header,name))return "chat_header_verified";
+   if(!header.isEmpty()&&LiveVisibleTargets.permittedLabel(name)){
+    String back=requestBack(tree,scope);
+    if(!"visible_target_click_requested_not_verified".equals(back)&&!"navigation_back_requested_not_verified".equals(back))return back;
+    long request=++serial;planBusy=true;
+    h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0),200);
+    return "chat_switch_pending";
+   }
    resetAliases(scope);
    String remembered=confirmedChatNames.get(aliasKey(pkg,name));
    if(remembered!=null){
@@ -592,6 +626,37 @@ public class ScreenLabService extends AccessibilityService {
    String result=reviewVisibleTarget(tree,name,scope,callId,true);
    return "visible_target_not_found".equals(result)?"use_contact_directory":result;
   }finally{tree.recycle();}
+ }
+ /** Continue the same explicit chat-opening request after leaving the old chat.
+  * Poll read-only for the list; never issue Back or click a row twice. */
+ private void finishChatSwitch(long request,String pkg,String name,String scope,String callId,int attempt){
+  if(request!=serial||!pkg.equals(target)||!directAllowed(scope)||!planBusy)return;
+  AccessibilityNodeInfo tree=root();
+  String result="chat_switch_list_unverified";
+  if(tree!=null)try{
+   if(whatsappHeader(tree,pkg).isEmpty()){
+    LiveVisibleTargets.Result scan=LiveVisibleTargets.find(tree,pkg,name,true);
+    if(scan.incomplete)result="visible_target_scan_incomplete";
+    else if(!scan.matches.isEmpty()){
+     planBusy=false;
+     result=reviewVisibleTarget(tree,name,scope,callId,true);
+     LiveVoiceService.reportNavigationReview(scope,callId,result);
+     return;
+    }else{
+     AccessibilityNodeInfo row=uniqueView(tree,pkg,"conversations_row_contact_name");
+     if(row!=null){row.recycle();result="chat_switch_target_not_visible";}
+     else {
+      List<AccessibilityNodeInfo> rows=tree.findAccessibilityNodeInfosByViewId(pkg+":id/conversations_row_contact_name");
+      if(rows!=null){for(AccessibilityNodeInfo node:rows){try{if(node.isVisibleToUser()&&pkg.contentEquals(String.valueOf(node.getPackageName()))&&!blocked(node))result="chat_switch_target_not_visible";}finally{node.recycle();}}}
+     }
+    }
+   }
+  }finally{tree.recycle();}
+  if("chat_switch_list_unverified".equals(result)&&attempt<5){
+   h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,attempt+1),240);return;
+  }
+  planBusy=false;
+  LiveVoiceService.reportNavigationReview(scope,callId,result);
  }
  private String aliasScope="";
  private final Map<String,String> confirmedChatNames=new LinkedHashMap<>();
@@ -696,7 +761,10 @@ public class ScreenLabService extends AccessibilityService {
     }
    }finally{tree.recycle();}
    if(attempt<3)checkChatWindow(action,pkg,title,scope,callId,attempt+1,original);
-   else android.widget.Toast.makeText(this,"طُلب فتح المحادثة وتعذّر التحقق من عنوانها",android.widget.Toast.LENGTH_SHORT).show();
+   else {
+    LiveVoiceService.reportNavigationReview(scope,callId,"chat_header_unverified");
+    android.widget.Toast.makeText(this,"طُلب فتح المحادثة وتعذّر التحقق من عنوانها",android.widget.Toast.LENGTH_SHORT).show();
+   }
   },350);
  }
  private void completeVisibleChoice(long id,String pkg,String requested,LiveVisibleTargets.Target item,

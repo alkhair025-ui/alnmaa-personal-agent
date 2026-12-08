@@ -77,6 +77,11 @@ final class LiveActionHistory {
   if(result.equals("clinic_button_unavailable"))return "تعذر تحديد زر دخول";
   if(result.equals("draft_clear_unverified")||result.equals("draft_clear_failed"))return "تعذر تأكيد مسح المسودة";
   if(result.equals("chat_header_verified"))return "تم التحقق من عنوان المحادثة المفتوحة";
+  if(result.equals("chat_switch_pending"))return "جارٍ الانتقال من المحادثة الحالية إلى المطلوبة";
+  if(result.equals("chat_switch_target_not_visible"))return "قائمة المحادثات ظاهرة؛ المحادثة المطلوبة غير ظاهرة";
+  if(result.equals("chat_switch_list_unverified"))return "تعذر التحقق من الرجوع إلى قائمة المحادثات";
+  if(result.equals("chat_header_unverified"))return "طُلب فتح المحادثة؛ تعذر التحقق من عنوانها";
+  if(result.equals("navigation_back_requested_not_verified"))return "طُلب الرجوع؛ نتيجة الشاشة غير مؤكدة";
   if(result.equals("visible_chat_one_choice"))return "هل تقصد الاسم الظاهر؟ قل نعم أو صحح الاسم";
   if(result.equals("visible_chat_choices")||result.equals("visible_chat_choice_pending"))return "قل اسم المحادثة المقصودة";
   if(result.equals("visible_choice_selected_pending"))return "جارٍ فتح المحادثة المختارة";
