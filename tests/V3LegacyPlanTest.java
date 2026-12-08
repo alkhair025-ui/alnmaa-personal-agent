@@ -26,6 +26,19 @@ public final class V3LegacyPlanTest {
   absent("stop_session","",null,true,true);
   absent("request_phone_task","open chat",null,true,true);
   check(V3LegacyPlan.map("open_app","Telegram",null,false,true,true)==null,"disabled scope");
+  String personal=V3LegacyPlan.PERSONAL,business=V3LegacyPlan.BUSINESS;
+  check(V3LegacyPlan.mapForPackage("open_contact","سامر","whatsapp_personal",true,personal,false)!=null,"personal exact navigation");
+  check(V3LegacyPlan.mapForPackage("open_contact","سامر","whatsapp_unspecified",true,personal,true)!=null,"use current account");
+  check(V3LegacyPlan.mapForPackage("open_contact","سامر","whatsapp_business",true,personal,false)==null,"do not cross to business");
+  check(V3LegacyPlan.mapForPackage("open_contact","سامر","whatsapp_personal",true,business,false)==null,"do not cross to personal");
+  check(V3LegacyPlan.mapForPackage("live_navigate","tab","calls",true,personal,true)!=null,"personal calls");
+  check(V3LegacyPlan.mapForPackage("live_navigate","back","",true,personal,true)!=null,"personal back");
+  check(V3LegacyPlan.mapForPackage("live_navigate","tab","tools",true,personal,false)==null,"business-only tools");
+  check(V3LegacyPlan.mapForPackage("live_write_draft","hello",null,true,personal,true)==null,"personal draft not enabled in V3");
+  check(!V3LegacyPlan.stepAllowed(personal,new V3TaskPlan.Step("send_current",""),true),"personal send blocked");
+  check(!V3LegacyPlan.stepAllowed(business,new V3TaskPlan.Step("send_current",""),false),"compound authorization required");
+  check(V3LegacyPlan.stepAllowed(business,new V3TaskPlan.Step("send_current",""),true),"business authorized send unchanged");
+  check(!V3LegacyPlan.stepAllowed("org.telegram.messenger",new V3TaskPlan.Step("open_chat","Test"),false),"unverified third-party chat adapter");
   System.out.println("V3LegacyPlanTest passed");
  }
 }

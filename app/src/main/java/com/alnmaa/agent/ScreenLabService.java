@@ -942,29 +942,34 @@ public class ScreenLabService extends AccessibilityService {
   try{
    String pkg=String.valueOf(tree.getPackageName());
    if(!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return "unavailable";
-   if(!LiveWhatsAppSequence.PACKAGE.equals(pkg))return "other_authorized_app";
-   if(!whatsappHeader(tree,pkg).isEmpty())return "whatsapp_business_chat";
-   for(String tab:new String[]{"chats","updates","calls","tools"})if(tabScreenVerified(tree,pkg,tab))return "whatsapp_business_"+tab;
-   return "whatsapp_business";
+   if(!isWhatsApp(pkg))return "other_authorized_app";
+   String kind=LiveWhatsAppSequence.PACKAGE.equals(pkg)?"whatsapp_business":"whatsapp_personal";
+   if(!whatsappHeader(tree,pkg).isEmpty())return kind+"_chat";
+   for(String tab:new String[]{"chats","updates","calls","tools"})if(tabScreenVerified(tree,pkg,tab))return kind+"_"+tab;
+   return kind;
   }finally{tree.recycle();}
  }
- boolean sequenceScreenVerified(String action,String value){
+ /** Verify against the originally selected package. */
+ boolean sequenceScreenVerified(String action,String value){return sequenceScreenVerified(LiveWhatsAppSequence.PACKAGE,action,value);}
+ boolean sequenceScreenVerified(String expected,String action,String value){
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
   try{
    String pkg=String.valueOf(tree.getPackageName());
-   if(!LiveWhatsAppSequence.PACKAGE.equals(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return false;
-   if("open_business".equals(action))return true;
-   if("chat".equals(action)){
-    String title=whatsappHeader(tree,pkg);
-    return !title.isEmpty()&&LiveVisibleTargets.directChatTitle(title,value);
-   }
-   if("tab".equals(action))return tabScreenVerified(tree,pkg,value);
+   if(!isWhatsApp(expected)||!expected.equals(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return false;
+   if("open_whatsapp".equals(action)||("open_business".equals(action)&&LiveWhatsAppSequence.PACKAGE.equals(pkg)))return true;
+   if("chat".equals(action))return LiveVisibleTargets.openChatHeader(tree,pkg,value);
+   if("tab".equals(action))return (!"tools".equals(value)||LiveWhatsAppSequence.PACKAGE.equals(pkg))&&tabScreenVerified(tree,pkg,value);
    return false;
   }finally{tree.recycle();}
  }
- String v3BusinessChatTitle(){
+ String v3WhatsAppPackage(){
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "";
-  try{String pkg=String.valueOf(tree.getPackageName());if(!LiveWhatsAppSequence.PACKAGE.equals(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return "";return whatsappHeader(tree,pkg);}finally{tree.recycle();}
+  try{String pkg=String.valueOf(tree.getPackageName());return isWhatsApp(pkg)&&LiveControlPreferences.allowed(this,pkg)&&!blocked(tree)&&tree.isVisibleToUser()?pkg:"";}finally{tree.recycle();}
+ }
+ String v3BusinessChatTitle(){return v3ChatTitle(LiveWhatsAppSequence.PACKAGE);}
+ String v3ChatTitle(String expected){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "";
+  try{String pkg=String.valueOf(tree.getPackageName());if(!isWhatsApp(expected)||!expected.equals(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return "";return whatsappHeader(tree,pkg);}finally{tree.recycle();}
  }
  boolean v3ForegroundPackage(String expected){
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
@@ -1228,9 +1233,7 @@ public class ScreenLabService extends AccessibilityService {
   if(("whatsapp_business".equals(dest)&&!"com.whatsapp.w4b".equals(pkg))||
      ("whatsapp_personal".equals(dest)&&!"com.whatsapp".equals(pkg)))return "use_contact_directory";
   if(currentChoice(scope)){
-   String picked=chooseVisibleChat(scope,name);
-   if(!"visible_chat_choice_pending".equals(picked))return picked;
-   if(LiveVisibleTargets.normalize(name).equals(LiveVisibleTargets.normalize(choiceQuery)))return picked;
+   // A new explicit literal name supersedes the older choice list.
    serial++;chatChoices=Collections.emptyList();planBusy=false;clearChoices();
    if(panel!=null)panel.setVisibility(View.GONE);
   }
@@ -1249,17 +1252,7 @@ public class ScreenLabService extends AccessibilityService {
     h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0),100);
     return "chat_switch_pending";
    }
-   resetAliases(scope);
-   String remembered=LiveWhatsAppSequence.PACKAGE.equals(pkg)?null:confirmedChatNames.get(aliasKey(pkg,name));
-   if(remembered!=null){
-    LiveVisibleTargets.Result spoken=LiveVisibleTargets.find(tree,pkg,name,true);
-    if(spoken.incomplete)return "visible_target_scan_incomplete";
-    for(LiveVisibleTargets.Target item:spoken.matches)if(LiveVisibleTargets.directChatTitle(item.label,name))
-     return reviewVisibleTarget(tree,name,scope,callId,true);
-    LiveVisibleTargets.Target row=LiveVisibleTargets.find(tree,pkg,remembered,true).unique();
-    if(row!=null&&LiveVisibleTargets.directChatTitle(row.label,remembered))
-     return reviewVisibleTarget(tree,remembered,scope,callId,true);
-   }
+   // Named opens use only a fresh unique literal match in this account.
    String result=reviewVisibleTarget(tree,name,scope,callId,true);
    if("visible_target_not_found".equals(result)){
     AccessibilityNodeInfo chats=tabNode(tree,pkg,"chats");

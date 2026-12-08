@@ -10,10 +10,10 @@ export const PRODUCTION_AUTH_ENDPOINTS = Object.freeze({
   workerTokenUrl: 'https://alnmaa-agent-ai.alkhair025.workers.dev/live-token',
   constrainedLiveUrl: 'https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
 });
-// Source: reviewed NAMA conversational identity (30 tools).
+// Source: reviewed account-bound WhatsApp navigation (30 tools).
 // Any production setup, helper schema, or V3 declaration edit requires review.
 const PRODUCTION_DECLARATION_SHA256 =
-  '1bf868b43705e1870237db8f67c28407029f20db3504ca5f977a3a9c1fc5ef98';
+  '457415a6743bd1dff36c9d2026ef3d29c8718f68c73b9b0a238ab8f021647895';
 
 function sliceBetween(source, start, end) {
   const from = source.indexOf(start);
