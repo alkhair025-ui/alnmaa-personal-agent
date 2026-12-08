@@ -124,7 +124,7 @@ final class LiveVisibleTargets {
   if(raw==null||String.valueOf(n.getClassName()).endsWith("Button"))return primary(raw);
   String s=raw.toString();
   int end=s.length();
-  for(char delimiter:new char[]{',','،','\n','\r','\u2028','\u2029'}){
+  for(char delimiter:new char[]{',','،','·','\n','\r','\u2028','\u2029'}){
    int at=s.indexOf(delimiter);
    if(at>=0)end=Math.min(end,at);
   }
@@ -132,7 +132,7 @@ final class LiveVisibleTargets {
  }
  static boolean telegram(String pkg){return "org.telegram.messenger".equals(pkg)||"org.telegram.messenger.web".equals(pkg);}
  static boolean savedMessagesLabel(String normalized){
-  return normalized.equals("saved messages")||normalized.equals("الرسايل المحفوظه");
+  return normalized.equals("saved messages")||Arrays.asList("الرسايل المحفوظه","الرسايل محفوظه","رسايل محفوظه","رسائل محفوظة","المحفوظات").contains(normalized);
  }
  private static Match matchLabel(AccessibilityNodeInfo n,String wanted){
   Match best=null;

@@ -40,6 +40,8 @@ final class LiveActionHistory {
   return r==null?"لا يوجد إجراء سابق في الجلسة":actionLabel(r.name)+" — "+resultLabel(r.result);
  }
  private static String actionLabel(String name){
+  if(name.equals("clear_written_draft"))return "مسح المسودة";
+  if(name.equals("clinic_login"))return "دخول عيادتي";
   switch(name){
    case "open_app":return "فتح تطبيق";
    case "run_ordered_steps":return "مهمة متعددة الخطوات";
@@ -68,6 +70,12 @@ final class LiveActionHistory {
   }
  }
  private static String resultLabel(String result){
+  if(result.equals("draft_cleared"))return "تم مسح نص المسودة";
+  if(result.equals("draft_already_written"))return "النص مكتوب بالفعل";
+  if(result.equals("clinic_login_requested"))return "تم الضغط على دخول";
+  if(result.equals("clinic_site_unverified"))return "تعذر التحقق من عنوان موقع عيادتي";
+  if(result.equals("clinic_button_unavailable"))return "تعذر تحديد زر دخول";
+  if(result.equals("draft_clear_unverified")||result.equals("draft_clear_failed"))return "تعذر تأكيد مسح المسودة";
   if(result.equals("chat_header_verified"))return "تم التحقق من عنوان المحادثة المفتوحة";
   if(result.equals("visible_chat_one_choice"))return "هل تقصد الاسم الظاهر؟ قل نعم أو صحح الاسم";
   if(result.equals("visible_chat_choices")||result.equals("visible_chat_choice_pending"))return "قل اسم المحادثة المقصودة";

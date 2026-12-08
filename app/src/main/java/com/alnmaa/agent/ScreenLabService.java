@@ -67,7 +67,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
  private AccessibilityNodeInfo lastDraftEditor;
- private String lastDraftValue,lastDraftHeader="";
+ private String lastDraftValue,lastDraftHeader="",lastDraftAddition="";
  boolean lastDraftUnavailable(){return lastDraftEditor==null;}
  private void forgetDraft(){
   if(lastDraftEditor!=null)lastDraftEditor.recycle();
@@ -287,15 +287,18 @@ public class ScreenLabService extends AccessibilityService {
  }
  /** An explicit writing request affects only a current eligible empty text field.
   * Re-resolve immediately before mutation; do not retain a node or submit the draft. */
- private String writeAndRemember(AccessibilityNodeInfo fresh,String pkg,LiveDraftInput.Selection field,String text){
+ private String writeAndRemember(AccessibilityNodeInfo fresh,String pkg,LiveDraftInput.Selection field,String text,boolean explicitAppend){
   String header=whatsappHeader(fresh,pkg);
+  if(lastDraftEditor!=null&&lastDraftEditor.equals(field.node)&&header.equals(lastDraftHeader)
+     &&field.existing.equals(lastDraftValue)&&text.equals(lastDraftAddition)&&!explicitAppend)
+   return "draft_already_written";
   String result=LiveDraftInput.write(fresh,pkg,field,text);
   forgetDraft();
   if(("draft_text_verified_not_sent".equals(result)||"draft_appended_verified_not_sent".equals(result))
      &&field.node.refresh()&&field.node.getText()!=null){
    lastDraftEditor=AccessibilityNodeInfo.obtain(field.node);
    lastDraftValue=field.node.getText().toString();
-   lastDraftHeader=header;
+   lastDraftHeader=header;lastDraftAddition=text;
   }
   return result;
  }
@@ -312,7 +315,7 @@ public class ScreenLabService extends AccessibilityService {
    if(!directAllowed(liveId)||!pkg.equals(target))return "draft_field_changed";
    AccessibilityNodeInfo fresh=root();
    if(fresh==null)return "draft_field_changed";
-   try{return writeAndRemember(fresh,pkg,selection,text);}finally{fresh.recycle();}
+   try{return writeAndRemember(fresh,pkg,selection,text,false);}finally{fresh.recycle();}
   }finally{first.recycle();}
  }
  String continueDraft(String text,String liveId,String callId){
@@ -326,7 +329,7 @@ public class ScreenLabService extends AccessibilityService {
       ||field.showingHint||!field.existing.equals(lastDraftValue))return "draft_field_changed";
    AccessibilityNodeInfo fresh=root();
    if(fresh==null)return "draft_field_changed";
-   try{return writeAndRemember(fresh,target,field,text);}finally{fresh.recycle();}
+   try{return writeAndRemember(fresh,target,field,text,true);}finally{fresh.recycle();}
   }finally{tree.recycle();}
  }
  private String whatsappHeader(AccessibilityNodeInfo tree,String pkg){
@@ -350,6 +353,55 @@ public class ScreenLabService extends AccessibilityService {
   if(result!=null)result.recycle();
   return null;
  }
+ String clearWrittenDraft(String scope){
+  String prep=prepareForeground(scope);
+  if(!prep.isEmpty())return prep;
+  AccessibilityNodeInfo tree=root();
+  if(tree==null)return "draft_field_changed";
+  try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,target)){
+   if(lastDraftEditor==null||field.node==null||!lastDraftEditor.equals(field.node)||!field.node.refresh()
+      ||!lastDraftHeader.equals(whatsappHeader(tree,target))||field.node.getText()==null
+      ||!lastDraftValue.contentEquals(field.node.getText())||!directAllowed(scope))return "draft_field_changed";
+   Bundle args=new Bundle();
+   args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"");
+   if(!field.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args))return "draft_clear_failed";
+   forgetDraft();
+   return field.node.refresh()&&(field.node.isShowingHintText()||android.text.TextUtils.isEmpty(field.node.getText()))
+     ?"draft_cleared":"draft_clear_unverified";
+  }finally{tree.recycle();}
+ }
+ String loginToClinicDemo(String scope){
+  String prep=prepareForeground(scope);
+  if(!prep.isEmpty())return prep;
+  String addressId;
+  if("com.android.chrome".equals(target))addressId="url_bar";
+  else if("com.sec.android.app.sbrowser".equals(target))addressId="location_bar_edit_text";
+  else return "clinic_site_unverified";
+  AccessibilityNodeInfo tree=root();if(tree==null)return "clinic_site_unverified";
+  try{
+   List<AccessibilityNodeInfo> bars=tree.findAccessibilityNodeInfosByViewId(target+":id/"+addressId);
+   boolean trusted=false;
+   if(bars!=null)for(AccessibilityNodeInfo bar:bars)try{
+    if(bars.size()!=1||!bar.isVisibleToUser()||bar.isFocused()||bar.isPassword()||bar.getText()==null)continue;
+    String url=bar.getText().toString().trim();
+    android.net.Uri page=android.net.Uri.parse(url.contains("://")?url:"https://"+url);
+    trusted="https".equals(page.getScheme())&&"alnmaacompany.com".equalsIgnoreCase(page.getHost())&&page.getUserInfo()==null;
+   }finally{bar.recycle();}
+   if(!trusted)return "clinic_site_unverified";
+   // Query only the button. Do not read, store or transmit form values.
+   List<AccessibilityNodeInfo> buttons=tree.findAccessibilityNodeInfosByText("دخول");
+   AccessibilityNodeInfo selected=null;int count=0;
+   if(buttons!=null)for(AccessibilityNodeInfo n:buttons)try{
+    if(!target.contentEquals(String.valueOf(n.getPackageName()))||n.getWindowId()!=tree.getWindowId()
+       ||!n.isVisibleToUser()||!n.isEnabled()||!n.isClickable()||n.isEditable()||n.isPassword()
+       ||!String.valueOf(n.getClassName()).endsWith("Button")||!"دخول".contentEquals(String.valueOf(n.getText())))continue;
+    if(++count==1)selected=AccessibilityNodeInfo.obtain(n);
+   }finally{n.recycle();}
+   if(selected==null)return "clinic_button_unavailable";
+   try{return count==1&&selected.refresh()&&directAllowed(scope)&&selected.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+     ?"clinic_login_requested":"clinic_button_unavailable";}finally{selected.recycle();}
+  }finally{tree.recycle();}
+ }
  String sendWrittenDraft(String scope){
   String preparation=prepareForeground(scope);
   if(!preparation.isEmpty())return preparation;
@@ -362,10 +414,12 @@ public class ScreenLabService extends AccessibilityService {
       ||field.node.getText()==null||!lastDraftValue.contentEquals(field.node.getText())
       ||!lastDraftHeader.equals(whatsappHeader(tree,target)))return "send_draft_changed";
    AccessibilityNodeInfo button=uniqueView(tree,target,"send");
+   if(button==null)button=uniqueView(tree,target,"send_button");
+   if(button==null)button=uniqueView(tree,target,"send_message_btn");
    if(button==null)return "send_button_unavailable";
    try{
     if(!button.refresh()||!button.isEnabled()||!button.isVisibleToUser()||!button.isClickable()
-       ||!(target+":id/send").equals(button.getViewIdResourceName())||!directAllowed(scope))return "send_button_unavailable";
+       ||!Arrays.asList(target+":id/send",target+":id/send_button",target+":id/send_message_btn").contains(button.getViewIdResourceName())||!directAllowed(scope))return "send_button_unavailable";
     forgetDraft();
     return button.performAction(AccessibilityNodeInfo.ACTION_CLICK)?"send_requested_not_verified":"send_button_unavailable";
    }finally{button.recycle();}
@@ -386,7 +440,15 @@ public class ScreenLabService extends AccessibilityService {
   try{
    if("open".equals(operation)&&("com.whatsapp".equals(target)||"com.whatsapp.w4b".equals(target))
        &&target.equals(AppDirectory.knownPackage(value)))return "app_already_foreground";
-   if("open".equals(operation)&&LiveVisibleTargets.telegram(target)&&LiveVisibleTargets.savedMessagesLabel(LiveVisibleTargets.normalize(value)))
+   if(("open".equals(operation)||"click".equals(operation))&&target.equals("com.facebook.katana")&&
+       Arrays.asList("profile","my profile","الملف الشخصي","ملفي الشخصي","ملف الحساب الشخصي","الملف الشخصي الخاص بي").contains(LiveVisibleTargets.normalize(value))){
+    for(String label:new String[]{"الملف الشخصي","ملفك الشخصي","عرض ملفك الشخصي","Profile","Your profile","View your profile"}){
+     String found=clickUniqueTitle(r,label,liveId,false);
+     if(!"visible_target_not_found".equals(found))return found;
+    }
+    return "visible_target_not_found";
+   }
+   if(("open".equals(operation)||"click".equals(operation))&&LiveVisibleTargets.telegram(target)&&LiveVisibleTargets.savedMessagesLabel(LiveVisibleTargets.normalize(value)))
     return openTelegramSaved(r,liveId,callId);
    if("open".equals(operation)){
     if("com.whatsapp".equals(target)||"com.whatsapp.w4b".equals(target)){
@@ -507,10 +569,27 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo tree=root();
   if(tree==null)return "selected_app_not_visible";
   try{
+   resetAliases(scope);
+   String remembered=confirmedChatNames.get(aliasKey(pkg,name));
+   if(remembered!=null){
+    LiveVisibleTargets.Result spoken=LiveVisibleTargets.find(tree,pkg,name,true);
+    if(spoken.incomplete)return "visible_target_scan_incomplete";
+    for(LiveVisibleTargets.Target item:spoken.matches)if(LiveVisibleTargets.directChatTitle(item.label,name))
+     return reviewVisibleTarget(tree,name,scope,callId,true);
+    LiveVisibleTargets.Target row=LiveVisibleTargets.find(tree,pkg,remembered,true).unique();
+    if(row!=null&&LiveVisibleTargets.directChatTitle(row.label,remembered))
+     return reviewVisibleTarget(tree,remembered,scope,callId,true);
+   }
    String result=reviewVisibleTarget(tree,name,scope,callId,true);
    return "visible_target_not_found".equals(result)?"use_contact_directory":result;
   }finally{tree.recycle();}
  }
+ private String aliasScope="";
+ private final Map<String,String> confirmedChatNames=new LinkedHashMap<>();
+ private void resetAliases(String scope){
+  if(!scope.equals(aliasScope)){confirmedChatNames.clear();aliasScope=scope;}
+ }
+ private String aliasKey(String pkg,String name){return pkg+"|"+LiveVisibleTargets.normalize(name);}
  private List<LiveVisibleTargets.Target> chatChoices=Collections.emptyList();
  private String choiceQuery="",choiceCall="";
  private long choiceSerial=-1;
@@ -552,7 +631,7 @@ public class ScreenLabService extends AccessibilityService {
    try{
     if(!directAllowed(liveId)||!chat.same(LiveVisibleTargets.find(fresh,target,requested,chatOnly).unique()))return "navigation_control_changed";
     boolean clicked=LiveVisibleTargets.click(fresh,target,requested,chat);
-    if(clicked)checkChatWindow(++serial,target,chat.label,liveId,callId,0);
+    if(clicked)checkChatWindow(++serial,target,chat.label,liveId,callId,0,null);
     return clicked?"visible_target_click_requested_not_verified":"navigation_control_changed";
    }finally{fresh.recycle();}
   }
@@ -591,18 +670,23 @@ public class ScreenLabService extends AccessibilityService {
   },40000);
   return chats?(chatChoices.size()==1?"visible_chat_one_choice":"visible_chat_choices"):"visible_target_review_required";
  }
- private void checkChatWindow(long action,String pkg,String title,String scope,String callId,int attempt){
+ private void checkChatWindow(long action,String pkg,String title,String scope,String callId,int attempt,String original){
   h.postDelayed(()->{
    if(action!=serial||!pkg.equals(target)||!directAllowed(scope))return;
    AccessibilityNodeInfo tree=root();
    if(tree!=null)try{
     if(LiveVisibleTargets.openChatHeader(tree,pkg,title)){
+     if(original!=null){
+      resetAliases(scope);
+      if(confirmedChatNames.size()>=20)confirmedChatNames.remove(confirmedChatNames.keySet().iterator().next());
+      confirmedChatNames.put(aliasKey(pkg,original),title);
+     }
      LiveVoiceService.reportNavigationReview(scope,callId,"chat_header_verified");
      android.widget.Toast.makeText(this,"انفتحت المحادثة المطلوبة",android.widget.Toast.LENGTH_SHORT).show();
      return;
     }
    }finally{tree.recycle();}
-   if(attempt<3)checkChatWindow(action,pkg,title,scope,callId,attempt+1);
+   if(attempt<3)checkChatWindow(action,pkg,title,scope,callId,attempt+1,original);
    else android.widget.Toast.makeText(this,"طُلب فتح المحادثة وتعذّر التحقق من عنوانها",android.widget.Toast.LENGTH_SHORT).show();
   },350);
  }
@@ -619,7 +703,7 @@ public class ScreenLabService extends AccessibilityService {
   catch(RuntimeException ignored){}finally{fresh.recycle();}
   planError(id,ok?"طُلب فتح العنصر؛ تحقق من الشاشة.":"تغيّر العنصر أو تعذر فتحه.");
   LiveVoiceService.reportNavigationReview(liveId,callId,ok?"visible_target_click_requested_not_verified":"navigation_control_changed");
-  if(ok&&item.chatTitle)checkChatWindow(id,pkg,item.label,liveId,callId,0);
+  if(ok&&item.chatTitle)checkChatWindow(id,pkg,item.label,liveId,callId,0,requested);
  }
  private void collectScrollable(AccessibilityNodeInfo node,int[] path,List<int[]> out,int[] budget){
   if(budget[0]++>=MAX_NODES||path.length>16||out.size()>1||blocked(node)||!node.isVisibleToUser())return;
