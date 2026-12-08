@@ -109,6 +109,7 @@ final class V3ChatArchive {
     case "open_contact" -> new String[]{"recipient","destination"};
     case "live_navigate" -> new String[]{"operation","value"};
     case "live_write_draft" -> new String[]{"text"};
+    case "prepare_attachment" -> new String[]{"kind"};
     case "propose_screen_button" -> new String[]{"label"};
     case "choose_visible_chat" -> new String[]{"choice"};
     case "start_timer" -> new String[]{"seconds"};

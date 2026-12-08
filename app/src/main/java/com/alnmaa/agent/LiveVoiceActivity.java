@@ -263,8 +263,9 @@ public final class LiveVoiceActivity extends Activity {
    if(report.isEmpty()){Toast.makeText(this,"تعذر قراءة الدردشة.",Toast.LENGTH_SHORT).show();return;}
    LinearLayout content=column();content.setPadding(dp(12),dp(8),dp(12),dp(8));
    if(!item.id.equals(LiveVoiceService.activeArchiveId()))content.addView(button("متابعة الدردشة مع Gemini",true,()->resumeSavedChat(item)));
-   TextView body=text(report,14,ink);body.setTextIsSelectable(true);content.addView(body);ScrollView scroll=new ScrollView(this);scroll.addView(content);
-   AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(item.title).setView(scroll).setPositiveButton("مشاركة التقرير",(d,w)->shareChatReport(report)).setNegativeButton("إغلاق",null);
+   String exported=item.id.equals(LiveVoiceService.activeArchiveId())?report+"\n\n[active_session_diagnostics — snapshot at export]\n"+LiveVoiceService.voiceStatus()+"\n"+LiveVoiceService.screenStatus()+"\n":report;
+   TextView body=text(exported,14,ink);body.setTextIsSelectable(true);content.addView(body);ScrollView scroll=new ScrollView(this);scroll.addView(content);
+   AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(item.title).setView(scroll).setPositiveButton("مشاركة التقرير",(d,w)->shareChatReport(exported)).setNegativeButton("إغلاق",null);
    if(!item.id.equals(LiveVoiceService.activeArchiveId()))b.setNeutralButton("حذف",(d,w)->new AlertDialog.Builder(this).setTitle("حذف الدردشة؟").setMessage("سيُحذف السجل المحلي لهذه الدردشة نهائياً.").setNegativeButton("إلغاء",null).setPositiveButton("حذف",(dd,ww)->{if(item.id.equals(LiveVoiceService.activeArchiveId()))return;V3ChatArchive.delete(this,item.id,ok->{Toast.makeText(this,ok?"تم حذف الدردشة":"تعذر حذفها",Toast.LENGTH_SHORT).show();});}).show());
    b.show();
   });

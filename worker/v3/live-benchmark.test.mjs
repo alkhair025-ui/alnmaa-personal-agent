@@ -19,7 +19,7 @@ test('all 102 corpus fixtures and production Live model/tool contract load offli
   assert.equal(model, 'gemini-4-live');
   assert.equal(setup.model, `models/${model}`);
   assert.deepEqual(setup.generationConfig.responseModalities, ['AUDIO']);
-  assert.equal(setup.tools[0].functionDeclarations.length, 28);
+  assert.equal(setup.tools[0].functionDeclarations.length, 29);
   const v3 = setup.tools[0].functionDeclarations.find(tool => tool.name === 'submit_phone_task_v3');
   assert.deepEqual(v3.parameters.properties.steps.items.properties.action.enum,
     ['open_app', 'open_chat', 'tab', 'write', 'append', 'back']);

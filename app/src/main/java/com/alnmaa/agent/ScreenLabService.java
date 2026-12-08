@@ -745,6 +745,29 @@ public class ScreenLabService extends AccessibilityService {
    }finally{button.recycle();}
   }finally{tree.recycle();}
  }
+ /** Open the explicitly requested attachment UI without selecting or sending a file.
+  * If needed, wait for the menu to render; never repeat a dispatched click. */
+ String prepareAttachment(String kind,String scope,String callId){
+  if(!V3ScreenEvidence.attachmentKind(kind))return "attachment_kind_unavailable";
+  if("menu".equals(kind))return openAttachmentMenu(scope,callId);
+  if(hasAttachment(scope))return chooseAttachmentKind(kind,scope,callId);
+  String result=openAttachmentMenu(scope,callId);
+  if(!"attachment_menu_requested_not_verified".equals(result))return result;
+  long generation=attachmentSerial;
+  h.postDelayed(()->continuePreparedAttachment(generation,kind,scope,callId,0),100);
+  return "attachment_picker_pending";
+ }
+ private void continuePreparedAttachment(long generation,String kind,String scope,String callId,int attempt){
+  if(generation!=attachmentSerial||!attachmentConsent(scope)||attachmentStage!=1){
+   LiveVoiceService.reportNavigationReview(scope,callId,"attachment_selection_changed");return;
+  }
+  String result=chooseAttachmentKind(kind,scope,callId);
+  // This result is produced only before performAction. No retry of a click.
+  if("attachment_control_unavailable".equals(result)&&attempt<15){
+   h.postDelayed(()->continuePreparedAttachment(generation,kind,scope,callId,attempt+1),100);return;
+  }
+  LiveVoiceService.reportNavigationReview(scope,callId,result);
+ }
  String chooseAttachmentKind(String kind,String scope,String callId){
   if(!attachmentConsent(scope)||attachmentStage!=1)return "attachment_menu_required";
   if(!"image".equals(kind)&&!"file".equals(kind))return "attachment_kind_unavailable";
@@ -910,10 +933,7 @@ public class ScreenLabService extends AccessibilityService {
    if(!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return "unavailable";
    if(!LiveWhatsAppSequence.PACKAGE.equals(pkg))return "other_authorized_app";
    if(!whatsappHeader(tree,pkg).isEmpty())return "whatsapp_business_chat";
-   for(String tab:new String[]{"chats","updates","calls","tools"}){
-    AccessibilityNodeInfo node=tabNode(tree,pkg,tab);if(node==null)continue;
-    try{if(tabSelected(node))return "whatsapp_business_"+tab;}finally{node.recycle();}
-   }
+   for(String tab:new String[]{"chats","updates","calls","tools"})if(tabScreenVerified(tree,pkg,tab))return "whatsapp_business_"+tab;
    return "whatsapp_business";
   }finally{tree.recycle();}
  }
@@ -927,10 +947,7 @@ public class ScreenLabService extends AccessibilityService {
     String title=whatsappHeader(tree,pkg);
     return !title.isEmpty()&&LiveVisibleTargets.directChatTitle(title,value);
    }
-   if("tab".equals(action)){
-    AccessibilityNodeInfo tab=tabNode(tree,pkg,value);if(tab==null)return false;
-    try{return tabSelected(tab);}finally{tab.recycle();}
-   }
+   if("tab".equals(action))return tabScreenVerified(tree,pkg,value);
    return false;
   }finally{tree.recycle();}
  }
@@ -942,7 +959,17 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
   try{String pkg=String.valueOf(tree.getPackageName());return expected.equals(pkg)&&LiveControlPreferences.allowed(this,pkg)&&!blocked(tree)&&tree.isVisibleToUser();}finally{tree.recycle();}
  }
- boolean v3BusinessChatList(){return v3BusinessChatTitle().isEmpty()&&sequenceScreenVerified("tab","chats");}
+ boolean v3BusinessChatList(){return sequenceScreenVerified("tab","chats");}
+ private boolean tabScreenVerified(AccessibilityNodeInfo tree,String pkg,String tab){
+  if(!isWhatsApp(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return false;
+  boolean header=!whatsappHeader(tree,pkg).isEmpty(),composer=visibleResource(tree,pkg,"entry");
+  if(header||composer)return false;
+  boolean rows="chats".equals(tab)&&visibleResource(tree,pkg,"conversations_row_contact_name");
+  if(rows)return V3ScreenEvidence.tabVerified(true,header,composer,tab,false,true);
+  AccessibilityNodeInfo node=tabNode(tree,pkg,tab);
+  if(node==null)return false;
+  try{return V3ScreenEvidence.tabVerified(true,header,composer,tab,tabSelected(node),false);}finally{node.recycle();}
+ }
  boolean whatsappForeground(){
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
   try{return isWhatsApp(String.valueOf(tree.getPackageName()));}finally{tree.recycle();}
@@ -991,6 +1018,7 @@ public class ScreenLabService extends AccessibilityService {
   return found;
  }
  private String clickTab(AccessibilityNodeInfo tree,String pkg,String tab,String scope){
+  if(tabScreenVerified(tree,pkg,tab))return "tab_verified";
   AccessibilityNodeInfo node=tabNode(tree,pkg,tab);if(node==null)return "tab_not_visible";
   try{
    if(tabSelected(node))return "tab_verified";
@@ -1019,11 +1047,11 @@ public class ScreenLabService extends AccessibilityService {
   if(action!=serial||!pkg.equals(target)||!directAllowed(scope))return;
   String result="tab_not_visible";AccessibilityNodeInfo tree=root();
   if(tree!=null)try{
-   if(clicked){AccessibilityNodeInfo node=tabNode(tree,pkg,tab);if(node!=null)try{if(tabSelected(node))result="tab_verified";}finally{node.recycle();}}
+   if(clicked){if(tabScreenVerified(tree,pkg,tab))result="tab_verified";}
    else result=clickTab(tree,pkg,tab,scope);
   }finally{tree.recycle();}
   if("tab_click_requested_not_verified".equals(result)){planBusy=false;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true),100);return;}
-  if("tab_not_visible".equals(result)&&attempt<6){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,attempt+1,clicked),130);return;}
+  if("tab_not_visible".equals(result)&&attempt<16){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,attempt+1,clicked),130);return;}
   planBusy=false;LiveVoiceService.reportNavigationReview(scope,callId,clicked&&"tab_not_visible".equals(result)?"tab_result_unverified":result);
  }
  String leaveForegroundApp(String scope){

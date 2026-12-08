@@ -71,7 +71,7 @@ final class LiveActionHistory {
    case "propose_screen_button":return "اختيار زر للتنفيذ";
    case "live_navigate":return "التنقّل داخل التطبيق";
    case "send_written_draft":return "إرسال المسودة الحالية";
-   case "attachment_open":return "فتح المرفقات";
+   case "attachment_open":case "prepare_attachment":return "فتح المرفقات";
    case "attachment_kind":return "اختيار نوع المرفق";
    case "attachment_select":return "تحديد المرفق";
    case "attachment_send":return "إرسال المرفق";
@@ -154,6 +154,7 @@ final class LiveActionHistory {
   if(result.equals("send_composer_cleared_not_delivery_verified"))return "اختفى نص المسودة بعد الضغط على الإرسال؛ الوصول غير مؤكد";
   if(result.equals("send_composer_unverified"))return "طُلب الإرسال؛ تعذر التحقق من حالة المسودة";
   if(result.equals("send_button_waiting"))return "بانتظار ظهور زر الإرسال";
+  if(result.equals("attachment_picker_pending"))return "جارٍ فتح نافذة اختيار المرفق";
   if(result.equals("attachment_menu_requested_not_verified"))return "طُلب فتح قائمة المرفقات";
   if(result.equals("attachment_picker_requested_not_verified"))return "طُلب فتح نافذة اختيار المرفق";
   if(result.equals("attachment_selected_not_sent"))return "تحدد اسم المرفق؛ لم يُرسل";
