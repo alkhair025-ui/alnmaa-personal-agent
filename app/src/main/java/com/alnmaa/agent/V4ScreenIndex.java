@@ -8,17 +8,22 @@ import java.util.*;
 final class V4ScreenIndex {
  static final int MAX_ELEMENTS=48;
  static final long MAX_AGE_MS=30000;
+ static final int CLICK=1,SCROLL_FORWARD=2,SCROLL_BACKWARD=4,ALL_ACTIONS=7;
  static final class Element {
   private final int[] path;
-  final int window,left,top,right,bottom;
+  final int window,left,top,right,bottom,actions;
   final String label,resource,cls;
   Element(int[] path,int window,String label,String resource,String cls,int left,int top,int right,int bottom){
-   this.path=path.clone();this.window=window;this.label=label;this.resource=resource;this.cls=cls;
-   this.left=left;this.top=top;this.right=right;this.bottom=bottom;
+   this(path,window,label,resource,cls,left,top,right,bottom,CLICK);
   }
+  Element(int[] path,int window,String label,String resource,String cls,int left,int top,int right,int bottom,int actions){
+   this.path=path.clone();this.window=window;this.label=label;this.resource=resource;this.cls=cls;
+   this.left=left;this.top=top;this.right=right;this.bottom=bottom;this.actions=actions;
+  }
+  boolean supports(int action){return (action==CLICK||action==SCROLL_FORWARD||action==SCROLL_BACKWARD)&&(actions&action)==action;}
   int[] path(){return path.clone();}
-  boolean usable(){return window>=0&&path.length<=16&&label!=null&&!label.trim().isEmpty()&&label.length()<=80&&cls!=null&&!cls.isEmpty()&&right>left&&bottom>top;}
-  boolean same(Element b){return b!=null&&window==b.window&&Arrays.equals(path,b.path)&&Objects.equals(label,b.label)&&Objects.equals(resource,b.resource)&&Objects.equals(cls,b.cls)&&left==b.left&&top==b.top&&right==b.right&&bottom==b.bottom;}
+  boolean usable(){return window>=0&&path.length<=16&&label!=null&&!label.trim().isEmpty()&&label.length()<=80&&cls!=null&&!cls.isEmpty()&&right>left&&bottom>top&&actions>0&&(actions&~ALL_ACTIONS)==0;}
+  boolean same(Element b){return b!=null&&window==b.window&&Arrays.equals(path,b.path)&&Objects.equals(label,b.label)&&Objects.equals(resource,b.resource)&&Objects.equals(cls,b.cls)&&left==b.left&&top==b.top&&right==b.right&&bottom==b.bottom&&actions==b.actions;}
  }
  static final class Snapshot {
   final String pkg;final int window;final long generation,at;final boolean complete;

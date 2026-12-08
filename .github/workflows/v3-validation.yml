@@ -41,9 +41,10 @@ jobs:
       - name: Test V4 indexed screen and mark geometry
         run: |
           mkdir -p /tmp/v4-contracts
-          javac -encoding UTF-8 -d /tmp/v4-contracts app/src/main/java/com/alnmaa/agent/V4ScreenIndex.java app/src/main/java/com/alnmaa/agent/V4MarkLayout.java app/src/main/java/com/alnmaa/agent/V4WindowFrame.java tests/V4ScreenIndexTest.java tests/V4WindowFrameTest.java
+          javac -encoding UTF-8 -d /tmp/v4-contracts app/src/main/java/com/alnmaa/agent/V4ScreenIndex.java app/src/main/java/com/alnmaa/agent/V4MarkLayout.java app/src/main/java/com/alnmaa/agent/V4WindowFrame.java app/src/main/java/com/alnmaa/agent/V4IndexedAction.java tests/V4ScreenIndexTest.java tests/V4WindowFrameTest.java tests/V4IndexedActionTest.java
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4ScreenIndexTest
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4WindowFrameTest
+          java -cp /tmp/v4-contracts com.alnmaa.agent.V4IndexedActionTest
       - name: Test existing AI plan validation
         run: node --test worker/worker.test.mjs worker/v3/evaluate.test.mjs worker/v3/live-benchmark.test.mjs
       - uses: gradle/actions/setup-gradle@v4

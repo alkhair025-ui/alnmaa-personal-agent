@@ -265,18 +265,35 @@ public class ScreenLabService extends AccessibilityService {
   long generation=++serial;clearChoices();status.setText("قراءة عناصر الشاشة...");
   h.postDelayed(()->{if(generation==serial)scan();},220);
  }
+ /** Read only ordinary visible actions from the selected window. For scroll
+  * containers, a synthetic local label is enough; no text or coordinates are
+  * sent to a planner. Generic clicking excludes protected action labels. */
+ private V4ScreenIndex.Element indexedElement(AccessibilityNodeInfo n,int[] path,int window){
+  if(blocked(n)||!n.isVisibleToUser()||!n.isEnabled()||n.getWindowId()!=window||
+     n.getPackageName()==null||!target.contentEquals(n.getPackageName()))return null;
+  String text=label(n);
+  int actions=0;
+  if(!text.isEmpty()&&LiveVisibleTargets.permittedLabel(text)&&!n.isCheckable())actions|=V4ScreenIndex.CLICK;
+  if(n.isScrollable())for(AccessibilityNodeInfo.AccessibilityAction action:n.getActionList()){
+   if(action.getId()==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)actions|=V4ScreenIndex.SCROLL_FORWARD;
+   if(action.getId()==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)actions|=V4ScreenIndex.SCROLL_BACKWARD;
+  }
+  if(actions==0)return null;
+  if((actions&V4ScreenIndex.CLICK)==0)text="Scroll container";
+  android.graphics.Rect bounds=new android.graphics.Rect();n.getBoundsInScreen(bounds);
+  if(bounds.isEmpty())return null;
+  return new V4ScreenIndex.Element(path,window,text,n.getViewIdResourceName(),String.valueOf(n.getClassName()),
+   bounds.left,bounds.top,bounds.right,bounds.bottom,actions);
+ }
  private void collectIndexed(AccessibilityNodeInfo n,int[] path,int window,List<V4ScreenIndex.Element> out,int[] visited,boolean[] complete){
   if(!complete[0])return;
   if(++visited[0]>MAX_NODES||path.length>16){complete[0]=false;return;}
   if(blocked(n))return;
   if(n.getPackageName()==null||!target.contentEquals(n.getPackageName())||n.getWindowId()!=window){complete[0]=false;return;}
-  String l=label(n);
-  if(!l.isEmpty()){
-   android.graphics.Rect b=new android.graphics.Rect();n.getBoundsInScreen(b);
-   if(!b.isEmpty()){
-    if(out.size()>=V4ScreenIndex.MAX_ELEMENTS){complete[0]=false;return;}
-    out.add(new V4ScreenIndex.Element(path,window,l,n.getViewIdResourceName(),String.valueOf(n.getClassName()),b.left,b.top,b.right,b.bottom));
-   }
+  V4ScreenIndex.Element element=indexedElement(n,path,window);
+  if(element!=null){
+   if(out.size()>=V4ScreenIndex.MAX_ELEMENTS){complete[0]=false;return;}
+   out.add(element);
   }
   for(int i=0;i<n.getChildCount()&&complete[0];i++){
    AccessibilityNodeInfo c=n.getChild(i);if(c==null){complete[0]=false;break;}
@@ -301,24 +318,34 @@ public class ScreenLabService extends AccessibilityService {
   if(!shown.complete){status.setText("لم تكتمل قراءة الشاشة. لم يُتح أي ضغط. أعد القراءة.");return;}
   status.setText(shown.size()==0?"لا توجد عناصر قابلة للقراءة":"اختر عنصراً مرقماً • "+shown.size());
   for(int i=1;i<=shown.size();i++){
-   final int number=i;V4ScreenIndex.Element item=shown.element(i);
-   Button b=new Button(this);b.setAllCaps(false);b.setText("["+number+"] "+item.label);
-   b.setOnClickListener(v->{
-    if(!session()||directNavigation||shown.generation!=serial||planBusy||voicePending)return;
-    clearChoices();status.setText("إعادة التحقق من العنصر...");
-    h.postDelayed(()->clickIndexed(shown,number),220);
-   });choices.addView(b);
+   V4ScreenIndex.Element item=shown.element(i);
+   if(item.supports(V4ScreenIndex.CLICK))addIndexedButton(shown,i,V4ScreenIndex.CLICK,"["+i+"] "+item.label);
+   if(item.supports(V4ScreenIndex.SCROLL_FORWARD))addIndexedButton(shown,i,V4ScreenIndex.SCROLL_FORWARD,"["+i+"] تمرير للأمام");
+   if(item.supports(V4ScreenIndex.SCROLL_BACKWARD))addIndexedButton(shown,i,V4ScreenIndex.SCROLL_BACKWARD,"["+i+"] تمرير للخلف");
   }
   ((View)choices.getTag()).setVisibility(shown.size()==0?View.GONE:View.VISIBLE);
  }
- private void clickIndexed(V4ScreenIndex.Snapshot shown,int number){
-  if(!session()||directNavigation||shown.generation!=serial||planBusy||voicePending)return;
-  AccessibilityNodeInfo tree=root();boolean ok=false;
+ private void addIndexedButton(V4ScreenIndex.Snapshot shown,int number,int action,String title){
+  Button button=new Button(this);button.setAllCaps(false);button.setText(title);
+  button.setOnClickListener(v->{
+   if(!indexedActionCurrent(shown.generation))return;
+   clearChoices();status.setText("إعادة التحقق من العنصر...");
+   h.postDelayed(()->performIndexed(shown,number,action),120);
+  });choices.addView(button);
+ }
+ private boolean indexedActionCurrent(long generation){
+  return serial==generation&&session()&&!directNavigation&&!planBusy&&!voicePending&&
+    !LiveControlPreferences.exclusions(this).contains(target)&&!LiveVoiceService.screenSharing();
+ }
+ private void performIndexed(V4ScreenIndex.Snapshot shown,int number,int action){
+  if(!indexedActionCurrent(shown.generation))return;
+  AccessibilityNodeInfo tree=root();boolean accepted=false;
+  V4ScreenIndex.Snapshot before=null;
   if(tree!=null){
    AccessibilityNodeInfo n=null;
    try{
     V4ScreenIndex.Snapshot live=readIndex(tree,serial);
-    V4ScreenIndex.Element chosen=V4ScreenIndex.resolve(shown,live,number,SystemClock.elapsedRealtime());
+    V4ScreenIndex.Element chosen=V4IndexedAction.resolve(shown,live,number,action,SystemClock.elapsedRealtime());
     if(chosen!=null){
      n=AccessibilityNodeInfo.obtain(tree);
      for(int child:chosen.path()){
@@ -326,17 +353,35 @@ public class ScreenLabService extends AccessibilityService {
       if(blocked(n)){n.recycle();n=null;break;}
       AccessibilityNodeInfo next=n.getChild(child);n.recycle();n=next;
      }
-     if(n!=null&&n.refresh()&&!blocked(n)&&n.getPackageName()!=null&&target.contentEquals(n.getPackageName())){
-      android.graphics.Rect b=new android.graphics.Rect();n.getBoundsInScreen(b);
-      V4ScreenIndex.Element actual=new V4ScreenIndex.Element(chosen.path(),n.getWindowId(),label(n),n.getViewIdResourceName(),String.valueOf(n.getClassName()),b.left,b.top,b.right,b.bottom);
-      if(chosen.same(actual)&&session()&&!directNavigation&&shown.generation==serial)ok=n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+     if(n!=null&&n.refresh()&&chosen.same(indexedElement(n,chosen.path(),chosen.window))&&indexedActionCurrent(shown.generation)){
+      before=live;
+      int androidAction=action==V4ScreenIndex.CLICK?AccessibilityNodeInfo.ACTION_CLICK:
+        action==V4ScreenIndex.SCROLL_FORWARD?AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+      accepted=n.performAction(androidAction);
      }
     }
    }catch(RuntimeException ignored){}finally{if(n!=null)n.recycle();tree.recycle();}
   }
-  // Consume the whole scan after a single attempt, successful or not.
-  if(shown.generation==serial)serial++;
-  if(status!=null)status.setText(ok?"طُلب الضغط. تحقق من النتيجة واقرأ الشاشة مجدداً.":"تغيرت الشاشة أو انتهت صلاحية القراءة. لم يتم تأكيد الضغط.");
+  if(shown.generation!=serial)return;
+  // Single action attempt. Never repeat or reuse this observation.
+  final long ticket=++serial;
+  if(status==null)return;
+  if(!accepted||before==null){status.setText("تعذر تنفيذ الإجراء أو تغير العنصر. أعد القراءة.");return;}
+  status.setText("قُبل طلب الإجراء. جارٍ فحص الشاشة...");
+  final V4ScreenIndex.Snapshot prior=before;
+  h.postDelayed(()->observeIndexedAction(ticket,prior,0),250);
+ }
+ private void observeIndexedAction(long ticket,V4ScreenIndex.Snapshot before,int attempt){
+  if(!indexedActionCurrent(ticket)||status==null)return;
+  AccessibilityNodeInfo tree=root();V4ScreenIndex.Snapshot after=null;
+  if(tree!=null)try{after=readIndex(tree,before.generation);}finally{tree.recycle();}
+  V4IndexedAction.Observation evidence=V4IndexedAction.observe(before,after,SystemClock.elapsedRealtime());
+  if(evidence==V4IndexedAction.Observation.INDEX_CHANGED){
+   status.setText("قُبل الطلب وتغيّرت العناصر المرصودة. اقرأ مجدداً للتحقق من الهدف.");return;
+  }
+  if(attempt<2){h.postDelayed(()->observeIndexedAction(ticket,before,attempt+1),250);return;}
+  status.setText(evidence==V4IndexedAction.Observation.INDEX_UNCHANGED?
+   "قُبل الطلب؛ لم يُرصد تغير في العناصر. النتيجة غير مؤكدة.":"قُبل الطلب؛ تعذر فحص النتيجة.");
  }
  boolean verifiedClick(Item item){
   if(!session())return false;AccessibilityNodeInfo n=root();boolean ok=false;
