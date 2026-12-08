@@ -10,10 +10,10 @@ export const PRODUCTION_AUTH_ENDPOINTS = Object.freeze({
   workerTokenUrl: 'https://alnmaa-agent-ai.alkhair025.workers.dev/live-token',
   constrainedLiveUrl: 'https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
 });
-// Source: feature/v3-agent-core at 1449e598d7108599ccb97267586e25217449ca9f.
+// Source: reviewed V3 QA failure remediation (28 tools).
 // Any production setup, helper schema, or V3 declaration edit requires review.
 const PRODUCTION_DECLARATION_SHA256 =
-  '34614879b337e38101f1f4ae7925bf35c048b36addaeb03a165198ae56fab905';
+  '32f9d83626fa6fd13ed433c54cd5d42c6655f7643dd30da7e0cdcfd83001fab9';
 
 function sliceBetween(source, start, end) {
   const from = source.indexOf(start);
@@ -136,7 +136,7 @@ function declarations(voice, v3) {
     one('web_search'), one('map_search'), none('show_alarms'), two('set_alarm'),
     none('open_contacts'), one('choose_visible_chat'), two('open_contact'),
     one('dial_contact'), two('compose_sms'), whatsapp,
-    one('request_phone_task'), none('stop_session')
+    none('stop_session')
   ];
 }
 
@@ -174,7 +174,7 @@ export async function loadProductionLiveContract(root) {
     '.put("contextWindowCompression",new JSONObject().put("slidingWindow",new JSONObject()))'
   ]) requireAt(voice, needle);
   const tools = declarations(voice, v3);
-  if (tools.length !== 29 || new Set(tools.map(tool => tool.name)).size !== tools.length)
+  if (tools.length !== 28 || new Set(tools.map(tool => tool.name)).size !== tools.length)
     throw new Error('Production Live tool set changed');
   return {model, authEndpoints: PRODUCTION_AUTH_ENDPOINTS, setup: {
     model: `models/${model}`,

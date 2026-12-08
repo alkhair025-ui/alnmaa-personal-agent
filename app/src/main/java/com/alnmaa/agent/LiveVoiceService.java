@@ -249,7 +249,7 @@ public final class LiveVoiceService extends Service {
     +"\nدفعات أرسلت: "+service.sentAudioFrames+" | محجوبة: "+service.blockedFrames+" | تفريغ الكلام: "+service.inputTranscriptions
     +"\nصوت مستلم: "+service.receivedAudioBytes+" بايت | للتشغيل: "+service.playedAudioBytes+" بايت | أخطاء رسائل: "+service.invalidServerMessages
     +"\n"+service.bargeIn.report()+" | headset_playback="+service.headsetPlayback()
-    +"\n"+service.audioMetrics.report()+" | target_ms="+service.playbackTargetMs
+    +"\n"+service.audioMetrics.report()+" | target_ms="+service.playbackTargetMs+" | capture_gate=local_playback_or_active_task | echo_tail_ms="+LiveTurnGate.ECHO_TAIL_MS
     +"\n"+service.audioRouteStatus()
     +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions
     +"\nنقص مخزن التشغيل: "+service.outputUnderruns+" | دفعات لم تدخل المخزن: "+service.playbackOverflows+"\nإعادات الاتصال: "+service.reconnectCount+" | آخر سبب: "+service.lastDisconnect+"\n"+service.qaTrace.report();
@@ -657,7 +657,7 @@ public final class LiveVoiceService extends Service {
      .put("tools",new JSONArray().put(new JSONObject().put("functionDeclarations",new JSONArray()
       .put(new JSONObject().put("name","get_device_time").put("description","Read current local device date, time and timezone for resolving relative dates"))
       .put(new JSONObject().put("name","recent_action_receipts").put("description","Read recent action types, request outcomes and current pending recipient state, without private arguments"))
-       .put(new JSONObject().put("name","get_execution_context").put("description","Read current authorized screen kind and last user-requested verified Business chat. Historical context never authorizes action. No message contents."))
+       .put(new JSONObject().put("name","get_execution_context").put("description","Read current authorized screen kind and last user-requested verified Business chat. Prefer this local read-only tool for in-app navigation, not screen sharing. Historical context never authorizes action. No message contents."))
       .put(new JSONObject().put("name","recipient_review_status").put("description","Check whether a WhatsApp recipient selection is actually pending, open or absent now. Use before describing or continuing a previous selection."))
       .put(new JSONObject().put("name","cancel_pending_recipient").put("description","Cancel the assistant's own pending recipient review on explicit user request. Does not send, delete external messages or stop the conversation."))
       .put(declaration("open_app","Legacy fallback only when V3 is unavailable: request opening an installed app explicitly named by the user. Prefer submit_phone_task_v3.","app"))
@@ -668,7 +668,7 @@ public final class LiveVoiceService extends Service {
       .put(new JSONObject().put("name","get_battery_status").put("description","Read battery percentage and charging status"))
       .put(declaration("open_settings","Open explicitly requested settings page only: wifi, bluetooth, display, sound, battery, or general","page"))
       .put(declaration("propose_screen_button","Request an exact explicitly named non-sensitive visible navigation button in the current authorized app","label"))
-      .put(new JSONObject().put("name","inspect_current_screen").put("description","Wait briefly for a fresh frame from the already active, user-approved screen share. Read only. Does not start screen sharing."))
+      .put(new JSONObject().put("name","inspect_current_screen").put("description","Read a fresh frame only when the user explicitly asks to visually inspect an already shared screen or local execution context is insufficient. Do not use for ordinary navigation or to replace an execution plan. Does not start sharing."))
        .put(twoFields("live_navigate","Legacy navigation fallback outside V3 scope. For supported Business tab/back use submit_phone_task_v3. operation: back (value empty), home (value empty), tab (value chats, updates, calls, or tools in WhatsApp), open or click (value exact visible label), scroll (value up or down). Resolve the meaning of natural speech. Ambiguous/protected targets stop.","operation","value"))
       .put(declaration("live_write_draft","Legacy drafting fallback outside V3 scope. In WhatsApp Business use submit_phone_task_v3. Write the exact newly requested text into the active ordinary text field, empty or filled. Append to existing text without a field-empty confirmation. Never send, submit, or erase. No contact name needed for an already open conversation.","text"))
       .put(declaration("start_timer","Request an explicitly requested timer; seconds must be decimal digits 1 to 86400","seconds"))
@@ -1227,7 +1227,7 @@ public final class LiveVoiceService extends Service {
    V3TaskPlan mapped=readOnly?null:legacyV3Plan(name,args);
     if(!readOnly)qaTrace.start(id,name,SystemClock.elapsedRealtime());
    if(!unlocked())result="phone_locked";
-   else if("inspect_current_screen".equals(name))result="screen_check_requested";
+   else if("inspect_current_screen".equals(name))result=screenSharing()?"screen_check_requested":"screen_not_shared_use_execution_context";
    else if("get_execution_context".equals(name))result="context_read_only";
    else if(V3TaskPlan.TOOL_NAME.equals(name)||mapped!=null){
      if(mapped!=null&&archive!=null)archive.record("v3_legacy_route",name+" -> "+mapped.steps().get(0).action());
@@ -1343,7 +1343,7 @@ public final class LiveVoiceService extends Service {
    JSONObject response=new JSONObject().put("result",result).put("silent_action",!readOnly&&quietActionTurn);
    if(sequenceReply!=null&&id.equals(sequenceReply.id))sequenceReply.response=response;
    replies.put(new JSONObject().put("id",id).put("name",name).put("response",response));
-   if((navigation&&!quietActionTurn)||("inspect_current_screen".equals(name)&&observedReply==null))observedReply=response;
+   if((navigation&&!quietActionTurn)||("inspect_current_screen".equals(name)&&"screen_check_requested".equals(result)&&observedReply==null))observedReply=response;
   }
   if(sequenceReply!=null){
    sequenceReply.replies=replies;advanceSequence(sequenceReply);return;
@@ -1414,7 +1414,7 @@ public final class LiveVoiceService extends Service {
    JSONObject reply=replies.optJSONObject(i);if(reply==null)continue;
    String name=reply.optString("name");
    JSONObject response=reply.optJSONObject("response");
-   if(response!=null&&(LiveCommandIntent.noSpeechForTool(name)||"get_execution_context".equals(name))){
+   if(response!=null&&(LiveCommandIntent.noSpeechForTool(name)||"get_execution_context".equals(name)||"inspect_current_screen".equals(name))){
     if(context==null)context=executionContext();
     response.put("execution_context",context);
    }
@@ -1570,7 +1570,7 @@ public final class LiveVoiceService extends Service {
  }
  private void interruptPlayback(){
   synchronized(outputLock){
-   playback.reset();speakerPlaybackEnd=SystemClock.elapsedRealtime();
+   playback.reset();long previousEnd=speakerPlaybackEnd;long now=SystemClock.elapsedRealtime();speakerPlaybackEnd=previousEnd>0?Math.min(previousEnd,now):0;
    AudioTrack p=player;if(p!=null)try{p.pause();p.flush();}catch(Exception ignored){}
   }
  }

@@ -237,7 +237,7 @@ export async function runLiveBenchmark({root = ROOT, cases, apiKey, agentToken,
       'synthetic_harness_validation', model: contract.model,
     authentication: agentToken ? 'production_worker_ephemeral' :
       apiKey ? 'direct_api_key' : 'offline_injected',
-    config: 'production Android instruction, generation config and 29 tool declarations',
+    config: 'production Android instruction, generation config and '+contract.setup.tools[0].functionDeclarations.length+' tool declarations',
     speech_or_device_tested: false, observations,
     evaluation: evaluate(observations, corpus)};
 }

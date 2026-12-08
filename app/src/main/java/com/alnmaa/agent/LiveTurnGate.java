@@ -1,25 +1,18 @@
 package com.alnmaa.agent;
 
-/** Half duplex response gate. All timestamps are elapsed realtime, not wall time.
- * Keep the microphone closed across pauses between network audio chunks.
- * Reopen only after the model finishes AND queued/hardware audio and the echo tail drain.
- */
+/** Separate server response progress from local audible playback. The microphone
+ * stays open during model thinking, silent tools and held (not playing) audio.
+ * Protect the speaker echo window using the actual local playback estimate. */
 final class LiveTurnGate {
- static final long ECHO_TAIL_MS=850;
+ static final long ECHO_TAIL_MS=350;
  private boolean responding;
- private long holdUntil,lastProgress;
- synchronized void response(long now){
-  responding=true;lastProgress=now;holdUntil=Math.max(holdUntil,now+ECHO_TAIL_MS);
- }
- synchronized void complete(long now){
-  responding=false;lastProgress=now;holdUntil=Math.max(holdUntil,now+ECHO_TAIL_MS);
- }
- synchronized void completeQuiet(long now){responding=false;lastProgress=now;holdUntil=0;}
+ private long lastProgress;
+ synchronized void response(long now){responding=true;lastProgress=now;}
+ synchronized void complete(long now){responding=false;lastProgress=now;}
+ synchronized void completeQuiet(long now){complete(now);}
  synchronized boolean blocked(long now,long estimatedPlaybackEnd,boolean pendingAudio){
-  return responding||pendingAudio||now<Math.max(holdUntil,estimatedPlaybackEnd>0?estimatedPlaybackEnd+ECHO_TAIL_MS:0);
+  return pendingAudio||(estimatedPlaybackEnd>0&&now<estimatedPlaybackEnd+ECHO_TAIL_MS);
  }
- synchronized boolean timedOut(long now){
-  return responding&&now-lastProgress>90000;
- }
- synchronized void reset(){responding=false;holdUntil=0;lastProgress=0;}
+ synchronized boolean timedOut(long now){return responding&&now-lastProgress>90000;}
+ synchronized void reset(){responding=false;lastProgress=0;}
 }
