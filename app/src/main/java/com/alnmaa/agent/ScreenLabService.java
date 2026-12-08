@@ -389,6 +389,12 @@ public class ScreenLabService extends AccessibilityService {
     return reviewVisibleTarget(r,value,liveId,callId);
    }
    if("click".equals(operation)){
+    String alt=LiveNavigationPolicy.alternateLabel(normalize(value==null?"":value));
+    if(alt!=null){
+     String exact=clickUniqueTitle(r,value,liveId,false);
+     if("visible_target_not_found".equals(exact))exact=clickUniqueTitle(r,alt,liveId,false);
+     if("visible_target_click_requested_not_verified".equals(exact)||"navigation_control_changed".equals(exact))return exact;
+    }
     // Private or unfamiliar app contexts use local reviewed matching, never arbitrary clicks.
     if(localMessagingNavigation()||(!calculator()&&!genericNavigationAllowed()))return reviewVisibleTarget(r,value,liveId,callId);
     if(value==null||value.trim().isEmpty()||value.length()>80)return "invalid_button_label";
@@ -467,6 +473,10 @@ public class ScreenLabService extends AccessibilityService {
    h.postDelayed(()->finishTelegramSaved(request,pkg,scope,callId,attempt+1),250);return;
   }
   if(!"visible_target_review_required".equals(result))planBusy=false;
+  if(!"visible_target_review_required".equals(result)){
+   String message="visible_target_click_requested_not_verified".equals(result)?"طلبت فتح الرسائل المحفوظة.":"تعذّر العثور على الرسائل المحفوظة في القائمة.";
+   android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_SHORT).show();
+  }
   LiveVoiceService.reportNavigationReview(scope,callId,result);
  }
  private String reviewVisibleTarget(AccessibilityNodeInfo r,String requested,String liveId,String callId){
