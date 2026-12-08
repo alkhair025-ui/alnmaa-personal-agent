@@ -1239,7 +1239,7 @@ public class ScreenLabService extends AccessibilityService {
     return "chat_switch_pending";
    }
    resetAliases(scope);
-   String remembered=confirmedChatNames.get(aliasKey(pkg,name));
+   String remembered=LiveWhatsAppSequence.PACKAGE.equals(pkg)?null:confirmedChatNames.get(aliasKey(pkg,name));
    if(remembered!=null){
     LiveVisibleTargets.Result spoken=LiveVisibleTargets.find(tree,pkg,name,true);
     if(spoken.incomplete)return "visible_target_scan_incomplete";

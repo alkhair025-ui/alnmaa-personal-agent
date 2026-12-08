@@ -1137,7 +1137,7 @@ public final class LiveVoiceService extends Service {
    case "open_chat":
     pending=LiveWhatsAppSequence.pending("chat",result)||"contact_chat_launch_requested_not_verified".equals(result);
     verified=("chat_header_verified".equals(result)||"contact_chat_launch_requested_not_verified".equals(result))&&lab.sequenceScreenVerified("chat",step.value());
-    if(verified)result="chat_header_verified";break;
+    if(verified){result="chat_header_verified";if(archive!=null)archive.record("v3_chat_title_evidence","requested="+step.value()+" | visible_header="+lab.v3BusinessChatTitle()+" | display_title_only");}break;
    case "tab":verified="tab_verified".equals(result)&&lab.sequenceScreenVerified("tab",step.value());pending=LiveWhatsAppSequence.pending("tab",result);break;
    case "back":pending=Arrays.asList("navigation_back_requested_not_verified","visible_target_click_requested_not_verified").contains(result);verified=pending&&lab.v3BusinessChatList();if(verified)result="v3_chat_list_verified";break;
    case "write":case "append":verified=LiveWhatsAppSequence.verified("write",result)&&lab.sequenceScreenVerified("chat",run.expectedChat);break;

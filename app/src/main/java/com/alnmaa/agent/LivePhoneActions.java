@@ -199,14 +199,14 @@ final class LivePhoneActions {
   String direct=phoneNumber(recipient,requireInternational);
   if(!direct.isEmpty())return direct;
   if(c.checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)return "";
-  String wanted=AppNameMatcher.norm(recipient);
+  String wanted=requireInternational?V3ChatIdentity.key(recipient):AppNameMatcher.norm(recipient);
   if(wanted.length()<2||!recipient.matches(".*\\p{L}.*"))return "";
   Set<String> matches=new HashSet<>();boolean unresolved=false;
   String[] columns={ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER,ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER};
   try(Cursor cursor=c.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,columns,null,null,null)){
    if(cursor==null)return "";
    while(cursor.moveToNext()){
-    if(!wanted.equals(AppNameMatcher.norm(cursor.getString(0))))continue;
+    if(!wanted.equals(requireInternational?V3ChatIdentity.key(cursor.getString(0)):AppNameMatcher.norm(cursor.getString(0))))continue;
     String n=phoneNumber(cursor.getString(1),requireInternational);
     if(n.isEmpty()&&requireInternational)n=international(cursor.getString(2));
     if(n.isEmpty())unresolved=true;else matches.add(n);

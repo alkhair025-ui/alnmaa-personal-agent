@@ -176,7 +176,7 @@ final class LiveVisibleTargets {
    match=null;
    if(!rowTitle.isEmpty()){
     int score=directChatTitle(rowTitle,wanted)?0:result.exactOnly?AppNameMatcher.NONE:rank(rowTitle,wanted);
-    String digits=numbers(wanted);
+    String digits=numbers(normalize(wanted));
     if(!result.exactOnly&&score==AppNameMatcher.NONE&&digits.matches("\\|[0-9]{3,}")&&digits.equals(numbers(normalize(rowTitle))))score=20;
     if(score<AppNameMatcher.NONE)match=new Match(rowTitle,score);
    }
@@ -187,7 +187,7 @@ final class LiveVisibleTargets {
      &&(pkg+":id/conversations_row_contact_name").equals(n.getViewIdResourceName())
      &&normalize(match.label).equals(normalize(primary(n.getText())))
      &&!String.valueOf(candidate.getClassName()).endsWith("Button");
-   record(result,new Target(candidatePath,match.label,match.score,candidate,chatTitle));
+   if(!chatTitle||oneChatTitle(candidate,pkg,match.label))record(result,new Target(candidatePath,match.label,match.score,candidate,chatTitle));
   }
   for(int i=0;i<n.getChildCount()&&!result.incomplete;i++){
    AccessibilityNodeInfo child=n.getChild(i);if(child==null)continue;
@@ -209,10 +209,10 @@ final class LiveVisibleTargets {
  private static Result findInternal(AccessibilityNodeInfo root,String pkg,String requested,boolean chatOnly,boolean exactOnly){
   Result result=new Result();result.chatOnly=chatOnly;result.exactOnly=exactOnly;
   if(root==null||pkg==null||!permittedLabel(requested)){result.incomplete=true;return result;}
-  String wanted=normalize(requested);
+  String wanted=chatOnly?requested:normalize(requested);
   walk(root,pkg,wanted,new int[0],null,null,result);
-  if(!result.incomplete&&result.matches.isEmpty()){
-   String title=conversationTitle(wanted);
+  if(!result.incomplete&&result.matches.isEmpty()&&!(chatOnly&&exactOnly)){
+   String title=conversationTitle(normalize(wanted));
    if(!title.equals(wanted)&&permittedLabel(title)){
     result=new Result();result.chatOnly=chatOnly;result.exactOnly=exactOnly;
     walk(root,pkg,title,new int[0],null,null,result);
@@ -225,27 +225,33 @@ final class LiveVisibleTargets {
    result.matches.removeIf(t->t.score!=0);
   return result;
  }
- static boolean directChatTitle(String label,String requested){
-  String actual=normalize(label),wanted=conversationTitle(normalize(requested));
-  if(actual.equals(wanted))return true;
-  for(String suffix:new String[]{" (انت)"," (you)"}){
-   if(actual.endsWith(suffix)&&actual.substring(0,actual.length()-suffix.length()).equals(wanted))return true;
-  }
-  return false;
+ /** Do not use a clickable parent spanning multiple conversation titles. */
+ private static boolean oneChatTitle(AccessibilityNodeInfo row,String pkg,String title){
+  List<AccessibilityNodeInfo> nodes=row.findAccessibilityNodeInfosByViewId(pkg+":id/conversations_row_contact_name");
+  if(nodes==null)return false;
+  int count=0;boolean match=false;
+  for(AccessibilityNodeInfo node:nodes)try{
+   if(safe(node,pkg)&&node.getWindowId()==row.getWindowId()){
+    count++;match=V3ChatIdentity.exact(node.getText()==null?"":node.getText().toString(),title);
+   }
+  }finally{node.recycle();}
+  return count==1&&match;
  }
+ static boolean directChatTitle(String label,String requested){return V3ChatIdentity.exact(label,requested);}
  static boolean openChatHeader(AccessibilityNodeInfo tree,String pkg,String title){
   List<AccessibilityNodeInfo> headers=tree.findAccessibilityNodeInfosByViewId(pkg+":id/conversation_contact_name");
   if(headers==null)return false;
-  boolean found=false;
-  for(AccessibilityNodeInfo node:headers){
-   try{if(safe(node,pkg)&&node.getText()!=null&&directChatTitle(node.getText().toString(),title))found=true;}
-   finally{node.recycle();}
-  }
-  return found;
+  int count=0;boolean match=false;
+  for(AccessibilityNodeInfo node:headers)try{
+   if(safe(node,pkg)&&node.getWindowId()==tree.getWindowId()){
+    count++;match=node.getText()!=null&&directChatTitle(node.getText().toString(),title);
+   }
+  }finally{node.recycle();}
+  return count==1&&match;
  }
  static boolean click(AccessibilityNodeInfo root,String pkg,String requested,Target expected){
   Result scan=expected!=null&&expected.score==0?findExact(root,pkg,requested,expected.chatTitle):find(root,pkg,requested,expected!=null&&expected.chatTitle);
-  if(scan.incomplete||expected==null)return false;
+  if(scan.incomplete||expected==null||(expected.chatTitle&&expected.score==0&&scan.unique()==null))return false;
   Target fresh=null;
   for(Target t:scan.matches)if(t.same(expected)){if(fresh!=null)return false;fresh=t;}
   if(fresh==null)return false;
@@ -258,7 +264,7 @@ final class LiveVisibleTargets {
    if(!safe(n,pkg)||!clickable(n)||!allowedAncestor(n)||n.getWindowId()!=fresh.window||
       !Objects.equals(fresh.id,n.getViewIdResourceName())||!fresh.cls.equals(String.valueOf(n.getClassName())))return false;
    Rect b=new Rect();n.getBoundsInScreen(b);
-   return fresh.bounds.equals(b)&&n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+   return fresh.bounds.equals(b)&&(!fresh.chatTitle||oneChatTitle(n,pkg,fresh.label))&&n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
   }finally{if(n!=null)n.recycle();}
  }
 }
