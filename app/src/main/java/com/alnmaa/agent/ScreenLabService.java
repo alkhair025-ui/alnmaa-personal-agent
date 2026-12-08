@@ -24,6 +24,8 @@ public class ScreenLabService extends AccessibilityService {
  private static final long DIRECT_SCOPE_MS=60000L;
  private boolean voicePending=false, planVoice=false, planBusy=false;
  private LinearLayout panel, choices;
+ private android.graphics.Bitmap markedPreview;
+ private long previewTicket=-1;
  private TextView status;
  private WindowManager wm;
  private static final int MAX_NODES=350,MAX_RESULTS=48;
@@ -55,11 +57,12 @@ public class ScreenLabService extends AccessibilityService {
    LinearLayout row=new LinearLayout(this);
    Button scan=new Button(this);scan.setText("Read / اقرأ");scan.setOnClickListener(v->scanLater());row.addView(scan,new LinearLayout.LayoutParams(0,-2,1));
    Button stop=new Button(this);stop.setText("Stop / إيقاف");stop.setOnClickListener(v->{if(direct)LiveControlPreferences.setEnabled(this,false);stopSession();});row.addView(stop,new LinearLayout.LayoutParams(0,-2,1));panel.addView(row);
+   if(!direct&&Build.VERSION.SDK_INT>=34){Button picture=new Button(this);picture.setText("صورة مرقّمة • محلية");picture.setOnClickListener(v->requestMarkedPreview());panel.addView(picture);}
    if(!direct){Button voice=new Button(this);voice.setText("🎙 أمر صوتي / Voice");voice.setOnClickListener(v->startVoice(false));panel.addView(voice);}
    if(direct){scan.setVisibility(View.GONE);stop.setText("إيقاف التنقّل العام");status.setText("التنقّل المباشر • "+label+"\nاطلب الأمر من المحادثة الحالية");}
    if(!direct&&calculator()){Button task=new Button(this);task.setText("عملية حسابية محلية");task.setOnClickListener(v->startVoice(true));panel.addView(task);}
    ScrollView sc=new ScrollView(this);choices=new LinearLayout(this);choices.setOrientation(1);sc.addView(choices);panel.addView(sc,new LinearLayout.LayoutParams(-1,dp(130)));sc.setVisibility(View.GONE);choices.setTag(sc);
-   WindowManager.LayoutParams lp=new WindowManager.LayoutParams(Math.min(dp(340),getResources().getDisplayMetrics().widthPixels),-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
+   WindowManager.LayoutParams lp=new WindowManager.LayoutParams(Math.min(dp(340),getResources().getDisplayMetrics().widthPixels),-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|(direct?0:WindowManager.LayoutParams.FLAG_SECURE),PixelFormat.TRANSLUCENT);
    lp.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
    if(direct)panel.setVisibility(View.GONE);
    wm.addView(panel,lp);h.postDelayed(expiry,duration);return true;
@@ -74,6 +77,7 @@ public class ScreenLabService extends AccessibilityService {
   lastDraftEditor=null;lastDraftValue=null;lastDraftHeader="";
  }
  void stopSession(){
+  clearMarkedPreview();previewTicket=-1;
   forgetDraft();
   clearAttachment();
   chatChoices=Collections.emptyList();choiceQuery="";choiceCall="";
@@ -110,7 +114,11 @@ public class ScreenLabService extends AccessibilityService {
    try{collect(c,next,out,budget);}finally{c.recycle();}
   }
  }
- void clearChoices(){if(choices!=null){choices.removeAllViews();((View)choices.getTag()).setVisibility(View.GONE);}}
+ private void clearMarkedPreview(){
+  if(choices!=null){choices.removeAllViews();View sc=(View)choices.getTag();if(sc!=null){sc.setVisibility(View.GONE);ViewGroup.LayoutParams lp=sc.getLayoutParams();if(lp!=null){lp.height=dp(130);sc.setLayoutParams(lp);}}}
+  if(markedPreview!=null){markedPreview.recycle();markedPreview=null;}
+ }
+ void clearChoices(){clearMarkedPreview();previewTicket=-1;}
  void startVoice(boolean planning){
   if(!session()||voicePending||planBusy)return;
   if(planning&&!calculator())return;
@@ -167,6 +175,88 @@ public class ScreenLabService extends AccessibilityService {
   choices.addView(yes);
   Button no=new Button(this);no.setText("إلغاء / Cancel");no.setOnClickListener(v->{clearChoices();status.setText("تم الإلغاء / Cancelled");});choices.addView(no);
   ((View)choices.getTag()).setVisibility(View.VISIBLE);
+ }
+ /** Manual, local window preview only. No display-wide fallback or actions from images. */
+ @android.annotation.TargetApi(34)
+ private V4WindowFrame windowFrame(AccessibilityNodeInfo tree){
+  AccessibilityWindowInfo window=tree.getWindow();
+  if(window==null)return null;
+  try{
+   if(window.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||!window.isActive()||window.getDisplayId()!=Display.DEFAULT_DISPLAY||window.getId()!=tree.getWindowId())return null;
+   android.graphics.Rect b=new android.graphics.Rect();window.getBoundsInScreen(b);
+   V4WindowFrame f=new V4WindowFrame(b.left,b.top,b.right,b.bottom,window.getId(),window.getDisplayId());
+   return f.valid()?f:null;
+  }finally{window.recycle();}
+ }
+ @android.annotation.TargetApi(34)
+ private boolean previewSafe(AccessibilityNodeInfo n,int depth,int[] count){
+  if(++count[0]>MAX_NODES||depth>16||n.getPackageName()==null||!target.contentEquals(n.getPackageName())||n.isPassword()||n.isAccessibilityDataSensitive())return false;
+  for(int i=0;i<n.getChildCount();i++){
+   AccessibilityNodeInfo child=n.getChild(i);if(child==null)return false;
+   try{if(!previewSafe(child,depth+1,count))return false;}finally{child.recycle();}
+  }
+  return true;
+ }
+ private boolean previewCurrent(long ticket){
+  return Build.VERSION.SDK_INT>=34&&previewTicket==ticket&&serial==ticket&&session()&&!directNavigation&&!planBusy&&!voicePending&&!LiveVoiceService.screenSharing()&&!LiveControlPreferences.exclusions(this).contains(target);
+ }
+ @android.annotation.TargetApi(34)
+ private void requestMarkedPreview(){
+  if(Build.VERSION.SDK_INT<34||!session()||directNavigation||planBusy||voicePending||LiveVoiceService.screenSharing()||LiveControlPreferences.exclusions(this).contains(target))return;
+  clearChoices();long ticket=++serial;previewTicket=ticket;status.setText("التقاط صورة محلية للنافذة المختارة...");
+  AccessibilityNodeInfo tree=root();V4ScreenIndex.Snapshot before=null;V4WindowFrame frame=null;
+  if(tree!=null)try{
+   if(previewSafe(tree,0,new int[]{0})){before=readIndex(tree,ticket);frame=windowFrame(tree);}
+  }catch(RuntimeException ignored){}finally{tree.recycle();}
+  if(before==null||!before.complete||before.size()==0||frame==null||frame.local(before)==null){previewFailed(ticket);return;}
+  final V4ScreenIndex.Snapshot shown=before;final V4WindowFrame viewport=frame;
+  h.postDelayed(()->{if(previewTicket==ticket)previewFailed(ticket);},V4WindowFrame.CAPTURE_MAX_MS);
+  try{
+   takeScreenshotOfWindow(frame.window,getMainExecutor(),new TakeScreenshotCallback(){
+    @Override public void onFailure(int code){previewFailed(ticket);}
+    @Override public void onSuccess(ScreenshotResult result){
+     android.hardware.HardwareBuffer buffer=result.getHardwareBuffer();
+     android.graphics.Bitmap hardware=null,copy=null;
+     try{
+      if(!previewCurrent(ticket))return;
+      if(!viewport.matchesPixels(buffer.getWidth(),buffer.getHeight())){previewFailed(ticket);return;}
+      hardware=android.graphics.Bitmap.wrapHardwareBuffer(buffer,result.getColorSpace());
+      if(hardware==null){previewFailed(ticket);return;}
+      copy=hardware.copy(android.graphics.Bitmap.Config.ARGB_8888,true);
+      if(copy==null||!finishMarkedPreview(ticket,shown,viewport,copy)){previewFailed(ticket);return;}
+      copy=null; // ownership transferred to temporary local preview
+     }catch(RuntimeException ignored){previewFailed(ticket);}
+     finally{if(copy!=null&&copy!=markedPreview&&!copy.isRecycled())copy.recycle();if(hardware!=null)hardware.recycle();buffer.close();}
+    }
+   });
+  }catch(RuntimeException ignored){previewFailed(ticket);}
+ }
+ @android.annotation.TargetApi(34)
+ private boolean finishMarkedPreview(long ticket,V4ScreenIndex.Snapshot shown,V4WindowFrame viewport,android.graphics.Bitmap bitmap){
+  if(!previewCurrent(ticket))return false;
+  AccessibilityNodeInfo tree=root();if(tree==null)return false;
+  V4ScreenIndex.Snapshot fresh;V4WindowFrame live;
+  try{
+   if(!previewSafe(tree,0,new int[]{0}))return false;
+   fresh=readIndex(tree,ticket);live=windowFrame(tree);
+  }finally{tree.recycle();}
+  if(!V4WindowFrame.accept(shown,fresh,viewport,live,bitmap.getWidth(),bitmap.getHeight(),SystemClock.elapsedRealtime()))return false;
+  V4ScreenIndex.Snapshot local=viewport.local(shown);
+  if(!V4MarkPainter.paint(bitmap,local)||!previewCurrent(ticket))return false;
+  // Keep ticket valid until the UI is built; failure can then clear partial views.
+  clearMarkedPreview();
+  ImageView image=new ImageView(this);image.setImageBitmap(bitmap);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  choices.addView(image,new LinearLayout.LayoutParams(-1,dp(280)));
+  Button close=new Button(this);close.setText("إغلاق الصورة");close.setOnClickListener(v->{clearChoices();if(status!=null)status.setText("أغلقت المعاينة المحلية.");});choices.addView(close);
+  View sc=(View)choices.getTag();ViewGroup.LayoutParams lp=sc.getLayoutParams();lp.height=dp(340);sc.setLayoutParams(lp);sc.setVisibility(View.VISIBLE);
+  status.setText("معاينة محلية فقط • "+shown.size()+" عناصر");
+  markedPreview=bitmap;previewTicket=-1;
+  h.postDelayed(()->{if(markedPreview==bitmap){clearChoices();if(status!=null)status.setText("انتهت المعاينة المحلية.");}},10000);
+  return true;
+ }
+ private void previewFailed(long ticket){
+  if(previewTicket!=ticket)return;
+  clearChoices();if(status!=null)status.setText("لم تُعرض الصورة: نافذة محمية أو غير مستقرة أو تعذر الالتقاط.");
  }
  /** V4 pilot: manual local scan only. Neither Live model tools nor background
   * accessibility events use this index. A bounded, incomplete scan cannot act. */
@@ -232,7 +322,8 @@ public class ScreenLabService extends AccessibilityService {
     if(chosen!=null){
      n=AccessibilityNodeInfo.obtain(tree);
      for(int child:chosen.path()){
-      if(n==null||blocked(n))break;
+      if(n==null)break;
+      if(blocked(n)){n.recycle();n=null;break;}
       AccessibilityNodeInfo next=n.getChild(child);n.recycle();n=next;
      }
      if(n!=null&&n.refresh()&&!blocked(n)&&n.getPackageName()!=null&&target.contentEquals(n.getPackageName())){

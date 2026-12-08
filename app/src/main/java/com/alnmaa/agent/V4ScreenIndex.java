@@ -36,12 +36,15 @@ final class V4ScreenIndex {
  }
  /** Compare the complete ordered list, not just the chosen label. No fallback
   * to an adjacent element, coordinates, or similar text if the screen changed. */
- static Element resolve(Snapshot shown,Snapshot live,int number,long now){
+ static boolean sameScene(Snapshot shown,Snapshot live,long now){
   if(shown==null||live==null||!shown.complete||!live.complete||shown.generation!=live.generation||
      !Objects.equals(shown.pkg,live.pkg)||shown.window!=live.window||now<live.at||live.at<shown.at||
-     now-shown.at>MAX_AGE_MS||shown.size()!=live.size()||shown.element(number)==null)return null;
-  for(int i=1;i<=shown.size();i++)if(!shown.element(i).same(live.element(i)))return null;
-  return live.element(number);
+     now-shown.at>MAX_AGE_MS||shown.size()!=live.size())return false;
+  for(int i=1;i<=shown.size();i++)if(!shown.element(i).same(live.element(i)))return false;
+  return true;
+ }
+ static Element resolve(Snapshot shown,Snapshot live,int number,long now){
+  return sameScene(shown,live,now)?live.element(number):null;
  }
  private V4ScreenIndex(){}
 }
