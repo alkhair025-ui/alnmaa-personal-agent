@@ -129,7 +129,8 @@ final class LiveVisibleTargets {
   }
   return primary(s.substring(0,end));
  }
- private static boolean savedMessagesLabel(String normalized){
+ static boolean telegram(String pkg){return "org.telegram.messenger".equals(pkg)||"org.telegram.messenger.web".equals(pkg);}
+ static boolean savedMessagesLabel(String normalized){
   return normalized.equals("saved messages")||normalized.equals("الرسايل المحفوظه");
  }
  private static Match matchLabel(AccessibilityNodeInfo n,String wanted){
@@ -139,7 +140,7 @@ final class LiveVisibleTargets {
   for(String title:new String[]{textTitle,descriptionTitle}){
    if(title.isEmpty())continue;
    int score=rank(title,wanted);
-   if(score!=0 && "org.telegram.messenger".equals(String.valueOf(n.getPackageName()))
+   if(score!=0 && telegram(String.valueOf(n.getPackageName()))
       && savedMessagesLabel(wanted) && savedMessagesLabel(normalize(title)))score=1;
    if(score<AppNameMatcher.NONE&&(best==null||score<best.score))best=new Match(title,score);
   }

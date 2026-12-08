@@ -60,6 +60,7 @@ final class LiveActionHistory {
    case "open_settings":return "فتح الإعدادات";
    case "propose_screen_button":return "اختيار زر للتنفيذ";
    case "live_navigate":return "التنقّل داخل التطبيق";
+   case "send_written_draft":return "إرسال المسودة الحالية";
    case "live_write_draft":return "كتابة داخل التطبيق المفتوح";
    case "cancel_pending_recipient":return "إلغاء الطلب المعلّق";
    default:return "";
@@ -92,6 +93,10 @@ final class LiveActionHistory {
   if(result.equals("draft_appended_verified_not_sent"))return "تمت إضافة النص إلى المسودة والتحقق منه؛ لم يُرسل";
   if(result.equals("draft_length_limit_preserved"))return "بلغ الحقل حد طول النص؛ تم الحفاظ على المسودة";
   if(result.equals("draft_text_requested_not_verified"))return "طُلبت كتابة النص؛ لم يتم التحقق منها أو إرساله";
+  if(result.equals("send_requested_not_verified"))return "طُلب إرسال المسودة في واتساب؛ الوصول غير مؤكّد";
+  if(result.equals("send_draft_changed")||result.equals("send_draft_unavailable"))return "تعذّر تأكيد نفس المسودة والمحادثة";
+  if(result.equals("send_button_unavailable"))return "تعذّر الوصول إلى زر الإرسال";
+  if(result.equals("navigation_menu_opening"))return "يجري البحث عن الرسائل المحفوظة في قائمة تلغرام";
   if(result.equals("draft_field_focus_required")||result.equals("draft_field_ambiguous"))return "اضغط على حقل الكتابة المقصود";
   if(result.equals("draft_hint_review_required"))return "تأكد أن حقل الرسالة فارغ — النص المطلوب محفوظ";
   if(result.equals("draft_review_cancelled"))return "ألغيت الكتابة؛ تم الحفاظ على النص الموجود";
