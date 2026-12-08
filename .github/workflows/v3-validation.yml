@@ -1,0 +1,31 @@
+name: V3 independent validation
+on:
+  push:
+    branches: [feature/v3-agent-core]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test pure V3 contracts (no APK)
+        run: |
+          mkdir -p /tmp/v3-contracts
+          javac -encoding UTF-8 -d /tmp/v3-contracts app/src/main/java/com/alnmaa/agent/v3/V3TaskPlan.java app/src/main/java/com/alnmaa/agent/v3/V3TaskEngine.java tests/V3TaskEngineTest.java app/src/main/java/com/alnmaa/agent/LiveConversation.java app/src/main/java/com/alnmaa/agent/V3HistoryContext.java tests/V3HistoryContextTest.java
+          java -cp /tmp/v3-contracts com.alnmaa.agent.v3.V3TaskEngineTest
+          java -cp /tmp/v3-contracts com.alnmaa.agent.V3HistoryContextTest
+      - name: Test existing AI plan validation
+        run: node --test worker/worker.test.mjs
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Compile Android sources without publishing an APK
+        run: gradle :app:compileDebugJavaWithJavac --no-daemon

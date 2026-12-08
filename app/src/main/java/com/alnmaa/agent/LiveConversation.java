@@ -29,6 +29,11 @@ final class LiveConversation {
   draft=null;
  }
  synchronized void clear(){entries.clear();draft=null;}
+ synchronized void restoreHistory(java.util.List<Message> history){
+  clear();
+  // Display history without firing the journal or supplying current input evidence.
+  for(Message m:history){Entry e=new Entry(m.user);e.text.append(m.text);entries.addLast(e);while(entries.size()>MAX_MESSAGES)entries.removeFirst();}
+ }
  static final class Message {
   final boolean user;
   final String text;

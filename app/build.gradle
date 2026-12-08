@@ -135,3 +135,16 @@ tasks.register('v3TaskEngineTest', JavaExec) {
     mainClass = 'com.alnmaa.agent.v3.V3TaskEngineTest'
 }
 tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'v3TaskEngineTest' }
+
+ tasks.register('compileV3HistoryContextTest', JavaCompile) {
+  source = files('src/main/java/com/alnmaa/agent/V3HistoryContext.java', 'src/main/java/com/alnmaa/agent/LiveConversation.java', '../tests/V3HistoryContextTest.java')
+  classpath = files()
+  destinationDirectory = layout.buildDirectory.dir('v3-history-test')
+  options.release = 17
+ }
+ tasks.register('v3HistoryContextTest', JavaExec) {
+  dependsOn 'compileV3HistoryContextTest'
+  classpath = files(layout.buildDirectory.dir('v3-history-test'))
+  mainClass = 'com.alnmaa.agent.V3HistoryContextTest'
+ }
+ tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'v3HistoryContextTest' }

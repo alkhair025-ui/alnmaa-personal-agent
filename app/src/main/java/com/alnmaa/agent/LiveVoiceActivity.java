@@ -261,11 +261,23 @@ public final class LiveVoiceActivity extends Activity {
  private void openSavedChat(V3ChatArchive.Summary item){
   V3ChatArchive.report(this,item.id,report->{if(isFinishing()||isDestroyed())return;
    if(report.isEmpty()){Toast.makeText(this,"تعذر قراءة الدردشة.",Toast.LENGTH_SHORT).show();return;}
-   TextView body=text(report,14,ink);body.setTextIsSelectable(true);body.setPadding(dp(12),dp(8),dp(12),dp(8));ScrollView scroll=new ScrollView(this);scroll.addView(body);
+   LinearLayout content=column();content.setPadding(dp(12),dp(8),dp(12),dp(8));
+   if(!item.id.equals(LiveVoiceService.activeArchiveId()))content.addView(button("متابعة الدردشة مع Gemini",true,()->resumeSavedChat(item)));
+   TextView body=text(report,14,ink);body.setTextIsSelectable(true);content.addView(body);ScrollView scroll=new ScrollView(this);scroll.addView(content);
    AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(item.title).setView(scroll).setPositiveButton("مشاركة التقرير",(d,w)->shareChatReport(report)).setNegativeButton("إغلاق",null);
    if(!item.id.equals(LiveVoiceService.activeArchiveId()))b.setNeutralButton("حذف",(d,w)->new AlertDialog.Builder(this).setTitle("حذف الدردشة؟").setMessage("سيُحذف السجل المحلي لهذه الدردشة نهائياً.").setNegativeButton("إلغاء",null).setPositiveButton("حذف",(dd,ww)->{if(item.id.equals(LiveVoiceService.activeArchiveId()))return;V3ChatArchive.delete(this,item.id,ok->{Toast.makeText(this,ok?"تم حذف الدردشة":"تعذر حذفها",Toast.LENGTH_SHORT).show();});}).show());
    b.show();
   });
+ }
+ private void resumeSavedChat(V3ChatArchive.Summary item){
+  new AlertDialog.Builder(this).setTitle("متابعة الدردشة")
+   .setMessage("ستبدأ جلسة جديدة مرتبطة بهذه الدردشة. عند بدء الصوت أو إرسال طلب جديد، تُرسل آخر 12 رسالة بحد أقصى 6000 حرف إلى Gemini كسياق تاريخي. لن تُعاد الأوامر القديمة ولن يبدأ الصوت تلقائياً.")
+   .setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->V3ChatArchive.loadHistory(this,item.id,history->{
+    if(isFinishing()||isDestroyed()||!visible)return;
+    if(history==null){Toast.makeText(this,"لا يوجد سياق قابل للاستعادة.",Toast.LENGTH_SHORT).show();return;}
+    pendingText="";pendingScreenUntil=0;pendingLaunch=false;shortcutConsumed=true;
+    if(LiveVoiceService.prepareContinuation(history)){typed.setText("");renderMessages(LiveVoiceService.conversationMessages());historyScroll.followLatest();Toast.makeText(this,"جاهز لاستكمال الدردشة بطلب جديد.",Toast.LENGTH_SHORT).show();}
+   })).show();
  }
  private void shareChatReport(String report){
   new AlertDialog.Builder(this).setTitle("مشاركة الدردشة والتشخيص").setMessage("قد يتضمن التقرير كلامك وأسماء أشخاص ونصوص رسائل. راجعه قبل المشاركة. لا تُرسل أي بيانات تلقائياً.")

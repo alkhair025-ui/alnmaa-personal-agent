@@ -177,6 +177,19 @@ final class V3ChatArchive {
    String report=result;MAIN.post(()->done.accept(report));
   });
  }
+ static void loadHistory(Context c,String id,Consumer<V3HistoryContext> done){
+  Context app=c.getApplicationContext();IO.execute(()->{
+   V3HistoryContext result=null;
+   try{List<LiveConversation.Message> messages=new ArrayList<>();
+    for(JSONObject e:read(app,id)){
+     String kind=e.optString("kind");
+     if("user".equals(kind)||"assistant".equals(kind))messages.add(new LiveConversation.Message("user".equals(kind),e.optString("detail")));
+    }
+    V3HistoryContext h=new V3HistoryContext(id,messages);if(!h.empty())result=h;
+   }catch(Exception ignored){}
+   V3HistoryContext loaded=result;MAIN.post(()->done.accept(loaded));
+  });
+ }
  static void delete(Context c,String id,Consumer<Boolean> done){
   Context app=c.getApplicationContext();IO.execute(()->{
    boolean ok=validId(id)&&new File(dir(app),id+SUFFIX).delete();MAIN.post(()->done.accept(ok));
