@@ -316,6 +316,9 @@ public class ScreenLabService extends AccessibilityService {
   return result;
  }
  String liveWriteDraft(String text,String liveId,String callId){
+  return writeDraftInChat(text,liveId,callId,null);
+ }
+ String writeDraftInChat(String text,String liveId,String callId,String expectedChat){
   if(!LiveDraftInput.validRequest(text))return "invalid_draft";
   String preparation=prepareForeground(liveId);
   if(!preparation.isEmpty())return preparation;
@@ -326,6 +329,8 @@ public class ScreenLabService extends AccessibilityService {
   try(LiveDraftInput.Selection selection=LiveDraftInput.select(first,pkg)){
    if(selection.node==null)return selection.status;
    String initialHeader=whatsappHeader(first,pkg);
+   if(expectedChat!=null&&(!LiveWhatsAppSequence.PACKAGE.equals(pkg)||initialHeader.isEmpty()
+     ||!LiveVisibleTargets.directChatTitle(initialHeader,expectedChat)))return "sequence_context_changed";
    if(WhatsAppBusinessTrial.PACKAGE.equals(pkg)&&!WhatsAppBusinessTrial.allowed(pkg,initialHeader))return "trial_chat_required";
    if(!directAllowed(liveId)||!pkg.equals(target))return "draft_field_changed";
    AccessibilityNodeInfo fresh=root();
@@ -897,6 +902,24 @@ public class ScreenLabService extends AccessibilityService {
   }finally{tree.recycle();}
  }
  private boolean isWhatsApp(String pkg){return "com.whatsapp".equals(pkg)||"com.whatsapp.w4b".equals(pkg);}
+ /** Read fresh local evidence; never substitute a click or a model claim. */
+ boolean sequenceScreenVerified(String action,String value){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
+  try{
+   String pkg=String.valueOf(tree.getPackageName());
+   if(!LiveWhatsAppSequence.PACKAGE.equals(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return false;
+   if("open_business".equals(action))return true;
+   if("chat".equals(action)){
+    String title=whatsappHeader(tree,pkg);
+    return !title.isEmpty()&&LiveVisibleTargets.directChatTitle(title,value);
+   }
+   if("tab".equals(action)){
+    AccessibilityNodeInfo tab=tabNode(tree,pkg,value);if(tab==null)return false;
+    try{return tabSelected(tab);}finally{tab.recycle();}
+   }
+   return false;
+  }finally{tree.recycle();}
+ }
  boolean whatsappForeground(){
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
   try{return isWhatsApp(String.valueOf(tree.getPackageName()));}finally{tree.recycle();}

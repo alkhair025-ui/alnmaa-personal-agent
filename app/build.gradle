@@ -78,7 +78,7 @@ tasks.register('liveCommandIntentTest', JavaExec) {
     mainClass = 'com.alnmaa.agent.LiveCommandIntentTest'
 }
 tasks.register('compileLiveCommandIntentTest', JavaCompile) {
-    source = files('src/main/java/com/alnmaa/agent/LiveCommandIntent.java', 'src/main/java/com/alnmaa/agent/LiveFastCommand.java', 'src/main/java/com/alnmaa/agent/LiveAttachmentPolicy.java', 'src/main/java/com/alnmaa/agent/LiveDirectNavigation.java', '../tests/LiveCommandIntentTest.java', '../tests/LiveFastCommandTest.java', 'src/main/java/com/alnmaa/agent/LiveSemanticRouting.java', '../tests/LiveSemanticRoutingTest.java')
+    source = files('src/main/java/com/alnmaa/agent/LiveCommandIntent.java', 'src/main/java/com/alnmaa/agent/LiveFastCommand.java', 'src/main/java/com/alnmaa/agent/LiveAttachmentPolicy.java', 'src/main/java/com/alnmaa/agent/LiveDirectNavigation.java', '../tests/LiveCommandIntentTest.java', '../tests/LiveFastCommandTest.java', 'src/main/java/com/alnmaa/agent/LiveSemanticRouting.java', '../tests/LiveSemanticRoutingTest.java', 'src/main/java/com/alnmaa/agent/LiveWhatsAppSequence.java', '../tests/LiveWhatsAppSequenceTest.java')
     classpath = files()
     destinationDirectory = layout.buildDirectory.dir('live-command-test')
     options.release = 17
@@ -99,3 +99,11 @@ tasks.register('liveSemanticRoutingTest', JavaExec) {
     mainClass = 'com.alnmaa.agent.LiveSemanticRoutingTest'
 }
 tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveSemanticRoutingTest' }
+
+
+tasks.register('liveWhatsAppSequenceTest', JavaExec) {
+    dependsOn 'compileLiveCommandIntentTest'
+    classpath = files(layout.buildDirectory.dir('live-command-test'))
+    mainClass = 'com.alnmaa.agent.LiveWhatsAppSequenceTest'
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveWhatsAppSequenceTest' }
