@@ -68,6 +68,35 @@ public final class V4GoalRunnerTest {
   f=new Fake("example.app");run=runner(f,4);offered=run.offerStep();f.now+=31000;
   run.choose(offered,new V4GoalRunner.Choice(1,V4ScreenIndex.SCROLL_FORWARD));
   check(f.dispatches==0&&!run.waiting(),"late beyond task deadline");
+  // The same runner handles a local editor without exposing its contents.
+  final long[] draftClock={100};
+  final int[] writes={0};
+  final String[] raw={"existing"};
+  final boolean[] changed={false},goal={false},authorized={true};
+  V4GoalRunner.Device editor=new V4GoalRunner.Device(){
+   public boolean active(){return authorized[0];}
+   public boolean permits(V4ScreenIndex.Element e,int a){return a==V4ScreenIndex.APPEND_TEXT&&"Text field".equals(e.label);}
+   public V4ScreenIndex.Snapshot observe(long gen){
+    String state=V4DraftText.fingerprint(new byte[32],raw[0],false);
+    V4ScreenIndex.Element e=new V4ScreenIndex.Element(new int[]{2},7,"Text field","editor","EditText",0,0,100,30,V4ScreenIndex.APPEND_TEXT,state);
+    return new V4ScreenIndex.Snapshot("editor.app",7,gen,++draftClock[0],true,List.of(e));
+   }
+   public V4GoalRunner.Dispatch dispatch(V4PlanningLoop.Ticket ticket,V4GoalRunner.FreshGate gate){
+    if(changed[0])raw[0]="user typed meanwhile";
+    if(!gate.authorize(observe(ticket.screen.generation)))return V4GoalRunner.Dispatch.FAILED;
+    writes[0]++;raw[0]=V4DraftText.merge(raw[0],"added");
+    goal[0]=true;return V4GoalRunner.Dispatch.REQUESTED;
+   }
+   public boolean goalVerified(){return goal[0];}
+  };
+  V4GoalRunner edit=new V4GoalRunner("write1","editor.app",V4ScreenIndex.APPEND_TEXT,1,editor,
+   screen->new V4GoalRunner.Choice(1,V4ScreenIndex.APPEND_TEXT),()->++draftClock[0]);
+  edit.step();check(edit.waiting()&&writes[0]==1,"same goal runner performs one write");
+  check(edit.receipt(V4PlanningLoop.Outcome.VERIFIED_STEP)&&edit.completed()&&raw[0].equals("existing added"),"preserve existing characters");
+  changed[0]=true;goal[0]=false;
+  edit=new V4GoalRunner("write2","editor.app",V4ScreenIndex.APPEND_TEXT,1,editor,
+   screen->new V4GoalRunner.Choice(1,V4ScreenIndex.APPEND_TEXT),()->++draftClock[0]);
+  edit.step();check(!edit.waiting()&&writes[0]==1&&raw[0].equals("user typed meanwhile"),"changed editor rejected, no retry");
   System.out.println("V4GoalRunnerTest passed");
  }
 }

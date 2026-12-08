@@ -522,6 +522,10 @@ public class ScreenLabService extends AccessibilityService {
  /** An explicit writing request affects only a current eligible empty text field.
   * Re-resolve immediately before mutation; do not retain a node or submit the draft. */
  private String writeAndRemember(AccessibilityNodeInfo fresh,String pkg,LiveDraftInput.Selection field,String text,boolean explicitAppend){
+  return writeAndRemember(fresh,pkg,field,text,explicitAppend,null);
+ }
+ private String writeAndRemember(AccessibilityNodeInfo fresh,String pkg,LiveDraftInput.Selection field,String text,boolean explicitAppend,
+                                 LiveDraftInput.WriteBoundary boundary){
   String header=whatsappHeader(fresh,pkg);
   if(WhatsAppBusinessTrial.PACKAGE.equals(pkg)&&(!WhatsAppBusinessTrial.allowed(pkg,header)||field.node==null||!(pkg+":id/entry").equals(field.node.getViewIdResourceName())))return "trial_chat_required";
   if(WhatsAppBusinessTrial.PACKAGE.equals(pkg)&&!LiveVoiceService.permitsBusinessChatMutation(header))return "chat_target_not_verified";
@@ -529,13 +533,20 @@ public class ScreenLabService extends AccessibilityService {
      &&field.existing.equals(lastDraftValue)&&text.equals(lastDraftAddition)&&!explicitAppend)
    return "draft_already_written";
   String expected=LiveDraftInput.expectedText(fresh,pkg,field,text);
-  String result=LiveDraftInput.write(fresh,pkg,field,text);
+  int[] originalPath=boundary==null?null:draftPath(fresh,field.node,pkg);
+  if(boundary!=null&&originalPath==null)return "draft_field_changed";
+  String result=LiveDraftInput.write(fresh,pkg,field,text,boundary);
   forgetDraft();
   if("draft_text_verified_not_sent".equals(result)||"draft_appended_verified_not_sent".equals(result)){
    AccessibilityNodeInfo latest=root();
    if(latest!=null)try(LiveDraftInput.Selection updated=LiveDraftInput.select(latest,pkg)){
     if(header.equals(whatsappHeader(latest,pkg))&&updated.node!=null&&updated.node.refresh()
-      &&!updated.node.isShowingHintText()&&updated.node.getText()!=null){
+      &&!updated.node.isShowingHintText()&&updated.node.getText()!=null&&
+      (boundary==null||(latest.getWindowId()==fresh.getWindowId()&&LiveDraftInput.eligible(updated.node,pkg,latest.getWindowId())&&
+        (updated.node.equals(field.node)||(field.node.getViewIdResourceName()!=null&&
+          Objects.equals(field.node.getViewIdResourceName(),updated.node.getViewIdResourceName())&&
+          Objects.equals(field.node.getClassName(),updated.node.getClassName())&&
+          Arrays.equals(originalPath,draftPath(latest,updated.node,pkg))))))){
      String actual=updated.node.getText().toString();
      // Require the verified intended value on the latest composer even if
      // Android recreated the original editor node after writing.
@@ -545,6 +556,8 @@ public class ScreenLabService extends AccessibilityService {
      }
     }
    }finally{latest.recycle();}
+   // A successful SET_TEXT alone is not proof of the intended current field.
+   if(lastDraftEditor==null)return "draft_text_requested_not_verified";
   }
   return result;
  }
@@ -584,6 +597,110 @@ public class ScreenLabService extends AccessibilityService {
   }catch(RuntimeException ex){return "draft_write_unavailable";}
   finally{if(node!=null)node.recycle();tree.recycle();}
  }
+ /** Build the unique editor's path without treating the eligible editable
+  * leaf as a protected ancestor. Never traverse a password/sensitive parent. */
+ private int[] draftPath(AccessibilityNodeInfo tree,AccessibilityNodeInfo editor,String pkg){
+  if(tree==null||editor==null||!LiveDraftInput.eligible(editor,pkg,tree.getWindowId()))return null;
+  List<Integer> reverse=new ArrayList<>();
+  AccessibilityNodeInfo n=AccessibilityNodeInfo.obtain(editor);
+  try{
+   while(!n.equals(tree)){
+    if(reverse.size()>=16)return null;
+    AccessibilityNodeInfo parent=n.getParent();if(parent==null)return null;
+    try{
+     if(!attachmentSafe(parent,tree,pkg)||parent.getChildCount()>MAX_NODES)return null;
+     int index=-1;
+     for(int i=0;i<parent.getChildCount();i++){
+      AccessibilityNodeInfo child=parent.getChild(i);if(child==null)return null;
+      try{if(n.equals(child)){if(index>=0)return null;index=i;}}finally{child.recycle();}
+     }
+     if(index<0)return null;reverse.add(index);
+     n.recycle();n=AccessibilityNodeInfo.obtain(parent);
+    }finally{parent.recycle();}
+   }
+   int[] path=new int[reverse.size()];for(int i=0;i<path.length;i++)path[i]=reverse.get(path.length-1-i);
+   return path;
+  }finally{n.recycle();}
+ }
+ private V4ScreenIndex.Element draftProjection(AccessibilityNodeInfo tree,String pkg,LiveDraftInput.Selection field){
+  if(field==null||field.node==null||!field.node.refresh()||
+     !LiveDraftInput.eligible(field.node,pkg,tree.getWindowId()))return null;
+  String raw=field.node.getText()==null?"":field.node.getText().toString();
+  if(!field.existing.equals(raw)||field.showingHint!=field.node.isShowingHintText())return null;
+  int[] path=draftPath(tree,field.node,pkg);
+  return path==null?null:indexedElement(field.node,path,tree.getWindowId());
+ }
+ /** Current live writing uses the same goal runner as navigation. The
+  * request text remains local to the writer; the planner sees only a
+  * synthetic editor capability, never its content or fingerprint. */
+ private String runDraftGoal(AccessibilityNodeInfo first,String pkg,LiveDraftInput.Selection field,String text,
+                             String scope,String callId,boolean explicitAppend,boolean requireEmpty){
+  if(!LiveDraftInput.validRequest(text))return "invalid_draft";
+  String header=whatsappHeader(first,pkg);
+  int window=first.getWindowId();
+  V4ScreenIndex.Element initial=draftProjection(first,pkg,field);
+  if(initial==null||!initial.supports(V4ScreenIndex.APPEND_TEXT))return "draft_field_changed";
+  String desired=LiveDraftInput.expectedText(first,pkg,field,text);
+  if(desired==null)return "draft_length_limit_preserved";
+  final String[] result={"draft_field_changed"};
+  final boolean[] goal={false};
+  V4GoalRunner.Device device=new V4GoalRunner.Device(){
+   public boolean active(){return pkg.equals(target)&&directAllowed(scope)&&!planBusy&&!voicePending;}
+   public boolean permits(V4ScreenIndex.Element e,int action){
+    return active()&&action==V4ScreenIndex.APPEND_TEXT&&initial.same(e);
+   }
+   public V4ScreenIndex.Snapshot observe(long generation){
+    if(!active())return null;
+    return new V4ScreenIndex.Snapshot(pkg,window,generation,SystemClock.elapsedRealtime(),true,Collections.singletonList(initial));
+   }
+   public V4GoalRunner.Dispatch dispatch(V4PlanningLoop.Ticket ticket,V4GoalRunner.FreshGate gate){
+    if(!active())return V4GoalRunner.Dispatch.FAILED;
+    AccessibilityNodeInfo fresh=root();if(fresh==null)return V4GoalRunner.Dispatch.FAILED;
+    final boolean[] dispatched={false};
+    try{
+     if(fresh.getWindowId()!=window||!header.equals(whatsappHeader(fresh,pkg)))return V4GoalRunner.Dispatch.FAILED;
+     result[0]=writeAndRemember(fresh,pkg,field,text,explicitAppend,(current,combined)->{
+      if(!active()||!desired.equals(combined)||!field.node.equals(current.node))return false;
+      // Recheck both the live active window and unique editor immediately
+      // before the existing writer is allowed to call ACTION_SET_TEXT.
+      AccessibilityNodeInfo latest=root();if(latest==null)return false;
+      try(LiveDraftInput.Selection selected=LiveDraftInput.select(latest,pkg)){
+       if(latest.getWindowId()!=window||!header.equals(whatsappHeader(latest,pkg))||
+          selected.node==null||!selected.node.equals(current.node)||
+          (requireEmpty&&!"".equals(LiveDraftInput.composerValue(latest,pkg,selected)))||
+          (WhatsAppBusinessTrial.PACKAGE.equals(pkg)&&!LiveVoiceService.permitsBusinessChatMutation(header)))return false;
+       V4ScreenIndex.Element now=draftProjection(latest,pkg,selected);
+       if(!initial.same(now)||!active())return false;
+       V4ScreenIndex.Snapshot snapshot=new V4ScreenIndex.Snapshot(pkg,window,ticket.screen.generation,
+         SystemClock.elapsedRealtime(),true,Collections.singletonList(now));
+       // The writer's own refreshed node must still have the observed value.
+       if(!current.node.refresh()||!LiveDraftInput.eligible(current.node,pkg,window))return false;
+       String raw=current.node.getText()==null?"":current.node.getText().toString();
+       if(!current.existing.equals(raw)||current.showingHint!=current.node.isShowingHintText())return false;
+       dispatched[0]=gate.authorize(snapshot);
+       if(dispatched[0])serial++;
+       return dispatched[0];
+      }finally{latest.recycle();}
+     });
+     goal[0]=LiveWhatsAppSequence.verified("write",result[0])&&lastDraftEditor!=null&&desired.equals(lastDraftValue)&&header.equals(lastDraftHeader);
+     if(!dispatched[0])return V4GoalRunner.Dispatch.FAILED;
+     return goal[0]?V4GoalRunner.Dispatch.REQUESTED:V4GoalRunner.Dispatch.UNKNOWN;
+    }catch(RuntimeException ex){result[0]="draft_write_unavailable";return dispatched[0]?V4GoalRunner.Dispatch.UNKNOWN:V4GoalRunner.Dispatch.FAILED;}
+    finally{fresh.recycle();}
+   }
+   public boolean goalVerified(){return active()&&goal[0];}
+  };
+  V4GoalRunner runner=new V4GoalRunner(callId,pkg,V4ScreenIndex.APPEND_TEXT,1,device,
+    screen->new V4GoalRunner.Choice(1,V4ScreenIndex.APPEND_TEXT),SystemClock::elapsedRealtime);
+  try{
+   runner.step();
+   if(runner.waiting())runner.receipt(goal[0]?V4PlanningLoop.Outcome.VERIFIED_STEP:V4PlanningLoop.Outcome.UNKNOWN);
+   if(LiveWhatsAppSequence.verified("write",result[0])&&!runner.completed()){
+    forgetDraft();return "draft_text_requested_not_verified";
+   }
+   return result[0];
+  }finally{runner.cancel();}
+ }
  String liveWriteDraft(String text,String liveId,String callId){
   return writeDraftInChat(text,liveId,callId,null);
  }
@@ -605,12 +722,7 @@ public class ScreenLabService extends AccessibilityService {
      ||!LiveVisibleTargets.directChatTitle(initialHeader,expectedChat)))return "sequence_context_changed";
    if(WhatsAppBusinessTrial.PACKAGE.equals(pkg)&&!WhatsAppBusinessTrial.allowed(pkg,initialHeader))return "trial_chat_required";
    if(!directAllowed(liveId)||!pkg.equals(target))return "draft_field_changed";
-   AccessibilityNodeInfo fresh=root();
-   if(fresh==null)return "draft_field_changed";
-   try{
-    if(!initialHeader.equals(whatsappHeader(fresh,pkg)))return "draft_field_changed";
-    return writeAndRemember(fresh,pkg,selection,text,false);
-   }finally{fresh.recycle();}
+   return runDraftGoal(first,pkg,selection,text,liveId,callId,false,requireEmpty);
   }finally{first.recycle();}
  }
  String continueDraft(String text,String liveId,String callId){
@@ -622,12 +734,7 @@ public class ScreenLabService extends AccessibilityService {
   try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,target)){
    if(lastDraftEditor==null||field.node==null||!lastDraftEditor.equals(field.node)
       ||field.showingHint||!field.existing.equals(lastDraftValue)||!lastDraftHeader.equals(whatsappHeader(tree,target)))return "draft_field_changed";
-   AccessibilityNodeInfo fresh=root();
-   if(fresh==null)return "draft_field_changed";
-   try{
-    if(!lastDraftHeader.equals(whatsappHeader(fresh,target)))return "draft_field_changed";
-    return writeAndRemember(fresh,target,field,text,true);
-   }finally{fresh.recycle();}
+   return runDraftGoal(tree,target,field,text,liveId,callId,true,false);
   }finally{tree.recycle();}
  }
  private String whatsappHeader(AccessibilityNodeInfo tree,String pkg){

@@ -36,3 +36,7 @@ For each request record actual dispatch, confirmed screen result, user-visible i
 - Android AEC speaker trial is conversation-only, not voice-action enabled. Speech recognition accuracy, barge-in and latency still require real-device measurement.
 - Generic layout changes are not proof of goal success, and unchanged layout does not prove the scroll failed. No automatic repeat on uncertain effects.
 - This QA plan tests the actual phone; passing Java contracts or signing does not imply device acceptance.
+
+## Additional acceptance cases for the next V4 build
+- In a supported foreground app with an ordinary selected text field, write a harmless phrase, then append another phrase. Verify previous text is preserved, the actual field is correct and no send/submit occurs. Use a nonempty draft, an empty draft, and a field edited by the tester between requests. A changed or protected field must not be overwritten. For WhatsApp use the already authorized Business test chat.
+- In an eligible non-private app, explicitly request opening a named page or section. If the exact control is absent, the common goal runner may choose from locally authorized menu/categories/scroll options. Observe whether the requested heading actually appears, whether scrolling is verified, and whether cancellation prevents further steps. The experimental model-choice endpoint is not yet deployed to production; do not assume remote planning was exercised. Existing scope and device restrictions still apply.

@@ -991,6 +991,8 @@ public final class LiveVoiceService extends Service {
     V3TaskPlan plan=V3LiveProtocol.decode(c);
     if(!V3RequestEvidence.planFailure(chatEvidenceText(currentUtterance(),plan),plan,planHistory(plan)).isEmpty()||(V3CompoundSend.hasSend(plan)&&!compoundInputReady()))return false;
    }
+   if("live_write_draft".equals(name)&&c.optJSONObject("args")!=null&&
+      !V3RequestEvidence.literal(currentUtterance(),c.optJSONObject("args").optString("text")))return false;
    if("open_contact".equals(name)&&c.optJSONObject("args")!=null){JSONObject a=c.optJSONObject("args");if(a.optString("destination").startsWith("whatsapp")&&!V3RequestEvidence.named(currentUtterance(),a.optString("recipient"),destinationHistory(a.optString("destination"))))return false;}
   }
   return true;
@@ -1502,7 +1504,8 @@ public final class LiveVoiceService extends Service {
     ScreenLabService lab=ScreenLabService.active;
     if(draft instanceof String){
      String scope=navigationSessionId();
-     result=scope.isEmpty()?"navigation_scope_required":lab==null?"accessibility_service_required":lab.liveWriteDraft((String)draft,scope,id);
+     result=!V3RequestEvidence.literal(utterance,(String)draft)?"draft_text_not_in_current_request":
+       scope.isEmpty()?"navigation_scope_required":lab==null?"accessibility_service_required":lab.liveWriteDraft((String)draft,scope,id);
     }
    }else if("propose_screen_button".equals(name)&&args!=null){
     Object label=args.opt("label");

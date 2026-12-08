@@ -157,7 +157,13 @@ final class LiveDraftInput {
    ||!Objects.equals(expected.getClassName(),current.getClassName()))return false;
   return true; // The same editor can move when its keyboard or line count changes.
  }
+ /** Invoked after the writer's final field refresh, value comparison and
+  * length check, immediately before the one actual Android mutation. */
+ interface WriteBoundary {boolean allow(Selection current,String combined);}
  static String write(AccessibilityNodeInfo fresh,String pkg,Selection expected,String text){
+  return write(fresh,pkg,expected,text,(WriteBoundary)null);
+ }
+ static String write(AccessibilityNodeInfo fresh,String pkg,Selection expected,String text,WriteBoundary boundary){
   if(!validRequest(text))return "invalid_draft";
   if(expected==null||expected.node==null)return "draft_field_unavailable";
   try(Selection current=select(fresh,pkg)){
@@ -177,6 +183,7 @@ final class LiveDraftInput {
    if(!V4DraftText.withinLimit(combined,max))
     return "draft_length_limit_preserved";
    Bundle args=new Bundle();args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,combined);
+   if(boundary!=null&&!boundary.allow(current,combined))return "draft_field_changed";
    if(!current.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args))return "draft_write_unavailable";
    // Read back the edited field locally. Never send or submit the draft.
    if(current.node.refresh()&&combined.contentEquals(current.node.getText()==null?"":current.node.getText()))
