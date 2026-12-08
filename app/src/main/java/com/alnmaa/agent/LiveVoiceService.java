@@ -264,6 +264,11 @@ public final class LiveVoiceService extends Service {
   }
  }
  private boolean overlapAllowed(){boolean headset=headsetPlayback();return bargeIn.canOverlap(headset,pendingSequence!=null,headset);}
+ // Capture cares about hardware output, not PCM merely waiting in the queue.
+ // Taking outputLock serializes this snapshot with AudioTrack.write/play and flush.
+ private boolean capturePlaybackBlocked(){
+  synchronized(outputLock){return turnGate.captureBlocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd);}
+ }
  private boolean speakerGuardActive(){
   return pendingSequence!=null||turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
  }
@@ -287,7 +292,7 @@ public final class LiveVoiceService extends Service {
     +"\nدفعات أرسلت: "+service.sentAudioFrames+" | محجوبة: "+service.blockedFrames+" | تفريغ الكلام: "+service.inputTranscriptions
     +"\nصوت مستلم: "+service.receivedAudioBytes+" بايت | للتشغيل: "+service.playedAudioBytes+" بايت | أخطاء رسائل: "+service.invalidServerMessages
     +"\n"+service.bargeIn.report()+" | headset_playback="+service.headsetPlayback()
-    +"\n"+service.audioMetrics.report()+" | target_ms="+service.playbackTargetMs+" | capture_gate=local_playback_or_active_task | echo_tail_ms="+LiveTurnGate.ECHO_TAIL_MS+" | tool_loop_recoveries="+service.staleTools.recoveries()
+    +"\n"+service.audioMetrics.report()+" | target_ms="+service.playbackTargetMs+" | capture_gate=hardware_playback_or_active_task | echo_tail_ms="+LiveTurnGate.ECHO_TAIL_MS+" | tool_loop_recoveries="+service.staleTools.recoveries()
     +"\n"+service.audioRouteStatus()
     +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions
     +"\nنقص مخزن التشغيل: "+service.outputUnderruns+" | دفعات لم تدخل المخزن: "+service.playbackOverflows+"\nإعادات الاتصال: "+service.reconnectCount+" | آخر سبب: "+service.lastDisconnect+"\n"+service.qaTrace.report();
@@ -1656,7 +1661,7 @@ public final class LiveVoiceService extends Service {
     while(audioCurrent(e,generation)){
      try{
       boolean taskBeforeRead=pendingSequence!=null;
-      boolean playbackBeforeRead=turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
+      boolean playbackBeforeRead=capturePlaybackBlocked();
       boolean guardedBeforeRead=taskBeforeRead||playbackBeforeRead;
       boolean overlapBeforeRead=guardedBeforeRead&&overlapAllowed();
       boolean blockedBeforeRead=guardedBeforeRead&&!overlapBeforeRead;
@@ -1678,7 +1683,7 @@ public final class LiveVoiceService extends Service {
       synchronized(inputLock){
        if(!audioCurrent(e,generation))break;
        boolean taskNow=pendingSequence!=null;
-       boolean playbackNow=turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
+       boolean playbackNow=capturePlaybackBlocked();
        boolean guardedNow=taskNow||playbackNow;
        boolean overlapNow=guardedNow&&overlapAllowed();
        boolean blocked=blockedBeforeRead||(guardedNow&&!overlapNow)||(overlapBeforeRead&&!overlapNow);

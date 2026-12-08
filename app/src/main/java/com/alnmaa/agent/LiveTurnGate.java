@@ -13,6 +13,12 @@ final class LiveTurnGate {
  synchronized boolean blocked(long now,long estimatedPlaybackEnd,boolean pendingAudio){
   return pendingAudio||(estimatedPlaybackEnd>0&&now<estimatedPlaybackEnd+ECHO_TAIL_MS);
  }
+ /** Unplayed queued PCM cannot create acoustic echo. The caller serializes
+  * the playback-end snapshot with hardware writes and checks both sides of
+  * each microphone read. Keep the actual playback estimate and echo tail. */
+ synchronized boolean captureBlocked(long now,long estimatedPlaybackEnd){
+  return blocked(now,estimatedPlaybackEnd,false);
+ }
  synchronized boolean timedOut(long now){return responding&&now-lastProgress>90000;}
  synchronized void reset(){responding=false;lastProgress=0;}
 }
