@@ -19,7 +19,7 @@ final class LiveCommandIntent {
     .toLowerCase(Locale.ROOT).replaceAll("[،,.!؟?]+"," ").replaceAll("\\s+"," ").trim();
  }
  static boolean currentSend(String raw){
-  String n=norm(raw).replaceFirst("^(?:لو سمحت |ممكن |طيب )+","").replaceFirst(" (?:لو سمحت|هلا)$","").trim();
+  String n=norm(raw).replaceFirst("^(?:لو سمحت |ممكن |طيب |تمام |يلا |هلا |هلق |كذا خلي نشوف |خلي نشوف |خلينا نشوف |خليني شوف )+","").replaceFirst(" (?:لو سمحت|هلا)$","").trim();
   return CURRENT.contains(n)||LiveDirectNavigation.sendButton(raw);
  }
  static boolean directSend(String raw){return raw!=null&&DIRECT.matcher(raw.trim()).matches();}

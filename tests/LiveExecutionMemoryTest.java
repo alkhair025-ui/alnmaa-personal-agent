@@ -25,6 +25,7 @@ public final class LiveExecutionMemoryTest {
   m.receipt("e","chat_header_verified");check(m.permitsCurrentChat("Sara"),"new verified target");
   m.verifiedExit();check(m.permitsCurrentChat("Manual chat"),"verified exit releases binding");
   check(m.lastVerifiedChat().equals("Sara"),"exit retains history");
+  m.blockUnverifiedTarget();check(!m.permitsCurrentChat("Manual chat"),"rejected unverified named request blocks mutations");
   m.clear();check(m.lastVerifiedChat().isEmpty(),"cleared");
  }
 }

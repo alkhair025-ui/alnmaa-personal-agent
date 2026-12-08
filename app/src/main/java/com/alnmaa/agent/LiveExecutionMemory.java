@@ -18,6 +18,7 @@ final class LiveExecutionMemory {
   }else if("chat_switch_pending".equals(result)||"visible_target_click_requested_not_verified".equals(result)||"contact_chat_launch_requested_not_verified".equals(result))return;
   pendingId="";pendingChat="";
  }
+ synchronized void blockUnverifiedTarget(){cancelPending();writeTarget="unverified_target";writeTargetVerified=false;}
  synchronized boolean permitsCurrentChat(String actual){
   if(actual==null||actual.trim().isEmpty())return false;
   return writeTarget.isEmpty()||(writeTargetVerified&&V3ChatIdentity.exact(actual,writeTarget));

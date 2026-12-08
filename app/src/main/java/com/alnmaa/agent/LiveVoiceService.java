@@ -48,6 +48,7 @@ public final class LiveVoiceService extends Service {
   LiveVoiceService service=instance;
   if(service==null||!service.active||service.textOnly||!service.chatBound)return false;
   service.cancelSequence();
+  if(service.archive!=null)service.archive.record("voice_diagnostics_before_text",voiceStatus());
   revokeNavigation();
   service.stopScreen(false);
   if(service.floating!=null)service.floating.hide();
@@ -62,7 +63,7 @@ public final class LiveVoiceService extends Service {
    service.textOnly=true;
   }
   service.textAwaiting=false;
-  service.transcript.setLength(0);
+  service.transcript.setLength(0);service.turnActionAttempted=false;service.transcriptTruncated=false;service.localSendHandled=false;service.resetQuiet();
   service.conversation.finish();
   service.stopForeground(STOP_FOREGROUND_REMOVE);
   service.stopSelf();
@@ -90,7 +91,7 @@ public final class LiveVoiceService extends Service {
   stableVoice=!getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE).getBoolean(HEADSET_BARGE_IN,false);
   bargeIn.start(!stableVoice);
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;sentTurns=0;sentAudioFrames=0;blockedFrames=0;recordedFrames=0;micLevel=0;peakMicLevel=0;inputTranscriptions=0;receivedAudioBytes=0;playedAudioBytes=0;micSilenced=false;invalidServerMessages=0;
-  qaTrace.clear();audioMetrics.reset();playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();
+  qaTrace.clear();audioMetrics.reset();staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();
   archive=V3ChatArchive.begin(this,sessionNonce,textOnly?"typed":"voice");
   if(archive!=null&&sessionHistory!=null)archive.record("continued_from",sessionHistory.archiveId+"; prior conversation is historical, not a new command");
   V3ChatArchive journal=archive;
@@ -176,6 +177,8 @@ public final class LiveVoiceService extends Service {
  private int heldReplyBytes=0;
  private boolean conversationalReply=false,inputClosed=false;
  private final LiveInputEvidence inputEvidence=new LiveInputEvidence();
+ private final V3StaleToolGuard staleTools=new V3StaleToolGuard();
+ private boolean recoveringToolLoop;
  private final LiveExecutionMemory executionMemory=new LiveExecutionMemory();
  private String typedTurnInput="";
  private void discardHeldReply(){heldReplyAudio.clear();heldReplyText.setLength(0);heldReplyBytes=0;}
@@ -242,14 +245,14 @@ public final class LiveVoiceService extends Service {
   LiveVoiceService service=instance;
   if(service==null||!service.active)return "";
   if(!service.ready)return "الاتصال غير جاهز بعد — "+service.lastDisconnect;
-  if(service.textOnly)return (service.textAwaiting?"محادثة كتابية — عم جهّز الرد":"محادثة كتابية — الميكروفون متوقف")+"\nإعادات الاتصال: "+service.reconnectCount;
+  if(service.textOnly)return (service.textAwaiting?"محادثة كتابية — عم جهّز الرد":"محادثة كتابية — الميكروفون متوقف")+"\nإعادات الاتصال: "+service.reconnectCount+(service.recordedFrames>0?"\nآخر قياسات الصوت قبل الانتقال للكتابة:\n"+service.audioMetrics.report()+" | source="+service.micSource+" | tool_loop_recoveries="+service.staleTools.recoveries()+"\n"+service.qaTrace.report():"");
   return (service.stableVoice?(service.speakerGuardActive()?"المساعد يرد — انتظر نهاية الرد ثم احكِ":"الميكروفون يرسل صوتك — الوضع المستقر"):"المقاطعة الصوتية مفعّلة")
     +"\nالميكروفون: "+(service.audioRunning?"نشط":"غير نشط")+" | المصدر: "+service.micSource+(service.micSilenced?" | محجوب من Android":"")
     +"\nمستوى الصوت: "+service.micLevel+" | أعلى مستوى: "+service.peakMicLevel+" | قراءات: "+service.recordedFrames
     +"\nدفعات أرسلت: "+service.sentAudioFrames+" | محجوبة: "+service.blockedFrames+" | تفريغ الكلام: "+service.inputTranscriptions
     +"\nصوت مستلم: "+service.receivedAudioBytes+" بايت | للتشغيل: "+service.playedAudioBytes+" بايت | أخطاء رسائل: "+service.invalidServerMessages
     +"\n"+service.bargeIn.report()+" | headset_playback="+service.headsetPlayback()
-    +"\n"+service.audioMetrics.report()+" | target_ms="+service.playbackTargetMs+" | capture_gate=local_playback_or_active_task | echo_tail_ms="+LiveTurnGate.ECHO_TAIL_MS
+    +"\n"+service.audioMetrics.report()+" | target_ms="+service.playbackTargetMs+" | capture_gate=local_playback_or_active_task | echo_tail_ms="+LiveTurnGate.ECHO_TAIL_MS+" | tool_loop_recoveries="+service.staleTools.recoveries()
     +"\n"+service.audioRouteStatus()
     +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions
     +"\nنقص مخزن التشغيل: "+service.outputUnderruns+" | دفعات لم تدخل المخزن: "+service.playbackOverflows+"\nإعادات الاتصال: "+service.reconnectCount+" | آخر سبب: "+service.lastDisconnect+"\n"+service.qaTrace.report();
@@ -302,7 +305,7 @@ public final class LiveVoiceService extends Service {
   if(pendingSequence!=null){publish("هناك مهمة قيد التحقق؛ يمكنك إيقاف الجلسة لإلغائها.");return false;}
   if(!textOnly&&speakerGuardActive()){publish("انتظر اكتمال الدور الصوتي قبل إرسال النص.");return false;}
   try{
-   qaTrace.typed(SystemClock.elapsedRealtime());
+   qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
    // Ordinary commands go unchanged to Gemini; sensitive actions remain guarded locally.
    if(isLocalCandidate(text)){
     quietAction();
@@ -725,7 +728,8 @@ public final class LiveVoiceService extends Service {
     boolean contextUnavailable=hadReady&&resumeHandle.isEmpty();
     // Add explicitly selected prior dialogue to a fresh connection, before audio or typed input.
     // turnComplete=false: context is not a request to generate or execute.
-    V3HistoryContext history=resumeHandle.isEmpty()?(hadReady&&sessionHistory!=null?new V3HistoryContext(sessionHistory.archiveId,conversation.snapshot()):sessionHistory):null;
+    V3HistoryContext history=!recoveringToolLoop&&resumeHandle.isEmpty()?(hadReady&&sessionHistory!=null?new V3HistoryContext(sessionHistory.archiveId,conversation.snapshot()):sessionHistory):null;
+    recoveringToolLoop=false;
     if(history!=null&&!history.empty()){
      if(!sendHistoricalContext(ws,history)){retry(e,"تعذر استعادة سياق الدردشة.");return;}
      if(archive!=null)archive.record("history_context_submitted","Messages: "+history.messages.size()+"; provider recall not yet verified");
@@ -755,7 +759,7 @@ public final class LiveVoiceService extends Service {
     JSONObject in=server.optJSONObject("inputTranscription");
     if(in!=null&&!textOnly){
      String t=in.optString("text","");
-     if(!t.isEmpty())inputTranscriptions++;
+     if(!t.isEmpty()){inputTranscriptions++;if(!t.trim().isEmpty())staleTools.freshInput();}
      String previous=transcript.toString(),delta=t;
      if(in.optBoolean("finished")&&previous.length()>=12&&t.length()>=previous.length()&&t.startsWith(previous))delta=t.substring(previous.length());
      if(transcript.length()+delta.length()<=1200){transcript.append(delta);lastUserText=transcript.toString();if(!delta.isEmpty())conversation.append(true,delta);}else transcriptTruncated=true;
@@ -864,7 +868,11 @@ public final class LiveVoiceService extends Service {
   if(!currentInputReady())return false;
   for(int i=0;i<calls.length();i++){
    JSONObject c=calls.optJSONObject(i);
-   if(c!=null&&"send_current_draft".equals(c.optString("name"))&&!LiveCommandIntent.currentSend(currentUtterance()))return false;
+   if(c==null)continue;
+   String name=c.optString("name");
+   if("send_current_draft".equals(name)&&!LiveCommandIntent.currentSend(currentUtterance()))return false;
+   if(V3TaskPlan.TOOL_NAME.equals(name)&&!V3RequestEvidence.planFailure(currentUtterance(),V3LiveProtocol.decode(c),executionMemory.lastVerifiedChat()).isEmpty())return false;
+   if("open_contact".equals(name)&&c.optJSONObject("args")!=null){JSONObject a=c.optJSONObject("args");if(a.optString("destination").startsWith("whatsapp")&&!V3RequestEvidence.named(currentUtterance(),a.optString("recipient"),executionMemory.lastVerifiedChat()))return false;}
   }
   return true;
  }
@@ -1190,6 +1198,7 @@ public final class LiveVoiceService extends Service {
   SequenceRun sequenceReply=null;
   JSONObject observedReply=null;
   LiveScreenEvidence before=null;
+  boolean staleBatch=false;
   for(int i=0;i<calls.length();i++){
    if(!current(e))return;
    JSONObject call=calls.optJSONObject(i);if(call==null)continue;
@@ -1208,6 +1217,11 @@ public final class LiveVoiceService extends Service {
    boolean readOnly="inspect_current_screen".equals(name)||"get_device_time".equals(name)||"recent_action_receipts".equals(name)||"recipient_review_status".equals(name)
      ||"get_media_volume".equals(name)||"get_battery_status".equals(name)||"get_execution_context".equals(name);
    String utterance=currentUtterance();
+   if(!readOnly&&!currentInputReady()&&utterance.trim().isEmpty()){
+    staleBatch=true;quietAction();actionHistory.finish(id,"explicit_command_required");
+    replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result","explicit_command_required").put("silent_action",true).put("terminal",true).put("next_action","Wait for a new user request. Do not retry, change tools, or speak about the old request.")));
+    continue;
+   }
    if("stop_session".equals(name)){
     if(currentInputReady()&&inputClosed&&stopPhrase(utterance)){end("تم الإيقاف بالصوت.",false);return;}
     actionHistory.finish(id,"explicit_stop_required");
@@ -1245,9 +1259,12 @@ public final class LiveVoiceService extends Service {
    else if("get_execution_context".equals(name))result="context_read_only";
    else if(V3TaskPlan.TOOL_NAME.equals(name)||mapped!=null){
      if(mapped!=null&&archive!=null)archive.record("v3_legacy_route",name+" -> "+mapped.steps().get(0).action());
-    SequenceRun run=prepareV3(e,ws,id,mapped!=null?mapped:V3LiveProtocol.decode(call));
-    if(run==null)result="v3_plan_unsupported_or_not_authorized";
-    else{sequenceReply=run;pendingSequence=run;result="v3_task_pending";}
+    V3TaskPlan plan=mapped!=null?mapped:V3LiveProtocol.decode(call);
+    String evidenceFailure=V3RequestEvidence.planFailure(utterance,plan,executionMemory.lastVerifiedChat());
+    SequenceRun run=evidenceFailure.isEmpty()?prepareV3(e,ws,id,plan):null;
+    if(run==null){result=evidenceFailure.isEmpty()?"v3_plan_unsupported_or_not_authorized":evidenceFailure;
+     if(plan!=null&&plan.steps().stream().anyMatch(step->"open_chat".equals(step.action())))executionMemory.blockUnverifiedTarget();
+    }else{sequenceReply=run;pendingSequence=run;result="v3_task_pending";}
    }else if("run_ordered_steps".equals(name)){
     result=runOrderedSteps(e,args);
    }else if("get_device_time".equals(name)){
@@ -1329,6 +1346,7 @@ public final class LiveVoiceService extends Service {
      ScreenLabService foreground=ScreenLabService.active;
      if(foreground!=null&&LiveVisibleTargets.savedMessagesLabel(LiveVisibleTargets.normalize(who))&&!whatsapp)
       result=foreground.openCurrentTelegramSaved(navigationSessionId(),id);
+     else if(whatsapp&&!V3RequestEvidence.named(utterance,who,executionMemory.lastVerifiedChat())){executionMemory.blockUnverifiedTarget();result="chat_name_not_in_current_request";}
      else if(whatsapp&&recipientBusy())result="recipient_selection_in_progress";
      else {
       String scope=navigationSessionId();
@@ -1371,6 +1389,17 @@ public final class LiveVoiceService extends Service {
   }
   if(sequenceReply!=null){
    sequenceReply.replies=replies;advanceSequence(sequenceReply);return;
+  }
+  if(staleBatch&&!textOnly&&pendingSequence==null){
+   long ticket=staleTools.rejectedBatch(SystemClock.elapsedRealtime());
+   if(ticket>=0)main.postDelayed(()->{
+    if(!current(e)||socket!=ws||textOnly||pendingSequence!=null||!currentUtterance().trim().isEmpty())return;
+    if(!staleTools.recover(ticket,SystemClock.elapsedRealtime()))return;
+    // Drop only stale provider state. Keep the local chat and verified receipts.
+    resumeHandle="";recoveringToolLoop=true;
+    if(archive!=null)archive.record("tool_loop_recovery","Repeated tool requests without current input; fresh connection, no command replay");
+    retry(e,"تم إيقاف تكرار أوامر قديمة غير مطلوبة.");
+   },700);
   }
   if(observedReply!=null&&unlocked()&&!textOnly){
    long boundary=SystemClock.elapsedRealtime();
@@ -1438,6 +1467,13 @@ public final class LiveVoiceService extends Service {
    JSONObject reply=replies.optJSONObject(i);if(reply==null)continue;
    String name=reply.optString("name");
    JSONObject response=reply.optJSONObject("response");
+   if(response!=null){
+    String outcome=response.optString("result");
+    if(response.optBoolean("terminal")||Arrays.asList("explicit_command_required","fresh_utterance_required","chat_name_not_in_current_request","draft_text_not_in_current_request","compound_send_requires_separate_request","not_executed_parallel_step","v3_plan_unsupported_or_not_authorized","send_explicit_verified_draft_required").contains(outcome)){
+     response.put("terminal",true).put("requires_new_user_request",true).put("next_action","Do not retry or switch tools for this request. Wait for new user input.");
+     response.remove("execution_context");continue;
+    }
+   }
    if(response!=null&&(LiveCommandIntent.noSpeechForTool(name)||"get_execution_context".equals(name)||"inspect_current_screen".equals(name))){
     if(context==null)context=executionContext();
     response.put("execution_context",context);
