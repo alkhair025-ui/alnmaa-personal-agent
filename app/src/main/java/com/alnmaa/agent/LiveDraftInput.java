@@ -48,7 +48,7 @@ final class LiveDraftInput {
       ||variation==InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
       ||variation==InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE;
  }
- private static boolean eligible(AccessibilityNodeInfo n,String pkg,int window){
+ static boolean eligible(AccessibilityNodeInfo n,String pkg,int window){
   if(!sameWindow(n,pkg,window)||!n.isVisibleToUser()||!n.isEnabled()||!n.isEditable()
     ||protectedNode(n)||sensitiveLabel(n)||!ordinaryText(n))return false;
   Rect rect=new Rect();n.getBoundsInScreen(rect);if(rect.isEmpty())return false;
@@ -88,14 +88,8 @@ final class LiveDraftInput {
  static String expectedText(AccessibilityNodeInfo root,String pkg,Selection field,String addition){
   String before=composerValue(root,pkg,field);return before==null?null:merge(before,addition);
  }
- private static String merge(String before,String addition){
-  if(before.isEmpty())return addition;
-  char last=before.charAt(before.length()-1),first=addition.charAt(0);
-  boolean separator=!Character.isWhitespace(last)&&!Character.isWhitespace(first)&&
-    ",.،؛;:!?؟)]}".indexOf(first)<0;
-  return before+(separator?" ":"")+addition;
- }
- static boolean validRequest(String text){return text!=null&&!text.trim().isEmpty()&&text.length()<=MAX_TEXT;}
+ private static String merge(String before,String addition){return V4DraftText.merge(before,addition);}
+ static boolean validRequest(String text){return V4DraftText.validRequest(text);}
  private static final class Scan {
   int visited,focusedCount,composerCount,eligibleCount;
   boolean incomplete,protectedFocus;
@@ -180,7 +174,7 @@ final class LiveDraftInput {
    if(!before.isEmpty()&&whatsappEmptyComposer(fresh,current.node,pkg,before))before="";
    String combined=merge(before,text);
    int max=current.node.getMaxTextLength();
-   if(combined.length()>MAX_DRAFT||(max>=0&&combined.length()>max))
+   if(!V4DraftText.withinLimit(combined,max))
     return "draft_length_limit_preserved";
    Bundle args=new Bundle();args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,combined);
    if(!current.node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args))return "draft_write_unavailable";

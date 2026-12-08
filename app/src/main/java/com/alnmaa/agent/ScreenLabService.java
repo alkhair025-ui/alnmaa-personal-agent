@@ -26,6 +26,7 @@ public class ScreenLabService extends AccessibilityService {
  private LinearLayout panel, choices;
  private android.graphics.Bitmap markedPreview;
  private long previewTicket=-1;
+ private final byte[] indexedDraftKey=new byte[32];
  private TextView status;
  private WindowManager wm;
  private static final int MAX_NODES=350,MAX_RESULTS=48;
@@ -43,6 +44,7 @@ public class ScreenLabService extends AccessibilityService {
  boolean begin(String pkg,String label,boolean direct){
   stopSession();if(!allowed(pkg,getPackageName()))return false;
   target=pkg;
+  new java.security.SecureRandom().nextBytes(indexedDraftKey);
   // Direct navigation is local, bound to the foreground application and a revocable global opt-in.
   if(direct&&!LiveControlPreferences.allowed(this,pkg)){stopSession();return false;}
   directSessionId=direct?LiveVoiceService.navigationSessionId():"";
@@ -78,6 +80,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  void stopSession(){
   clearMarkedPreview();previewTicket=-1;
+  Arrays.fill(indexedDraftKey,(byte)0);
   forgetDraft();
   clearAttachment();
   chatChoices=Collections.emptyList();choiceQuery="";choiceCall="";
@@ -269,8 +272,20 @@ public class ScreenLabService extends AccessibilityService {
   * containers, a synthetic local label is enough; no text or coordinates are
   * sent to a planner. Generic clicking excludes protected action labels. */
  private V4ScreenIndex.Element indexedElement(AccessibilityNodeInfo n,int[] path,int window){
-  if(blocked(n)||!n.isVisibleToUser()||!n.isEnabled()||n.getWindowId()!=window||
-     n.getPackageName()==null||!target.contentEquals(n.getPackageName()))return null;
+  if(!n.isVisibleToUser()||!n.isEnabled()||n.getWindowId()!=window||
+     n.getPackageName()==null||!target.contentEquals(n.getPackageName())||n.isPassword()||
+     (Build.VERSION.SDK_INT>=34&&n.isAccessibilityDataSensitive()))return null;
+  if(n.isEditable()){
+   if(!LiveDraftInput.eligible(n,target,window))return null;
+   String raw=n.getText()==null?"":n.getText().toString();
+   String state=V4DraftText.fingerprint(indexedDraftKey,raw,n.isShowingHintText());
+   if(state.isEmpty())return null;
+   android.graphics.Rect bounds=new android.graphics.Rect();n.getBoundsInScreen(bounds);
+   if(bounds.isEmpty())return null;
+   return new V4ScreenIndex.Element(path,window,"Text field",n.getViewIdResourceName(),String.valueOf(n.getClassName()),
+     bounds.left,bounds.top,bounds.right,bounds.bottom,V4ScreenIndex.APPEND_TEXT,state);
+  }
+  if(blocked(n))return null;
   String text=label(n);
   int actions=0;
   if(!text.isEmpty()&&LiveVisibleTargets.permittedLabel(text)&&!n.isCheckable())actions|=V4ScreenIndex.CLICK;
@@ -288,13 +303,14 @@ public class ScreenLabService extends AccessibilityService {
  private void collectIndexed(AccessibilityNodeInfo n,int[] path,int window,List<V4ScreenIndex.Element> out,int[] visited,boolean[] complete){
   if(!complete[0])return;
   if(++visited[0]>MAX_NODES||path.length>16){complete[0]=false;return;}
-  if(blocked(n))return;
+  if(n.isPassword()||(Build.VERSION.SDK_INT>=34&&n.isAccessibilityDataSensitive()))return;
   if(n.getPackageName()==null||!target.contentEquals(n.getPackageName())||n.getWindowId()!=window){complete[0]=false;return;}
   V4ScreenIndex.Element element=indexedElement(n,path,window);
   if(element!=null){
    if(out.size()>=V4ScreenIndex.MAX_ELEMENTS){complete[0]=false;return;}
    out.add(element);
   }
+  if(n.isEditable())return; // never traverse or publish the editor's contents
   for(int i=0;i<n.getChildCount()&&complete[0];i++){
    AccessibilityNodeInfo c=n.getChild(i);if(c==null){complete[0]=false;break;}
    int[] next=Arrays.copyOf(path,path.length+1);next[path.length]=i;
@@ -319,6 +335,9 @@ public class ScreenLabService extends AccessibilityService {
   status.setText(shown.size()==0?"لا توجد عناصر قابلة للقراءة":"اختر عنصراً مرقماً • "+shown.size());
   for(int i=1;i<=shown.size();i++){
    V4ScreenIndex.Element item=shown.element(i);
+   if(item.supports(V4ScreenIndex.APPEND_TEXT)){
+    TextView field=new TextView(this);field.setText("["+i+"] حقل كتابة • للربط مع المحرك لاحقاً");choices.addView(field);
+   }
    if(item.supports(V4ScreenIndex.CLICK))addIndexedButton(shown,i,V4ScreenIndex.CLICK,"["+i+"] "+item.label);
    if(item.supports(V4ScreenIndex.SCROLL_FORWARD))addIndexedButton(shown,i,V4ScreenIndex.SCROLL_FORWARD,"["+i+"] تمرير للأمام");
    if(item.supports(V4ScreenIndex.SCROLL_BACKWARD))addIndexedButton(shown,i,V4ScreenIndex.SCROLL_BACKWARD,"["+i+"] تمرير للخلف");
@@ -338,6 +357,7 @@ public class ScreenLabService extends AccessibilityService {
     !LiveControlPreferences.exclusions(this).contains(target)&&!LiveVoiceService.screenSharing();
  }
  private void performIndexed(V4ScreenIndex.Snapshot shown,int number,int action){
+  if(action!=V4ScreenIndex.CLICK&&action!=V4ScreenIndex.SCROLL_FORWARD&&action!=V4ScreenIndex.SCROLL_BACKWARD)return;
   if(!indexedActionCurrent(shown.generation))return;
   AccessibilityNodeInfo tree=root();boolean accepted=false;
   V4ScreenIndex.Snapshot before=null;
@@ -516,6 +536,42 @@ public class ScreenLabService extends AccessibilityService {
    }finally{latest.recycle();}
   }
   return result;
+ }
+ /** Internal V4 adapter for a future current-request-scoped planner. This is
+  * deliberately not exposed as a Gemini tool or generic manual click. Reuses
+  * the current guarded writer, never an arbitrary SET_TEXT or send action. */
+ String appendIndexedDraft(V4ScreenIndex.Snapshot shown,int number,String text,String liveId,String expectedChat){
+  if(shown==null||!LiveDraftInput.validRequest(text)||!directAllowed(liveId)||planBusy||voicePending||
+     !target.equals(shown.pkg)||shown.generation!=serial)return "draft_field_changed";
+  String pkg=target;
+  AccessibilityNodeInfo tree=root();if(tree==null)return "foreground_app_unavailable";
+  AccessibilityNodeInfo node=null;
+  try(LiveDraftInput.Selection selection=LiveDraftInput.select(tree,pkg)){
+   String header=whatsappHeader(tree,pkg);
+   // Do not expand existing WhatsApp write support to personal accounts.
+   if(isWhatsApp(pkg)&&(!LiveWhatsAppSequence.PACKAGE.equals(pkg)||expectedChat==null||
+      header.isEmpty()||!LiveVisibleTargets.directChatTitle(header,expectedChat)||
+      !WhatsAppBusinessTrial.allowed(pkg,header)||!LiveVoiceService.permitsBusinessChatMutation(header)))return "chat_target_not_verified";
+   if(selection.node==null)return selection.status;
+   V4ScreenIndex.Snapshot fresh=readIndex(tree,serial);
+   V4ScreenIndex.Element chosen=V4IndexedAction.resolve(shown,fresh,number,V4ScreenIndex.APPEND_TEXT,SystemClock.elapsedRealtime());
+   if(chosen==null)return "draft_field_changed";
+   node=AccessibilityNodeInfo.obtain(tree);
+   for(int child:chosen.path()){
+    if(node==null||blocked(node))return "draft_field_changed";
+    AccessibilityNodeInfo next=node.getChild(child);node.recycle();node=next;
+   }
+   if(node==null||!node.equals(selection.node)||!node.refresh()||
+      !chosen.same(indexedElement(node,chosen.path(),chosen.window))||!directAllowed(liveId))return "draft_field_changed";
+   // Consume the index before mutation, even when the writer cannot verify it.
+   serial++;
+   AccessibilityNodeInfo latest=root();if(latest==null)return "draft_field_changed";
+   try{
+    if(!directAllowed(liveId)||!pkg.equals(target)||!header.equals(whatsappHeader(latest,pkg)))return "draft_field_changed";
+    return writeAndRemember(latest,pkg,selection,text,true);
+   }finally{latest.recycle();}
+  }catch(RuntimeException ex){return "draft_write_unavailable";}
+  finally{if(node!=null)node.recycle();tree.recycle();}
  }
  String liveWriteDraft(String text,String liveId,String callId){
   return writeDraftInChat(text,liveId,callId,null);

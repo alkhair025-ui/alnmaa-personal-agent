@@ -25,7 +25,7 @@ final class V4WindowFrame {
   for(int i=1;i<=s.size();i++){
    V4ScreenIndex.Element e=s.element(i);
    if(e.left<left||e.top<top||e.right>right||e.bottom>bottom)return null;
-   elements.add(new V4ScreenIndex.Element(e.path(),e.window,e.label,e.resource,e.cls,e.left-left,e.top-top,e.right-left,e.bottom-top,e.actions));
+   elements.add(e.offset(-left,-top));
   }
   return new V4ScreenIndex.Snapshot(s.pkg,s.window,s.generation,s.at,true,elements);
  }
