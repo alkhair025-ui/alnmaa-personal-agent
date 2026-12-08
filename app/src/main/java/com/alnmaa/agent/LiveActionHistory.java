@@ -49,6 +49,7 @@ final class LiveActionHistory {
    case "show_alarms":return "عرض المنبهات";
    case "set_alarm":return "ضبط منبه";
    case "open_contacts":return "فتح جهات الاتصال";
+   case "choose_visible_chat":return "اختيار المحادثة بالصوت";
    case "open_contact":return "فتح جهة اتصال";
    case "dial_contact":return "تجهيز الاتصال";
    case "compose_sms":return "مسودة SMS";
@@ -67,6 +68,11 @@ final class LiveActionHistory {
   }
  }
  private static String resultLabel(String result){
+  if(result.equals("chat_header_verified"))return "تم التحقق من عنوان المحادثة المفتوحة";
+  if(result.equals("visible_chat_one_choice"))return "هل تقصد الاسم الظاهر؟ قل نعم أو صحح الاسم";
+  if(result.equals("visible_chat_choices")||result.equals("visible_chat_choice_pending"))return "قل اسم المحادثة المقصودة";
+  if(result.equals("visible_choice_selected_pending"))return "جارٍ فتح المحادثة المختارة";
+  if(result.equals("app_already_foreground"))return "التطبيق مفتوح حالياً";
   if(result.startsWith("sequence_verified:"))return "اكتملت الخطوات المحلية وتم التحقق منها";
   if(result.startsWith("sequence_final_launch_unverified:"))return "اكتملت الخطوات المحلية؛ فتح التطبيق أو المؤقت غير مؤكد";
   if(result.startsWith("sequence_stopped_at:"))return "توقفت المهمة عند الخطوة "+result.split(":",3)[1]+"؛ راجع النتيجة";
