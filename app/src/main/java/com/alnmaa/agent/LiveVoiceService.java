@@ -270,6 +270,10 @@ public final class LiveVoiceService extends Service {
   ScreenLabService lab=ScreenLabService.active;
   if(lab!=null)lab.revokeDirectNavigation();
  }
+ static boolean permitsBusinessChatMutation(String header){
+  LiveVoiceService service=instance;
+  return service!=null&&service.active&&service.ready&&service.executionMemory.permitsCurrentChat(header);
+ }
  static boolean isLiveSession(String id){
   LiveVoiceService service=instance;
   return id!=null&&service!=null&&service.active&&service.ready&&service.unlocked()&&id.equals(service.liveControlId());
@@ -1127,7 +1131,7 @@ public final class LiveVoiceService extends Service {
      break;
     case "tab":result=lab.openWhatsAppTab(step.value(),run.scope,run.childId);break;
     case "back":result=run.expectedChat.isEmpty()||!lab.sequenceScreenVerified("chat",run.expectedChat)?"sequence_context_changed":lab.liveNavigate("back","",run.scope,run.childId);break;
-    case "write":case "append":result=run.expectedChat.isEmpty()?"sequence_context_changed":lab.writeDraftInChat(step.value(),run.scope,run.childId,run.expectedChat);break;
+    case "write":case "append":result=run.expectedChat.isEmpty()||!executionMemory.permitsCurrentChat(run.expectedChat)?"chat_target_not_verified":lab.writeDraftInChat(step.value(),run.scope,run.childId,run.expectedChat);break;
    }
   }catch(RuntimeException ex){result="outcome_unknown_do_not_retry";}
   actionHistory.finish(run.childId,result);executionMemory.receipt(run.childId,result);
@@ -1154,7 +1158,7 @@ public final class LiveVoiceService extends Service {
   if(verified){
    if(old==null||!old.result.equals(result))actionHistory.finish(run.childId,result);
    if("open_chat".equals(step.action())||"open_app".equals(step.action()))run.expectedChat=lab.v3BusinessChatTitle();
-   if("tab".equals(step.action())||"back".equals(step.action()))run.expectedChat="";
+   if("tab".equals(step.action())||"back".equals(step.action())){run.expectedChat="";executionMemory.verifiedExit();}
    executionMemory.receipt(run.childId,result);run.previous=step;run.lastResult=result;
    run.engine.observe(ticket,V3TaskEngine.Verdict.VERIFIED,run.gate);
    if(run.engine.receipt().state()==V3TaskEngine.State.COMPLETED){finishSequence(run,true);return;}
@@ -1166,8 +1170,6 @@ public final class LiveVoiceService extends Service {
  }
  private V3TaskPlan legacyV3Plan(String name,JSONObject args){
   if(args==null||textOnly||navigationSessionId().isEmpty()||!LiveControlPreferences.enabled(this))return null;
-  ScreenLabService lab=ScreenLabService.active;if(lab==null)return null;
-  boolean business=lab.sequenceScreenVerified("open_business",""),chat=business&&!lab.v3BusinessChatTitle().isEmpty();
   String firstKey,secondKey=null;
   switch(name){
    case "open_app":firstKey="app";break;
@@ -1177,6 +1179,8 @@ public final class LiveVoiceService extends Service {
    default:return null;
   }
   if(args.length()!=(secondKey==null?1:2)||!(args.opt(firstKey) instanceof String)||(secondKey!=null&&!(args.opt(secondKey) instanceof String)))return null;
+  ScreenLabService lab=ScreenLabService.active;if(lab==null)return null;
+  boolean business=!"open_app".equals(name)&&lab.sequenceScreenVerified("open_business",""),chat=business&&!lab.v3BusinessChatTitle().isEmpty();
   return V3LegacyPlan.map(name,args.optString(firstKey),secondKey==null?null:args.optString(secondKey),true,business,chat);
  }
  private void handleCalls(int e,WebSocket ws,JSONArray calls)throws JSONException{
@@ -1284,7 +1288,7 @@ public final class LiveVoiceService extends Service {
    }else if("send_current_draft".equals(name)){
      ScreenLabService lab=ScreenLabService.active;String scope=navigationSessionId();
      if(lab==null||scope.isEmpty())result="navigation_scope_required";
-     else if(!V3SendGate.allowed(currentInputReady(),LiveCommandIntent.currentSend(utterance),args==null||args.length()==0,lab.hasAttachment(scope),localSendHandled,pendingSequence!=null))
+     else if(!V3SendGate.allowed(currentInputReady(),LiveCommandIntent.currentSend(utterance),!call.has("args")||(args!=null&&args.length()==0),lab.hasAttachment(scope),localSendHandled,pendingSequence!=null))
       result="send_explicit_verified_draft_required";
      else result=lab.sendWrittenDraft(scope,id);
     }else if("prepare_attachment".equals(name)){

@@ -292,6 +292,7 @@ public class ScreenLabService extends AccessibilityService {
  private String writeAndRemember(AccessibilityNodeInfo fresh,String pkg,LiveDraftInput.Selection field,String text,boolean explicitAppend){
   String header=whatsappHeader(fresh,pkg);
   if(WhatsAppBusinessTrial.PACKAGE.equals(pkg)&&(!WhatsAppBusinessTrial.allowed(pkg,header)||field.node==null||!(pkg+":id/entry").equals(field.node.getViewIdResourceName())))return "trial_chat_required";
+  if(WhatsAppBusinessTrial.PACKAGE.equals(pkg)&&!LiveVoiceService.permitsBusinessChatMutation(header))return "chat_target_not_verified";
   if(lastDraftEditor!=null&&lastDraftEditor.equals(field.node)&&header.equals(lastDraftHeader)
      &&field.existing.equals(lastDraftValue)&&text.equals(lastDraftAddition)&&!explicitAppend)
    return "draft_already_written";
@@ -433,6 +434,7 @@ public class ScreenLabService extends AccessibilityService {
   String pkg=target;AccessibilityNodeInfo tree=root();if(tree==null)return "selected_app_not_visible";
   try{
    String header=whatsappHeader(tree,pkg);if(header.isEmpty())return "trial_chat_required";
+   if(!LiveVoiceService.permitsBusinessChatMutation(header))return "chat_target_not_verified";
    AccessibilityNodeInfo existing=deleteToolbar(tree,pkg);
    if(existing!=null){existing.recycle();return "delete_selection_changed";}
    AccessibilityNodeInfo row=uniqueMessageRow(tree,pkg,text);
@@ -560,6 +562,7 @@ public class ScreenLabService extends AccessibilityService {
   if(planBusy||voicePending||!directAllowed(scope))return "screen_lab_busy";
   if(lastDraftEditor==null||lastDraftHeader.isEmpty()||lastDraftValue==null||lastDraftValue.isEmpty())return "send_verified_draft_required";
   if(!WhatsAppBusinessTrial.allowed(target,lastDraftHeader))return "trial_chat_required";
+  if(!LiveVoiceService.permitsBusinessChatMutation(lastDraftHeader))return "chat_target_not_verified";
   String pkg=target,header=lastDraftHeader,value=lastDraftValue;
   long operation=++serial;
   String result=trySendOnce(pkg,header,value,scope,callId,operation);
@@ -573,7 +576,7 @@ public class ScreenLabService extends AccessibilityService {
   return lastDraftEditor!=null&&field.node!=null&&lastDraftEditor.getWindowId()==field.node.getWindowId()
     &&(pkg+":id/entry").equals(field.node.getViewIdResourceName())&&field.node.refresh()
     &&!field.node.isShowingHintText()&&field.node.getText()!=null&&value.contentEquals(field.node.getText())
-    &&WhatsAppBusinessTrial.sameChat(pkg,header,whatsappHeader(tree,pkg))&&header.equals(lastDraftHeader)&&value.equals(lastDraftValue);
+    &&WhatsAppBusinessTrial.sameChat(pkg,header,whatsappHeader(tree,pkg))&&LiveVoiceService.permitsBusinessChatMutation(header)&&header.equals(lastDraftHeader)&&value.equals(lastDraftValue);
  }
  private boolean nearComposer(AccessibilityNodeInfo button,AccessibilityNodeInfo field){
   android.graphics.Rect b=new android.graphics.Rect(),c=new android.graphics.Rect();
@@ -729,6 +732,7 @@ public class ScreenLabService extends AccessibilityService {
   try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,target)){
    String header=whatsappHeader(tree,target);
    if(header.isEmpty()||field.node==null)return "attachment_chat_unverified";
+   if(!LiveVoiceService.permitsBusinessChatMutation(header))return "chat_target_not_verified";
    AccessibilityNodeInfo button=attachmentControl(tree,target,new String[]{"input_attach_button","attach","attach_button","attachment_button"},"Attach","Attachment","Attach file","إرفاق","المرفقات","إرفاق ملف");
    if(button==null)return "attachment_control_unavailable";
    try{
