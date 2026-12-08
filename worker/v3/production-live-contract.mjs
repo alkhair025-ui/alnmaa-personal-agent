@@ -6,6 +6,10 @@ const VOICE = 'app/src/main/java/com/alnmaa/agent/LiveVoiceService.java';
 const V3 = 'app/src/main/java/com/alnmaa/agent/v3/V3LiveProtocol.java';
 const PLAN = 'app/src/main/java/com/alnmaa/agent/v3/V3TaskPlan.java';
 const WORKER = 'worker/worker.js';
+export const PRODUCTION_AUTH_ENDPOINTS = Object.freeze({
+  workerTokenUrl: 'https://alnmaa-agent-ai.alkhair025.workers.dev/live-token',
+  constrainedLiveUrl: 'https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
+});
 // Source: feature/v3-agent-core at 1449e598d7108599ccb97267586e25217449ca9f.
 // Any production setup, helper schema, or V3 declaration edit requires review.
 const PRODUCTION_DECLARATION_SHA256 =
@@ -144,6 +148,21 @@ export async function loadProductionLiveContract(root) {
   if (!modelMatch) throw new Error('Production Live model was not found');
   const model = modelMatch[1];
   requireAt(voice, `!"${model}".equals(model)`);
+  const workerTokenUrl = javaString(voice, requireAt(voice,
+    'Request req=new Request.Builder().url(')).value;
+  const constrainedLiveUrl = javaString(voice, requireAt(voice,
+    'HttpUrl endpoint=HttpUrl.get(')).value;
+  if (workerTokenUrl !== PRODUCTION_AUTH_ENDPOINTS.workerTokenUrl ||
+      constrainedLiveUrl !== PRODUCTION_AUTH_ENDPOINTS.constrainedLiveUrl)
+    throw new Error('Production Live auth endpoint drifted; review before benchmarking');
+  requireAt(voice, '.newBuilder().addQueryParameter("access_token",credential)');
+  for (const needle of [
+    'request.headers.get("Authorization") !== "Bearer " + env.AGENT_TOKEN',
+    'new URL(request.url).pathname === "/live-token"',
+    'uses:1,expireTime:',
+    'fieldMask:"model,generationConfig"',
+    'bidiGenerateContentSetup:{model:"models/"+LIVE_MODEL,generationConfig:{responseModalities:["AUDIO"]}}'
+  ]) requireAt(worker, needle);
   const instruction = javaString(voice, requireAt(voice,
     '.put("systemInstruction",new JSONObject().put("parts",new JSONArray().put(new JSONObject().put("text",')).value;
   for (const needle of [
@@ -157,7 +176,7 @@ export async function loadProductionLiveContract(root) {
   const tools = declarations(voice, v3);
   if (tools.length !== 29 || new Set(tools.map(tool => tool.name)).size !== tools.length)
     throw new Error('Production Live tool set changed');
-  return {model, setup: {
+  return {model, authEndpoints: PRODUCTION_AUTH_ENDPOINTS, setup: {
     model: `models/${model}`,
     generationConfig: {responseModalities: ['AUDIO']},
     systemInstruction: {parts: [{text: instruction}]},
