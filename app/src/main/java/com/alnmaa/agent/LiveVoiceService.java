@@ -390,7 +390,7 @@ public final class LiveVoiceService extends Service {
   try{
    qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
    // Explicit, uniquely resolved typed app launches need no remote plan.
-    if(tryTypedAppLaunch(text))return true;
+    if(tryExplicitAppLaunch(V4RequestInput.capture(text,"",textOnly,true,false,false,false),true))return true;
     // Other commands go unchanged to Gemini; sensitive actions remain guarded locally.
    if(isLocalCandidate(text)){
     quietAction();
@@ -858,7 +858,10 @@ public final class LiveVoiceService extends Service {
      if(finalInput&&bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
      if(finalInput&&!transcriptTruncated&&!localSendHandled&&!turnActionAttempted){
       String raw=transcript.toString();
-       if(currentInputReady()&&isLocalCandidate(raw)){quietAction();if(applyDraftCommand(raw,false)){localSendHandled=true;turnActionAttempted=true;}}
+       if(typedTurnInput.isEmpty()&&currentInputReady()&&tryExplicitAppLaunch(currentRequestInput(),true)){
+        // The shared local launch path consumed this final spoken request.
+        // Subsequent model tool calls for this turn must not dispatch again.
+       }else if(currentInputReady()&&isLocalCandidate(raw)){quietAction();if(applyDraftCommand(raw,false)){localSendHandled=true;turnActionAttempted=true;}}
        else if(!quietActionTurn&&V3DialogueRelease.closedQuestion(raw,finalInput,transcriptTruncated,conversationalQuestion(raw)))authorizeConversation();
      }
     }
@@ -925,7 +928,12 @@ public final class LiveVoiceService extends Service {
  private boolean turnActionAttempted,transcriptTruncated;
  private String currentUtterance(){return !typedTurnInput.isEmpty()?typedTurnInput:transcript.toString();}
  private boolean conversationalQuestion(String raw){return !V3SpokenChat.visibleQuestion(raw).isEmpty()||(LiveFastCommand.informative(raw)&&!LiveSemanticRouting.politeActionQuestion(raw));}
- private boolean currentInputReady(){return NamaAddress.hasCommandText(currentUtterance())&&(!typedTurnInput.isEmpty()||bargeIn.permitsVoiceAction())&&inputEvidence.ready(inputClosed,transcriptTruncated,currentUtterance());}
+ private V4RequestInput currentRequestInput(){
+  String spoken=transcript.toString();
+  return V4RequestInput.capture(typedTurnInput,spoken,textOnly,inputClosed,transcriptTruncated,
+    inputEvidence.ready(false,transcriptTruncated,spoken),bargeIn.permitsVoiceAction());
+ }
+ private boolean currentInputReady(){return currentRequestInput().ready();}
  private boolean compoundInputReady(){
   if(!currentInputReady())return false;
   if(inputClosed||!typedTurnInput.isEmpty())return true;
@@ -1656,29 +1664,36 @@ public final class LiveVoiceService extends Service {
   }
   if(replies.length()>0&&current(e)&&!ws.send(new JSONObject().put("toolResponse",new JSONObject().put("functionResponses",replies)).toString()))retry(e,"تعذر إرسال نتيجة الإجراء؛ لن يعاد تنفيذه تلقائياً.");
  }
- /** Explicit typed single-app launch without a general text-mode accessibility grant. */
- private boolean tryTypedAppLaunch(String text){
-  if(!textOnly&&(!currentUtterance().trim().isEmpty()||deferredCalls!=null||turnActionAttempted))return false;
-  String query=AppNameMatcher.typedOpen(text);
+ /** Shared explicit single-app launch, no remote plan or broad text-mode
+  * accessibility grant. Voice is eligible only on a closed, unquarantined
+  * current transcript; the remaining semantic commands still use Gemini. */
+ private boolean tryExplicitAppLaunch(V4RequestInput request,boolean closed){
+  if(request==null||!request.ready()||turnActionAttempted||localSendHandled||pendingSequence!=null)return false;
+  boolean typed=request.source==V4RequestInput.Source.TYPED;
+  if(!typed&&request.source!=V4RequestInput.Source.VOICE)return false;
+  if(typed&&!textOnly&&(!currentUtterance().trim().isEmpty()||deferredCalls!=null||utteranceActive))return false;
+  if(!typed&&(textOnly||!typedTurnInput.isEmpty()||!inputClosed||!bargeIn.permitsVoiceAction()))return false;
+  String query=request.launchQuery(closed);
   if(query.isEmpty())return false;
   AppDirectory.Match match=AppDirectory.findLiteral(this,query);
   if(!match.exact||match.entries.size()!=1)return false;
   AppDirectory.Entry entry=match.entries.get(0);
   String id=UUID.randomUUID().toString();
   if(!actionHistory.reserve(id,"open_app"))return false;
-  lastUserText=text;lastAssistantText="";conversation.message(true,text);
+  if(typed){lastUserText=request.text;lastAssistantText="";conversation.message(true,request.text);}
+  else {quietAction();localSendHandled=true;turnActionAttempted=true;}
   qaTrace.start(id,"open_app",SystemClock.elapsedRealtime());
   String result=LiveControlPreferences.allowed(this,entry.pkg)?launchResolvedApp(entry,entry.pkg):"app_control_disabled_or_excluded";
-  actionHistory.finish(id,result);qaTrace.result(id,result);qaTrace.finish();
-  if(archive!=null)archive.record("typed_local_launch","literal app match | "+result);
+  actionHistory.finish(id,result);qaTrace.result(id,result);if(typed)qaTrace.finish();
+  if(archive!=null)archive.record(typed?"typed_local_launch":"voice_local_launch","literal app match | "+result);
   publish(actionHistory.latestLabel());
   if("launch_requested_not_verified".equals(result)){
    final int e=epoch;
-   main.postDelayed(()->verifyTypedLaunch(e,id,entry.pkg,0),350);
+   main.postDelayed(()->verifyLocalLaunch(e,id,entry.pkg,0),350);
   }
   return true;
  }
- private void verifyTypedLaunch(int e,String id,String pkg,int attempt){
+ private void verifyLocalLaunch(int e,String id,String pkg,int attempt){
   if(!current(e)||!ready||!unlocked()||!LiveControlPreferences.allowed(this,pkg))return;
   LiveActionHistory.Receipt receipt=actionHistory.find(id);
   if(receipt==null||!"launch_requested_not_verified".equals(receipt.result))return;
@@ -1686,7 +1701,7 @@ public final class LiveVoiceService extends Service {
   if(lab!=null&&lab.v3ForegroundPackage(pkg)){
    actionHistory.finish(id,"app_foreground_verified");qaTrace.result(id,"app_foreground_verified");
    publish(actionHistory.latestLabel());
-  }else if(attempt<2)main.postDelayed(()->verifyTypedLaunch(e,id,pkg,attempt+1),350);
+  }else if(attempt<2)main.postDelayed(()->verifyLocalLaunch(e,id,pkg,attempt+1),350);
  }
  private String openApp(String app){return openApp(app,null);}
  private String openApp(String app,String requiredPackage){

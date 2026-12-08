@@ -53,7 +53,7 @@ final class V4PlanningLoop {
  private boolean permits(V4ScreenIndex.Element target,int action){
   try{return gate.permits(turn,pkg,target,action);}catch(RuntimeException e){return false;}
  }
- private void stop(String reason){offer=null;pending=null;state=State.STOPPED;code=reason;}
+ private void stop(String reason){offer=null;pending=null;dispatchedTicket=null;state=State.STOPPED;code=reason;}
  private boolean current(long now){
   if(!running())return false;
   if(now<lastClock||now<started||now-started>MAX_TASK_MS||!active()){
@@ -69,7 +69,7 @@ final class V4PlanningLoop {
      usedTurns.size()>=MAX_TURNS||usedTurns.contains(localTurn))return false;
   try{if(!gate.active(localTurn,expectedPkg))return false;}catch(RuntimeException e){return false;}
   usedTurns.add(localTurn);turn=localTurn;pkg=expectedPkg;started=lastClock=now;allowedActions=allowed;maxSteps=budget;
-  attempts=verified=replans=0;appended=false;lastGeneration=Long.MIN_VALUE;offer=null;pending=null;
+  attempts=verified=replans=0;appended=false;lastGeneration=Long.MIN_VALUE;offer=null;pending=null;dispatchedTicket=null;
   state=State.NEED_SCREEN;code="awaiting_fresh_screen";return true;
  }
  /** Each proposal consumes one new, complete, current local observation.
