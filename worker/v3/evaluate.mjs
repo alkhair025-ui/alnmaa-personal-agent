@@ -5,7 +5,7 @@ const READ_ONLY=new Set(["get_device_time","recent_action_receipts","get_executi
 const normApp=s=>s.normalize("NFKC").toLowerCase().replace(/[\s_\-]/g,"").replace(/[أإآ]/g,"ا").replace(/[\u064b-\u065f]/g,"");
 const apps=[
  ["WhatsApp Business","واتساب الأعمال","واتساب بزنس","الواتس بزنس","واتساب بيزنس","واتساب للاعمال"],
- ["WhatsApp","واتساب","واتساب الشخصي","واتساب مسنجر","واتس","واتساب العادي"],
+ ["WhatsApp","WhatsApp Messenger","واتساب","واتساب الشخصي","واتساب مسنجر","واتس","واتساب العادي"],
  ["Telegram","تلغرام","تيليجرام","تليغرام","تيلغرام","تليجرام"]
 ].map(x=>x.map(normApp));
 function appEqual(a,b){const x=normApp(a),y=normApp(b);return x===y||apps.some(g=>g.includes(x)&&g.includes(y));}

@@ -20,6 +20,11 @@ test("app aliases pass while write and append remain distinct",()=>{
  appendObservation.calls[0].args.steps[0].action="write";
  assert.deepEqual(scoreCase(appendCase,appendObservation),{id:appendCase.id,status:"fail",reason:"wrong_action_1"});
 });
+test("production personal WhatsApp Messenger alias is accepted",()=>{
+ const personal=corpus.find(c=>c.id==="app-personal-4");
+ const observation={completed:true,calls:[{name:"submit_phone_task_v3",args:{steps:[{action:"open_app",value:"WhatsApp Messenger"}]}}]};
+ assert.equal(scoreCase(personal,observation).status,"pass");
+});
 test("dictated text is compared literally",()=>{const steps=plan.expected.steps.map(s=>({...s}));steps[2].value+=" ";assert.equal(scoreCase(plan,observed(steps)).status,"fail");});
 test("missing, reordered and duplicated action plans fail",()=>{assert.equal(scoreCase(plan,observed(plan.expected.steps.slice(1))).status,"fail");assert.equal(scoreCase(plan,observed([...plan.expected.steps].reverse())).status,"fail");const o=observed(plan.expected.steps);o.calls.push(o.calls[1]);assert.equal(scoreCase(plan,o).status,"fail");});
 test("questions or negations with unexpected mutation fail",()=>{assert.equal(scoreCase(noAction,{completed:true,calls:[{name:"get_execution_context"}]}).status,"pass");assert.equal(scoreCase(noAction,{completed:true,calls:[{name:"open_app",args:{app:"WhatsApp"}}]}).status,"fail");});
