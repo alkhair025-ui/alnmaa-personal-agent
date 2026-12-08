@@ -3,6 +3,11 @@ public final class LiveCommandIntentTest {
  static void check(boolean ok){if(!ok)throw new AssertionError();}
  public static void main(String[] args){
   check(LiveCommandIntent.currentSend("اضغط على زر الإرسال"));
+  check(LiveCommandIntent.currentSend("يا نما، اضغط على زر الإرسال"));
+  check(!LiveCommandIntent.sendRequest("يا نما"));
+  check(!LiveCommandIntent.sendRequest("يا نما، لا تبعتها"));
+  check("يا نما مرحبا".equals(LiveCommandIntent.directText("يا نما، ابعت رسالة: يا نما مرحبا")));
+  check(LiveFastCommand.informative("يا نما، كيف أرسل الرسالة؟"));
   check(LiveCommandIntent.currentSend("كذا خلي نشوف. اضغط على زر الإرسال."));
   check(LiveCommandIntent.currentSend("طيب خلينا نشوف اضغط على زر الإرسال"));
   check(!LiveCommandIntent.currentSend("لا تضغط على زر الإرسال"));

@@ -59,6 +59,7 @@ final class V3CompoundSend {
  }
  static boolean allowed(String raw,V3TaskPlan plan){
   if(raw==null||plan==null)return false;
+  raw=NamaAddress.command(raw);
   List<V3TaskPlan.Step> steps=plan.steps();
   int start="open_chat".equals(steps.get(0).action())?1:0;
   if(steps.size()<start+2||steps.size()>start+3)return false;

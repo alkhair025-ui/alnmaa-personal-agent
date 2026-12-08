@@ -74,7 +74,7 @@ final class LiveFastCommand {
  }
  static boolean attachment(Kind kind){return kind==Kind.ATTACH_OPEN||kind==Kind.ATTACH_KIND||kind==Kind.ATTACH_SELECT||kind==Kind.ATTACH_SEND||kind==Kind.ATTACH_CANCEL;}
  static boolean informative(String raw){
-  String n=commandNorm(raw);
+  String n=commandNorm(NamaAddress.command(raw));
   return n.matches("^(?:شو|ايش|ليش|كيف|وين|متى|كم|قديش|شقد|هل|ما هو|ما هي|ماذا|اشرح|فسر|احكيلي عن|خبرني عن|what|why|how|where|when|who|explain|tell me about)(?: .*|$)")
    &&!n.matches(".*(?:تم التنفيذ|تم الارسال|ارسلت|بعت الرساله|فتحت|نفذت)(?: .*|$)");
  }

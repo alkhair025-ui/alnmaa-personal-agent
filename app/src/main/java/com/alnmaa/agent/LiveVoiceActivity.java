@@ -152,7 +152,7 @@ public final class LiveVoiceActivity extends Activity {
    LiveConversation.Message m=next.get(i);
    LinearLayout group=column();group.setGravity(m.user?Gravity.START:Gravity.END);
    group.setPadding(0,dp(8),0,dp(12));
-   TextView label=strong(m.user?"أنت":"Alnmaa",12,muted);group.addView(label);
+   TextView label=strong(m.user?"أنت":"نما",12,muted);group.addView(label);
    gap(group,6);
    TextView body=text(m.text,17,ink);body.setTextIsSelectable(true);body.setLineSpacing(dp(4),1);
    body.setMaxWidth(Math.max(dp(120),getResources().getDisplayMetrics().widthPixels-dp(m.user?64:40)));
@@ -174,7 +174,7 @@ public final class LiveVoiceActivity extends Activity {
    v.setPadding(0,top,0,bottom);return insets;
   });
   LinearLayout header=row();header.setPadding(dp(16),dp(8),dp(16),dp(8));
-  LinearLayout brand=column();brand.addView(strong("Alnmaa",23,ink));brand.addView(text("V"+installedVersion(),10,muted));state=text("جاهز",12,muted);state.setMaxLines(2);brand.addView(state);
+  LinearLayout brand=column();brand.addView(strong("نما · NAMA",23,ink));brand.addView(text("V"+installedVersion(),10,muted));state=text("جاهز",12,muted);state.setMaxLines(2);brand.addView(state);
   header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
   Button history=button("☰",false,this::showChatHistory);history.setContentDescription("الدردشات المحفوظة");header.addView(history,new LinearLayout.LayoutParams(dp(48),dp(44)));
   Button fresh=button("+",false,this::newChat);fresh.setContentDescription("دردشة جديدة");header.addView(fresh,new LinearLayout.LayoutParams(dp(48),dp(44)));
@@ -232,7 +232,7 @@ public final class LiveVoiceActivity extends Activity {
   if(!LiveVoiceService.running){Toast.makeText(this,"ابدأ محادثة Live أولاً.",Toast.LENGTH_SHORT).show();return;}
   if(!android.provider.Settings.canDrawOverlays(this)){
    new AlertDialog.Builder(this).setTitle("اللوحة العائمة الاختيارية")
-    .setMessage("إظهار زر النماء والكتابة فوق التطبيقات فقط. بعد منح الإذن ارجع واضغط الخيار مرة ثانية.")
+    .setMessage("إظهار زر نما والكتابة فوق التطبيقات فقط. بعد منح الإذن ارجع واضغط الخيار مرة ثانية.")
     .setNegativeButton("إلغاء",null).setPositiveButton("فتح الإعدادات",(d,w)->{
      try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));}catch(RuntimeException e){Toast.makeText(this,"تعذر فتح إعدادات الإذن.",Toast.LENGTH_SHORT).show();}
     }).show();
@@ -284,7 +284,7 @@ public final class LiveVoiceActivity extends Activity {
   new AlertDialog.Builder(this).setTitle("مشاركة الدردشة والتشخيص").setMessage("قد يتضمن التقرير كلامك وأسماء أشخاص ونصوص رسائل. راجعه قبل المشاركة. لا تُرسل أي بيانات تلقائياً.")
    .setNegativeButton("إلغاء",null).setPositiveButton("مشاركة نص",(d,w)->{
     if(report.length()>120000){saveChatReport(report);return;}
-    Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Alnmaa Agent — chat QA").putExtra(Intent.EXTRA_TEXT,report);
+    Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"NAMA — chat QA").putExtra(Intent.EXTRA_TEXT,report);
     try{startActivity(Intent.createChooser(share,"مشاركة التقرير"));}catch(RuntimeException e){saveChatReport(report);}
    }).setNeutralButton("حفظ ملف",(d,w)->saveChatReport(report)).show();
  }
@@ -308,7 +308,7 @@ public final class LiveVoiceActivity extends Activity {
   TextView title=new TextView(this);title.setText("تشخيص الصوت والشاشة");title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);gap(content,12);content.addView(title);
   diagnostics=new TextView(this);diagnostics.setText(LiveVoiceService.voiceStatus()+"\n"+LiveVoiceService.screenStatus());diagnostics.setTextSize(12);content.addView(diagnostics);
   ScrollView sc=new ScrollView(this);sc.addView(content);
-  options=new AlertDialog.Builder(this).setTitle("إعدادات Alnmaa").setView(sc).setPositiveButton("تم",null).create();
+  options=new AlertDialog.Builder(this).setTitle("إعدادات نما").setView(sc).setPositiveButton("تم",null).create();
   options.setOnDismissListener(d->{diagnostics=null;options=null;});options.show();
  }
  private static String taskIdFrom(Intent intent){

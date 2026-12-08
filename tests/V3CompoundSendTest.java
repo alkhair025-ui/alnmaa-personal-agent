@@ -10,6 +10,8 @@ public final class V3CompoundSendTest {
   var simple=plan(write,send);var ordered=plan(write,send,calls);
   check(V3CompoundSend.allowed("يعني اكتب \"مرحبا شلونك\" وابعثها. انتقل للمكالمات طيب.",ordered),"actual reported utterance");
   check(V3CompoundSend.allowed("اكتب مرحبا شلونك وابعثها",simple),"unquoted dictated text");
+  check(V3CompoundSend.allowed("يا نما، اكتب مرحبا شلونك وابعثها وبعدين روح للمكالمات",ordered),"optional name in ordered task");
+  check(!V3CompoundSend.allowed("يا نما، لا تكتب مرحبا شلونك وابعثها",simple),"address preserves negation");
   check(V3CompoundSend.allowed("اكتب مرحبا شلونك وابعثها وبعدين روح للمكالمات",ordered),"contracted Arabic preposition");
   check(V3CompoundSend.allowed("اكتب مرحبا شلونك وابعثها وروح عالمكالمات",ordered),"Syrian preposition");
   check(!V3CompoundSend.allowed("اكتب مرحبا شلونك وابعثها وروح عالتحديثات",ordered),"contracted wrong tab rejected");

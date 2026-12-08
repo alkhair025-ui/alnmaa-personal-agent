@@ -6,6 +6,9 @@ public final class V3RequestEvidenceTest {
  static V3TaskPlan plan(String a,String v){return new V3TaskPlan(List.of(new V3TaskPlan.Step(a,v)));}
  public static void main(String[] args){
   check(!V3RequestEvidence.meaningful("980"),"truncated numeric utterance");
+  check(!V3RequestEvidence.meaningful("يا نما"),"name alone no command");
+  check(!V3RequestEvidence.named("يا نما، افتح أحمد","نما",""),"address is not recipient evidence");
+  check(V3RequestEvidence.named("يا نما، افتح محادثة نما","نما",""),"explicitly named recipient remains available");
   check(!V3RequestEvidence.named("980","رقم سوري 1980",""),"never infer missing digits and name");
   check(V3RequestEvidence.named("افتح لي المحادثة رقم سوري ١٩٨٠.","رقم سوري 1980",""),"full literal name");
   check(!V3RequestEvidence.named("افتح رقم سوري 19801","رقم سوري 1980",""),"no substring digits");

@@ -53,10 +53,10 @@ final class LiveFloatingPanel {
   background.setColor(0xffeff5f2);background.setCornerRadius(dp(16));background.setStroke(dp(1),0xff124739);
   panel.setBackground(background);
   if(!expanded){
-   Button live=button("Live",()->render(true));live.setContentDescription("فتح لوحة النماء المباشرة");
+   Button live=button("Live",()->render(true));live.setContentDescription("فتح لوحة نما المباشرة");
    panel.addView(live);
   }else{
-   TextView title=new TextView(context);title.setText("النماء Live — المحادثة مستمرة");
+   TextView title=new TextView(context);title.setText("نما Live — المحادثة مستمرة");
    title.setTextColor(0xff124739);title.setTextSize(16);panel.addView(title);
    TextView receipt=new TextView(context);receipt.setText(latestAction.get());receipt.setTextColor(0xff124739);receipt.setTextSize(13);panel.addView(receipt);
    EditText input=new EditText(context);input.setHint("اكتب للمساعد");input.setTextSize(16);

@@ -66,3 +66,7 @@ Extend the model's primary V3 tool with send_current for the narrow explicit Bus
 
 ## Ordered send regression correction
 The independent test run 48113817615 rejected the actual tester utterance because the Arabic preposition + definite article `للمكالمات` was not recognized. Normalize the contracted `لل` and Syrian `عال` only in the navigation suffix; do not change recipient or dictated text. Retain the original failing test, add positive Syrian phrases and a negative wrong-tab test. No change to the wire contract or send authorization.
+
+
+## NAMA identity
+The product owner approved نما / NAMA as the assistant's conversational name. Update user-facing labels and Gemini identity; retain package ID, signing key, services, storage, endpoints and QA format. Optional exact leading address is removed only for local intent/evidence checks; original chat text and dictated content are preserved. Name alone is not authorization to execute. No always-on wake-word listener or custom hotword added; name works during an existing active session. Tests cover plain commands, Arabic/English addresses, negation, literal name, ordered send and recipient evidence.

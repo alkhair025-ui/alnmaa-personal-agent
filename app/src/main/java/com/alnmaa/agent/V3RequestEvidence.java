@@ -10,15 +10,15 @@ final class V3RequestEvidence {
    .replaceAll("[^\\p{L}\\p{M}\\p{N}]+"," ").replaceAll("\\s+"," ").trim();
  }
  static boolean meaningful(String text){
-  String t=tokens(text);
+  String t=tokens(NamaAddress.command(text));
   return t.codePoints().anyMatch(Character::isLetter);
  }
  static boolean literal(String text,String value){
-  String t=tokens(text),v=tokens(value);
+  String t=tokens(NamaAddress.command(text)),v=tokens(value);
   return !v.isEmpty()&&(" "+t+" ").contains(" "+v+" ");
  }
  private static boolean historicalReopen(String text){
-  String t=tokens(text).replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي');
+  String t=tokens(NamaAddress.command(text)).replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي');
   return t.matches(".*(?:افتح|ارجع|رجعني|فوت|ادخل|روح|طلعني|reopen|open|return|go back).*")&&
    t.matches(".*(?:نفس المحادثه|المحادثه السابقه|المحادثه اللي قبل|اخر محادثه|نفس الشات|الشات السابق|previous chat|last chat|same chat).*");
  }
