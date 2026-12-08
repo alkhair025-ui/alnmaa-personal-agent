@@ -293,13 +293,23 @@ public class ScreenLabService extends AccessibilityService {
   if(lastDraftEditor!=null&&lastDraftEditor.equals(field.node)&&header.equals(lastDraftHeader)
      &&field.existing.equals(lastDraftValue)&&text.equals(lastDraftAddition)&&!explicitAppend)
    return "draft_already_written";
+  String expected=LiveDraftInput.expectedText(fresh,pkg,field,text);
   String result=LiveDraftInput.write(fresh,pkg,field,text);
   forgetDraft();
-  if(("draft_text_verified_not_sent".equals(result)||"draft_appended_verified_not_sent".equals(result))
-     &&field.node.refresh()&&field.node.getText()!=null){
-   lastDraftEditor=AccessibilityNodeInfo.obtain(field.node);
-   lastDraftValue=field.node.getText().toString();
-   lastDraftHeader=header;lastDraftAddition=text;
+  if("draft_text_verified_not_sent".equals(result)||"draft_appended_verified_not_sent".equals(result)){
+   AccessibilityNodeInfo latest=root();
+   if(latest!=null)try(LiveDraftInput.Selection updated=LiveDraftInput.select(latest,pkg)){
+    if(header.equals(whatsappHeader(latest,pkg))&&updated.node!=null&&updated.node.refresh()
+      &&!updated.node.isShowingHintText()&&updated.node.getText()!=null){
+     String actual=updated.node.getText().toString();
+     // Require the verified intended value on the latest composer even if
+     // Android recreated the original editor node after writing.
+     if(actual.equals(expected)){
+      lastDraftEditor=AccessibilityNodeInfo.obtain(updated.node);
+      lastDraftValue=actual;lastDraftHeader=header;lastDraftAddition=text;
+     }
+    }
+   }finally{latest.recycle();}
   }
   return result;
  }
@@ -411,64 +421,127 @@ public class ScreenLabService extends AccessibilityService {
      ?"clinic_login_requested":"clinic_button_unavailable";}finally{selected.recycle();}
   }finally{tree.recycle();}
  }
+ String sendNewMessage(String text,String scope,String callId){
+  if(!LiveDraftInput.validRequest(text))return "send_text_or_recipient_unclear";
+  String prep=prepareForeground(scope);
+  if(!prep.isEmpty())return prep;
+  if(!WhatsAppBusinessTrial.PACKAGE.equals(target)||!directAllowed(scope))return "trial_chat_required";
+  AccessibilityNodeInfo tree=root();if(tree==null)return "selected_app_not_visible";
+  try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,target)){
+   String header=whatsappHeader(tree,target);
+   if(!WhatsAppBusinessTrial.allowed(target,header))return "trial_chat_required";
+   if(field.node==null)return field.status;
+   String before=LiveDraftInput.composerValue(tree,target,field);
+   if(before==null||!before.isEmpty())return "send_existing_draft_preserved";
+   AccessibilityNodeInfo fresh=root();if(fresh==null)return "draft_field_changed";
+   try{
+    if(!header.equals(whatsappHeader(fresh,target)))return "draft_field_changed";
+    String result=writeAndRemember(fresh,target,field,text,true);
+    if(!"draft_text_verified_not_sent".equals(result))return result;
+    // Reacquire the composer after the verified write, not the stale editor.
+    if(lastDraftEditor==null||!text.equals(lastDraftValue)||!header.equals(lastDraftHeader))return "send_draft_changed";
+   }finally{fresh.recycle();}
+  }finally{tree.recycle();}
+  return sendWrittenDraft(scope,callId);
+ }
  String sendWrittenDraft(String scope,String callId){
   String preparation=prepareForeground(scope);
   if(!preparation.isEmpty())return preparation;
   if(planBusy||voicePending||!directAllowed(scope))return "screen_lab_busy";
-  if(lastDraftEditor==null||lastDraftHeader.isEmpty())return "send_draft_unavailable";
+  if(lastDraftEditor==null||lastDraftHeader.isEmpty()||lastDraftValue==null||lastDraftValue.isEmpty())return "send_draft_unavailable";
   if(!WhatsAppBusinessTrial.allowed(target,lastDraftHeader))return "trial_chat_required";
-  AccessibilityNodeInfo tree=root();
-  if(tree==null)return "selected_app_not_visible";
-  try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,target)){
-   if(field.node==null||!lastDraftEditor.equals(field.node)||!field.node.refresh()||field.node.isShowingHintText()
-      ||field.node.getText()==null||!lastDraftValue.contentEquals(field.node.getText())
-      ||!lastDraftHeader.equals(whatsappHeader(tree,target)))return "send_draft_changed";
-   AccessibilityNodeInfo button=uniqueView(tree,target,"send");
-   if(button==null)button=uniqueView(tree,target,"send_button");
-   if(button==null)button=uniqueView(tree,target,"send_message_btn");
-   if(button==null)return "send_button_unavailable";
+  String pkg=target,header=lastDraftHeader,value=lastDraftValue;
+  long operation=++serial;
+  String result=trySendOnce(pkg,header,value,scope,callId,operation);
+  if("send_button_waiting".equals(result)){
+   planBusy=true;
+   h.postDelayed(()->waitForSendButton(operation,pkg,header,value,scope,callId,0),120);
+  }
+  return result;
+ }
+ private boolean matchingComposer(AccessibilityNodeInfo tree,LiveDraftInput.Selection field,String pkg,String header,String value){
+  return lastDraftEditor!=null&&field.node!=null&&lastDraftEditor.getWindowId()==field.node.getWindowId()
+    &&(pkg+":id/entry").equals(field.node.getViewIdResourceName())&&field.node.refresh()
+    &&!field.node.isShowingHintText()&&field.node.getText()!=null&&value.contentEquals(field.node.getText())
+    &&WhatsAppBusinessTrial.sameChat(pkg,header,whatsappHeader(tree,pkg))&&header.equals(lastDraftHeader)&&value.equals(lastDraftValue);
+ }
+ private boolean nearComposer(AccessibilityNodeInfo button,AccessibilityNodeInfo field){
+  android.graphics.Rect b=new android.graphics.Rect(),c=new android.graphics.Rect();
+  button.getBoundsInScreen(b);field.getBoundsInScreen(c);
+  return !b.isEmpty()&&!c.isEmpty()&&Math.abs(b.centerY()-c.centerY())<=Math.max(dp(64),c.height());
+ }
+ private boolean eligibleSendButton(AccessibilityNodeInfo n,AccessibilityNodeInfo tree,AccessibilityNodeInfo field,String pkg,boolean knownId){
+  if(!pkg.contentEquals(String.valueOf(n.getPackageName()))||n.getWindowId()!=tree.getWindowId()||blocked(n)
+    ||!n.isEnabled()||!n.isVisibleToUser()||!n.isClickable()||!nearComposer(n,field))return false;
+  String cls=String.valueOf(n.getClassName());
+  if(knownId)return true;
+  String label=n.getContentDescription()!=null?n.getContentDescription().toString():String.valueOf(n.getText());
+  return cls.endsWith("Button")&&Arrays.asList("send","ارسال","ارسال الرساله","send message").contains(LiveVisibleTargets.normalize(label));
+ }
+ private AccessibilityNodeInfo findSendButton(AccessibilityNodeInfo tree,AccessibilityNodeInfo field,String pkg){
+  AccessibilityNodeInfo chosen=null;
+  for(String id:new String[]{"send","send_button","send_message_btn"}){
+   AccessibilityNodeInfo n=uniqueView(tree,pkg,id);if(n==null)continue;
+   if(!eligibleSendButton(n,tree,field,pkg,true)){n.recycle();continue;}
+   if(chosen!=null&&!chosen.equals(n)){chosen.recycle();n.recycle();return null;}
+   if(chosen==null)chosen=n;else n.recycle();
+  }
+  if(chosen!=null)return chosen;
+  // Only an exact, unique accessibility-labelled button adjacent to the
+  // verified composer may substitute for a version-specific resource ID.
+  for(String label:new String[]{"Send","Send message","إرسال","ارسال","إرسال الرسالة"}){
+   List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByText(label);
+   if(nodes==null)continue;
+   boolean ambiguous=false;
+   for(AccessibilityNodeInfo n:nodes)try{
+    if(!eligibleSendButton(n,tree,field,pkg,false))continue;
+    if(chosen==null)chosen=AccessibilityNodeInfo.obtain(n);
+    else if(!chosen.equals(n))ambiguous=true;
+   }finally{n.recycle();}
+   if(ambiguous){if(chosen!=null)chosen.recycle();return null;}
+  }
+  return chosen;
+ }
+ /** Read a fresh tree, validate the exact original draft and recipient,
+  * then perform at most one click. Waiting retries only inspect readiness. */
+ private String trySendOnce(String pkg,String header,String value,String scope,String callId,long operation){
+  if(operation!=serial||!pkg.equals(target)||!directAllowed(scope))return "send_draft_changed";
+  AccessibilityNodeInfo tree=root();if(tree==null)return "send_draft_changed";
+  try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,pkg)){
+   if(!matchingComposer(tree,field,pkg,header,value))return "send_draft_changed";
+   AccessibilityNodeInfo button=findSendButton(tree,field.node,pkg);
+   if(button==null)return "send_button_waiting";
    try{
-    if(!button.refresh()||!button.isEnabled()||!button.isVisibleToUser()||!button.isClickable()
-       ||!Arrays.asList(target+":id/send",target+":id/send_button",target+":id/send_message_btn").contains(button.getViewIdResourceName())||!directAllowed(scope))return "send_button_unavailable";
-    String header=whatsappHeader(tree,target);
-    if(!WhatsAppBusinessTrial.sameChat(target,lastDraftHeader,header))return "send_draft_changed";
-    String pkg=target;long operation=serial;
-    // Recheck the chosen chat and exact verified composer on a newly acquired
-    // tree immediately before the explicit send; never switch recipients here.
-    AccessibilityNodeInfo fresh=root();
-    if(fresh==null)return "send_draft_changed";
-    try(LiveDraftInput.Selection current=LiveDraftInput.select(fresh,pkg)){
-     if(!WhatsAppBusinessTrial.sameChat(pkg,lastDraftHeader,whatsappHeader(fresh,pkg))
-        ||current.node==null||!lastDraftEditor.equals(current.node)||!current.node.refresh()
-        ||current.node.isShowingHintText()||current.node.getText()==null
-        ||!lastDraftValue.contentEquals(current.node.getText())||!directAllowed(scope))
-      return "send_draft_changed";
-     String id=button.getViewIdResourceName();
-     if(id==null||!id.startsWith(pkg+":id/"))return "send_button_unavailable";
-     AccessibilityNodeInfo freshButton=uniqueView(fresh,pkg,id.substring((pkg+":id/").length()));
-     if(freshButton==null)return "send_button_unavailable";
-     try{
-      if(!button.equals(freshButton)||!freshButton.refresh()||!freshButton.isClickable()
-         ||!freshButton.isVisibleToUser()||!freshButton.isEnabled()||!directAllowed(scope))
-       return "send_button_unavailable";
-      forgetDraft();
-      if(!freshButton.performAction(AccessibilityNodeInfo.ACTION_CLICK))return "send_button_unavailable";
-     }finally{freshButton.recycle();}
-    }finally{fresh.recycle();}
-    h.postDelayed(()->verifySendComposer(operation,pkg,header,scope,callId,0),250);
+    String id=button.getViewIdResourceName();
+    boolean known=Arrays.asList(pkg+":id/send",pkg+":id/send_button",pkg+":id/send_message_btn").contains(id);
+    if(!button.refresh()||!eligibleSendButton(button,tree,field.node,pkg,known))return "send_button_waiting";
+    if(!matchingComposer(tree,field,pkg,header,value)||!directAllowed(scope))return "send_draft_changed";
+    // Invalidate before the only click. A false/uncertain outcome is never replayed.
+    forgetDraft();
+    if(!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return "send_click_rejected";
+    h.postDelayed(()->verifySendComposer(operation,pkg,header,scope,callId,0),150);
     return "send_requested_not_verified";
    }finally{button.recycle();}
   }finally{tree.recycle();}
+ }
+ private void waitForSendButton(long operation,String pkg,String header,String value,String scope,String callId,int attempt){
+  if(operation!=serial||!pkg.equals(target)||!directAllowed(scope)||!planBusy)return;
+  String result=trySendOnce(pkg,header,value,scope,callId,operation);
+  if("send_button_waiting".equals(result)&&attempt<5){
+   h.postDelayed(()->waitForSendButton(operation,pkg,header,value,scope,callId,attempt+1),150);return;
+  }
+  planBusy=false;
+  LiveVoiceService.reportNavigationReview(scope,callId,"send_button_waiting".equals(result)?"send_button_unavailable":result);
  }
  private void verifySendComposer(long operation,String pkg,String header,String scope,String callId,int attempt){
   if(operation!=serial||!pkg.equals(target)||!directAllowed(scope))return;
   AccessibilityNodeInfo tree=root();
   boolean empty=false;
   if(tree!=null)try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,pkg)){
-   empty=header.equals(whatsappHeader(tree,pkg))&&field.node!=null&&(field.showingHint||field.existing.isEmpty());
+   empty=header.equals(whatsappHeader(tree,pkg))&&"".equals(LiveDraftInput.composerValue(tree,pkg,field));
   }finally{tree.recycle();}
   if(empty){LiveVoiceService.reportNavigationReview(scope,callId,"send_composer_cleared_not_delivery_verified");return;}
-  if(attempt<4)h.postDelayed(()->verifySendComposer(operation,pkg,header,scope,callId,attempt+1),250);
+  if(attempt<5)h.postDelayed(()->verifySendComposer(operation,pkg,header,scope,callId,attempt+1),150);
   else LiveVoiceService.reportNavigationReview(scope,callId,"send_composer_unverified");
  }
  String openCurrentTelegramSaved(String scope,String id){

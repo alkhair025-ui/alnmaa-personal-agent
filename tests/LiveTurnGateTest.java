@@ -22,6 +22,9 @@ public final class LiveTurnGateTest {
   require(gate.blocked(13349,0,false),"completion tail without playback");
   require(!gate.blocked(13350,0,false),"completion tail expires");
   gate.response(14000);
+  gate.completeQuiet(14001);
+  require(!gate.blocked(14001,0,false),"silent action has no synthetic echo tail");
+  gate.response(14002);
   gate.reset();
   require(!gate.blocked(14001,0,false),"new audio generation clears old gate");
   System.out.println("LiveTurnGate tests passed");

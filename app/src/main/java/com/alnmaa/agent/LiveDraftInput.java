@@ -80,6 +80,14 @@ final class LiveDraftInput {
   }
   return visible;
  }
+ static String composerValue(AccessibilityNodeInfo root,String pkg,Selection field){
+  if(field==null||field.node==null)return null;
+  String before=value(field.node);
+  return !before.isEmpty()&&whatsappEmptyComposer(root,field.node,pkg,before)?"":before;
+ }
+ static String expectedText(AccessibilityNodeInfo root,String pkg,Selection field,String addition){
+  String before=composerValue(root,pkg,field);return before==null?null:merge(before,addition);
+ }
  private static String merge(String before,String addition){
   if(before.isEmpty())return addition;
   char last=before.charAt(before.length()-1),first=addition.charAt(0);
