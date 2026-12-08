@@ -569,10 +569,27 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo tree=root();
   if(tree==null)return "selected_app_not_visible";
   try{
+   resetAliases(scope);
+   String remembered=confirmedChatNames.get(aliasKey(pkg,name));
+   if(remembered!=null){
+    LiveVisibleTargets.Result spoken=LiveVisibleTargets.find(tree,pkg,name,true);
+    if(spoken.incomplete)return "visible_target_scan_incomplete";
+    for(LiveVisibleTargets.Target item:spoken.matches)if(LiveVisibleTargets.directChatTitle(item.label,name))
+     return reviewVisibleTarget(tree,name,scope,callId,true);
+    LiveVisibleTargets.Target row=LiveVisibleTargets.find(tree,pkg,remembered,true).unique();
+    if(row!=null&&LiveVisibleTargets.directChatTitle(row.label,remembered))
+     return reviewVisibleTarget(tree,remembered,scope,callId,true);
+   }
    String result=reviewVisibleTarget(tree,name,scope,callId,true);
    return "visible_target_not_found".equals(result)?"use_contact_directory":result;
   }finally{tree.recycle();}
  }
+ private String aliasScope="";
+ private final Map<String,String> confirmedChatNames=new LinkedHashMap<>();
+ private void resetAliases(String scope){
+  if(!scope.equals(aliasScope)){confirmedChatNames.clear();aliasScope=scope;}
+ }
+ private String aliasKey(String pkg,String name){return pkg+"|"+LiveVisibleTargets.normalize(name);}
  private List<LiveVisibleTargets.Target> chatChoices=Collections.emptyList();
  private String choiceQuery="",choiceCall="";
  private long choiceSerial=-1;
@@ -614,7 +631,7 @@ public class ScreenLabService extends AccessibilityService {
    try{
     if(!directAllowed(liveId)||!chat.same(LiveVisibleTargets.find(fresh,target,requested,chatOnly).unique()))return "navigation_control_changed";
     boolean clicked=LiveVisibleTargets.click(fresh,target,requested,chat);
-    if(clicked)checkChatWindow(++serial,target,chat.label,liveId,callId,0);
+    if(clicked)checkChatWindow(++serial,target,chat.label,liveId,callId,0,null);
     return clicked?"visible_target_click_requested_not_verified":"navigation_control_changed";
    }finally{fresh.recycle();}
   }
@@ -653,18 +670,23 @@ public class ScreenLabService extends AccessibilityService {
   },40000);
   return chats?(chatChoices.size()==1?"visible_chat_one_choice":"visible_chat_choices"):"visible_target_review_required";
  }
- private void checkChatWindow(long action,String pkg,String title,String scope,String callId,int attempt){
+ private void checkChatWindow(long action,String pkg,String title,String scope,String callId,int attempt,String original){
   h.postDelayed(()->{
    if(action!=serial||!pkg.equals(target)||!directAllowed(scope))return;
    AccessibilityNodeInfo tree=root();
    if(tree!=null)try{
     if(LiveVisibleTargets.openChatHeader(tree,pkg,title)){
+     if(original!=null){
+      resetAliases(scope);
+      if(confirmedChatNames.size()>=20)confirmedChatNames.remove(confirmedChatNames.keySet().iterator().next());
+      confirmedChatNames.put(aliasKey(pkg,original),title);
+     }
      LiveVoiceService.reportNavigationReview(scope,callId,"chat_header_verified");
      android.widget.Toast.makeText(this,"انفتحت المحادثة المطلوبة",android.widget.Toast.LENGTH_SHORT).show();
      return;
     }
    }finally{tree.recycle();}
-   if(attempt<3)checkChatWindow(action,pkg,title,scope,callId,attempt+1);
+   if(attempt<3)checkChatWindow(action,pkg,title,scope,callId,attempt+1,original);
    else android.widget.Toast.makeText(this,"طُلب فتح المحادثة وتعذّر التحقق من عنوانها",android.widget.Toast.LENGTH_SHORT).show();
   },350);
  }
@@ -681,7 +703,7 @@ public class ScreenLabService extends AccessibilityService {
   catch(RuntimeException ignored){}finally{fresh.recycle();}
   planError(id,ok?"طُلب فتح العنصر؛ تحقق من الشاشة.":"تغيّر العنصر أو تعذر فتحه.");
   LiveVoiceService.reportNavigationReview(liveId,callId,ok?"visible_target_click_requested_not_verified":"navigation_control_changed");
-  if(ok&&item.chatTitle)checkChatWindow(id,pkg,item.label,liveId,callId,0);
+  if(ok&&item.chatTitle)checkChatWindow(id,pkg,item.label,liveId,callId,0,requested);
  }
  private void collectScrollable(AccessibilityNodeInfo node,int[] path,List<int[]> out,int[] budget){
   if(budget[0]++>=MAX_NODES||path.length>16||out.size()>1||blocked(node)||!node.isVisibleToUser())return;
