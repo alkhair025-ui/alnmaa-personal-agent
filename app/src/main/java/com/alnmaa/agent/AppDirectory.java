@@ -21,7 +21,7 @@ final class AppDirectory {
  static String knownPackage(String query){
   String n=norm(query);
   if(Arrays.asList("whatsapp","whatsappmessenger","واتساب","وتساب","واتس","وتس","الواتس","الوتس","الواتساب","الوتساب","واتسابمسنجر").contains(n))return "com.whatsapp";
-  if(Arrays.asList("whatsappbusiness","واتساببزنس","وتساببزنس","واتسبيزنس","واتساباعمال","واتسابالاعمال","واتسابللاعمال","whatsappللاعمال","whatsappالاعمال","الواتسابللاعمال").contains(n))return "com.whatsapp.w4b";
+  if(Arrays.asList("whatsappbusiness","واتساببزنس","واتساببيزنس","وتساببزنس","وتساببيزنس","واتسبيزنس","واتساباعمال","واتساعمال","واتساعمال","واتسابالاعمال","واتسالاعمال","واتسابللاعمال","واتسللاعمال","وتسابالاعمال","whatsappللاعمال","whatsappالاعمال","الواتسابللاعمال").contains(n))return "com.whatsapp.w4b";
   if(Arrays.asList("telegram","تلغرام","تيليغرام","تليغرام","تيلغرام","تليجرام").contains(n))return "org.telegram.messenger";
   if(Arrays.asList("youtube","يوتيوب","اليوتيوب").contains(n))return "com.google.android.youtube";
   if(Arrays.asList("chrome","googlechrome","كروم","غوغلكروم","جوجلكروم").contains(n))return "com.android.chrome";

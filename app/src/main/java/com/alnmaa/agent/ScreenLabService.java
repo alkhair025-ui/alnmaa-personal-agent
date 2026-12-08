@@ -75,6 +75,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  void stopSession(){
   forgetDraft();
+  clearAttachment();
   chatChoices=Collections.emptyList();choiceQuery="";choiceCall="";
   h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;planVoice=false;planBusy=false;directNavigation=false;directSessionId="";
   if(wm!=null&&panel!=null)try{wm.removeView(panel);}catch(Exception ignored){}
@@ -263,6 +264,7 @@ public class ScreenLabService extends AccessibilityService {
   * The preference persists; each operation is still bound to a short local scope.
   * Never scan other windows, use coordinates, or change protected settings. */
  private String prepareForeground(String liveId){
+  if(attachmentStage!=0)clearAttachment();
   if(liveId==null||liveId.isEmpty()||!liveId.equals(LiveVoiceService.navigationSessionId()))return "live_session_unavailable";
   if(!LiveControlPreferences.enabled(this))return "global_navigation_disabled";
   KeyguardManager guard=getSystemService(KeyguardManager.class);
@@ -543,6 +545,238 @@ public class ScreenLabService extends AccessibilityService {
   if(empty){LiveVoiceService.reportNavigationReview(scope,callId,"send_composer_cleared_not_delivery_verified");return;}
   if(attempt<5)h.postDelayed(()->verifySendComposer(operation,pkg,header,scope,callId,attempt+1),150);
   else LiveVoiceService.reportNavigationReview(scope,callId,"send_composer_unverified");
+ }
+ // Attachment selection is bound to the original WhatsApp Business chat.
+ // A selection records an exact visible row; no picker row is clicked until
+ // the user explicitly requests Send, as some document pickers send on tap.
+ private int attachmentStage=0; // 1 menu, 2 picker, 3 row named, 4 send in flight
+ private String attachmentScope="",attachmentHeader="",attachmentKind="",attachmentName="";
+ private long attachmentUntil=0,attachmentSerial=0;
+ private void clearAttachment(){
+  attachmentStage=0;attachmentScope="";attachmentHeader="";attachmentKind="";attachmentName="";
+  attachmentUntil=0;attachmentSerial++;
+ }
+ boolean hasAttachment(String scope){
+  return attachmentStage!=0&&LiveAttachmentPolicy.live(scope,attachmentScope,SystemClock.elapsedRealtime(),attachmentUntil)
+   &&directAllowed(scope);
+ }
+ boolean businessForeground(){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
+  try{return LiveAttachmentPolicy.WA.contentEquals(String.valueOf(tree.getPackageName()));}finally{tree.recycle();}
+ }
+ private boolean attachmentConsent(String scope){
+  return hasAttachment(scope)&&target.equals(LiveAttachmentPolicy.WA)&&!planBusy&&!voicePending;
+ }
+ private boolean attachmentSafe(AccessibilityNodeInfo n,AccessibilityNodeInfo tree,String pkg){
+  return n!=null&&n.getWindowId()==tree.getWindowId()&&pkg.contentEquals(String.valueOf(n.getPackageName()))
+   &&n.isVisibleToUser()&&n.isEnabled()&&!blocked(n);
+ }
+ private boolean attachmentLabel(AccessibilityNodeInfo n,String... labels){
+  return LiveAttachmentPolicy.exactLabel(String.valueOf(n.getText()),labels)
+    ||LiveAttachmentPolicy.exactLabel(String.valueOf(n.getContentDescription()),labels);
+ }
+ private AccessibilityNodeInfo attachmentControl(AccessibilityNodeInfo tree,String pkg,String[] ids,String... labels){
+  AccessibilityNodeInfo found=null;
+  for(String id:ids){
+   List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByViewId(pkg+":id/"+id);
+   if(nodes==null)continue;
+   boolean ambiguous=false;
+   for(AccessibilityNodeInfo n:nodes)try{
+    if(!attachmentSafe(n,tree,pkg)||!n.isClickable())continue;
+    if(found==null)found=AccessibilityNodeInfo.obtain(n);
+    else if(!found.equals(n))ambiguous=true;
+   }finally{n.recycle();}
+   if(ambiguous){if(found!=null)found.recycle();return null;}
+  }
+  if(found!=null)return found;
+  for(String label:labels){
+   List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByText(label);
+   if(nodes==null)continue;
+   boolean ambiguous=false;
+   for(AccessibilityNodeInfo n:nodes)try{
+    if(!attachmentSafe(n,tree,pkg)||!attachmentLabel(n,labels))continue;
+    AccessibilityNodeInfo click=attachmentClickableAncestor(n,tree,pkg);
+    if(click==null)continue;
+    if(found==null)found=click;
+    else {if(!found.equals(click))ambiguous=true;click.recycle();}
+   }finally{n.recycle();}
+   if(ambiguous){if(found!=null)found.recycle();return null;}
+  }
+  return found;
+ }
+ private AccessibilityNodeInfo attachmentClickableAncestor(AccessibilityNodeInfo n,AccessibilityNodeInfo tree,String pkg){
+  AccessibilityNodeInfo cur=AccessibilityNodeInfo.obtain(n);
+  for(int depth=0;cur!=null&&depth<=4;depth++){
+   if(!attachmentSafe(cur,tree,pkg)||cur.isScrollable()||cur.getCollectionInfo()!=null){cur.recycle();return null;}
+   if(cur.isClickable())return cur;
+   AccessibilityNodeInfo parent=cur.getParent();cur.recycle();cur=parent;
+  }
+  if(cur!=null)cur.recycle();return null;
+ }
+ String openAttachmentMenu(String scope,String callId){
+  if(hasAttachment(scope))return "attachment_already_active";
+  String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
+  if(!LiveAttachmentPolicy.WA.equals(target)||!directAllowed(scope))return "trial_chat_required";
+  AccessibilityNodeInfo tree=root();if(tree==null)return "attachment_chat_unverified";
+  try(LiveDraftInput.Selection field=LiveDraftInput.select(tree,target)){
+   String header=whatsappHeader(tree,target);
+   if(header.isEmpty()||field.node==null)return "attachment_chat_unverified";
+   AccessibilityNodeInfo button=attachmentControl(tree,target,new String[]{"input_attach_button","attach","attach_button","attachment_button"},"Attach","Attachment","Attach file","إرفاق","المرفقات","إرفاق ملف");
+   if(button==null)return "attachment_control_unavailable";
+   try{
+    if(!button.refresh()||!attachmentSafe(button,tree,target)||!button.isClickable()||!nearComposer(button,field.node)||!directAllowed(scope))return "attachment_control_unavailable";
+    // Revalidate recipient and composer on the foreground window before tap.
+    AccessibilityNodeInfo fresh=root();if(fresh==null)return "attachment_chat_unverified";
+    try{if(!header.equals(whatsappHeader(fresh,target)))return "attachment_chat_unverified";}finally{fresh.recycle();}
+    if(!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return "attachment_click_rejected";
+    attachmentStage=1;attachmentScope=scope;attachmentHeader=header;attachmentUntil=SystemClock.elapsedRealtime()+LiveAttachmentPolicy.TTL;
+    ++attachmentSerial;
+    // Extend only this short, explicitly started workflow; permission remains revocable.
+    until=attachmentUntil;h.removeCallbacks(expiry);h.postDelayed(expiry,LiveAttachmentPolicy.TTL);
+    return "attachment_menu_requested_not_verified";
+   }finally{button.recycle();}
+  }finally{tree.recycle();}
+ }
+ String chooseAttachmentKind(String kind,String scope,String callId){
+  if(!attachmentConsent(scope)||attachmentStage!=1)return "attachment_menu_required";
+  if(!"image".equals(kind)&&!"file".equals(kind))return "attachment_kind_unavailable";
+  AccessibilityNodeInfo tree=root();if(tree==null)return "attachment_menu_required";
+  try{
+   String header=whatsappHeader(tree,target);
+   if(!header.isEmpty()&&!attachmentHeader.equals(header)){clearAttachment();return "attachment_chat_unverified";}
+   AccessibilityNodeInfo button="image".equals(kind)?
+     attachmentControl(tree,target,new String[]{"pickfiletype_gallery_holder","pickfiletype_gallery","gallery"},"Gallery","Photos","المعرض","معرض الصور","الصور"):
+     attachmentControl(tree,target,new String[]{"pickfiletype_document_holder","pickfiletype_document","document"},"Document","Documents","مستند","المستندات","ملف","الملفات");
+   if(button==null)return "attachment_control_unavailable";
+   try{
+    if(!button.refresh()||!attachmentSafe(button,tree,target)||!button.isClickable()||!attachmentConsent(scope))return "attachment_control_unavailable";
+    if(!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))return "attachment_click_rejected";
+    attachmentKind=kind;attachmentStage=2;
+    return "attachment_picker_requested_not_verified";
+   }finally{button.recycle();}
+  }finally{tree.recycle();}
+ }
+ private boolean visibleResource(AccessibilityNodeInfo tree,String pkg,String id){
+  List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByViewId(pkg+":id/"+id);
+  if(nodes==null)return false;
+  boolean present=false;for(AccessibilityNodeInfo n:nodes)try{if(attachmentSafe(n,tree,pkg))present=true;}finally{n.recycle();}
+  return present;
+ }
+ private boolean attachmentPicker(AccessibilityNodeInfo tree,String pkg){
+  if(!LiveAttachmentPolicy.pickerPackage(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return false;
+  if(!LiveAttachmentPolicy.WA.equals(pkg))return true; // narrow system file/photo picker packages only after explicit menu tap
+  // No file-row click on a conversation screen. Require known picker structure.
+  if(!whatsappHeader(tree,pkg).isEmpty())return false;
+  for(String id:new String[]{"document_picker_list","documents_list","file_list","media_picker_grid","gallery_grid","media_grid","gallery_list","recycler_view","document_picker_recycler_view","album_list"}){
+   if(visibleResource(tree,pkg,id))return true;
+  }
+  // Some WhatsApp builds expose the picker heading but not its collection ID.
+  return exactVisible(tree,pkg,"Gallery","Photos","Documents","Document","Select documents","Select photos","المعرض","الصور","المستندات","اختر المستندات","اختيار الصور");
+ }
+ private boolean exactVisible(AccessibilityNodeInfo tree,String pkg,String... labels){
+  for(String label:labels){
+   List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByText(label);
+   if(nodes==null)continue;
+   boolean found=false;for(AccessibilityNodeInfo n:nodes)try{if(attachmentSafe(n,tree,pkg)&&attachmentLabel(n,labels))found=true;}finally{n.recycle();}
+   if(found)return true;
+  }
+  return false;
+ }
+ private static final class AttachmentRow implements AutoCloseable {
+  AccessibilityNodeInfo node;String name="";boolean ambiguous=false,incomplete=false;
+  @Override public void close(){if(node!=null)node.recycle();node=null;}
+ }
+ private void scanAttachmentRows(AccessibilityNodeInfo n,AccessibilityNodeInfo tree,String pkg,String requested,AttachmentRow out,int[] budget,int depth){
+  if(out.ambiguous||out.incomplete)return;
+  if(++budget[0]>900||depth>28){out.incomplete=true;return;}
+  if(!attachmentSafe(n,tree,pkg))return;
+  for(CharSequence label:new CharSequence[]{n.getText(),n.getContentDescription()}){
+   if(label==null)continue;
+   String name=label.toString().trim();
+   if(!LiveAttachmentPolicy.matchesName(requested,name))continue;
+   AccessibilityNodeInfo row=attachmentClickableAncestor(n,tree,pkg);
+   if(row==null)continue;
+   if(out.node==null){out.node=row;out.name=name;}
+   else{if(!out.node.equals(row)||!out.name.equals(name))out.ambiguous=true;row.recycle();}
+  }
+  for(int i=0;i<n.getChildCount()&&!out.ambiguous&&!out.incomplete;i++){
+   AccessibilityNodeInfo child=n.getChild(i);if(child!=null)try{scanAttachmentRows(child,tree,pkg,requested,out,budget,depth+1);}finally{child.recycle();}
+  }
+ }
+ private AttachmentRow findAttachmentRow(AccessibilityNodeInfo tree,String pkg,String requested){
+  AttachmentRow out=new AttachmentRow();
+  scanAttachmentRows(tree,tree,pkg,requested,out,new int[]{0},0);return out;
+ }
+ String selectAttachment(String requested,String scope,String callId){
+  if(!attachmentConsent(scope)||(attachmentStage!=2&&attachmentStage!=3))return "attachment_picker_required";
+  if(!LiveAttachmentPolicy.validName(requested))return "attachment_name_required";
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "attachment_picker_required";
+  String pkg=String.valueOf(tree.getPackageName());
+  try{
+   if(!attachmentPicker(tree,pkg))return "attachment_picker_unverified";
+   try(AttachmentRow row=findAttachmentRow(tree,pkg,requested)){
+    if(row.ambiguous||row.incomplete)return "attachment_name_ambiguous";
+    if(row.node==null)return "attachment_name_not_visible";
+    attachmentName=row.name;attachmentStage=3;
+    return "attachment_selected_not_sent";
+   }
+  }finally{tree.recycle();}
+ }
+ String cancelAttachment(String scope){
+  if(!hasAttachment(scope))return "attachment_picker_required";
+  clearAttachment();return "attachment_cancelled";
+ }
+ String sendSelectedAttachment(String requested,String scope,String callId){
+  if(!attachmentConsent(scope)||(attachmentStage!=2&&attachmentStage!=3))return "attachment_picker_required";
+  if(requested!=null&&!requested.trim().isEmpty()){
+   String picked=selectAttachment(requested,scope,callId);
+   if(!"attachment_selected_not_sent".equals(picked))return picked;
+  }
+  if(attachmentStage!=3||attachmentName.isEmpty())return "attachment_name_required";
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "attachment_picker_unverified";
+  String pkg=String.valueOf(tree.getPackageName()),name=attachmentName,header=attachmentHeader;
+  try{
+   if(!attachmentPicker(tree,pkg))return "attachment_picker_unverified";
+   try(AttachmentRow row=findAttachmentRow(tree,pkg,name)){
+    if(row.ambiguous||row.incomplete||row.node==null||!name.equals(row.name))return "attachment_name_not_visible";
+    if(!row.node.refresh()||!attachmentSafe(row.node,tree,pkg)||!row.node.isClickable()||!attachmentConsent(scope))return "attachment_selection_changed";
+    long operation=++attachmentSerial;attachmentStage=4;
+    // Exactly one row click, only on the user's explicit send command.
+    if(!row.node.performAction(AccessibilityNodeInfo.ACTION_CLICK)){clearAttachment();return "attachment_click_rejected";}
+    h.postDelayed(()->finishAttachmentSelection(operation,scope,callId,name,header,0),160);
+    return "attachment_send_pending";
+   }
+  }finally{tree.recycle();}
+ }
+ private void finishAttachmentSelection(long operation,String scope,String callId,String name,String header,int attempt){
+  if(operation!=attachmentSerial||attachmentStage!=4||!attachmentConsent(scope))return;
+  AccessibilityNodeInfo tree=getRootInActiveWindow();
+  if(tree!=null)try{
+   String pkg=String.valueOf(tree.getPackageName());
+   if(LiveAttachmentPolicy.WA.equals(pkg)&&attachmentSafe(tree,tree,pkg)){
+    String current=whatsappHeader(tree,pkg);
+    if(!current.isEmpty()){
+     // The picker can return directly after a send. Do not click the ordinary
+     // composer send button, and do not claim that delivery was verified.
+     String result=current.equals(header)?"attachment_returned_to_chat_unverified":"attachment_chat_unverified";
+     clearAttachment();LiveVoiceService.reportNavigationReview(scope,callId,result);return;
+    }
+    // Preview/confirmation must expose BOTH the exact recipient and exact file.
+    // Unknown preview layouts, unlabeled thumbnails, or absent recipient stop.
+    if(exactVisible(tree,pkg,header)&&exactVisible(tree,pkg,name)){
+     AccessibilityNodeInfo send=attachmentControl(tree,pkg,new String[]{"send","send_button","send_message_btn","media_preview_send_button"},"Send","Send message","إرسال","ارسال","إرسال الملف","إرسال الصورة");
+     if(send!=null)try{
+      if(send.refresh()&&attachmentSafe(send,tree,pkg)&&send.isClickable()&&attachmentConsent(scope)){
+       clearAttachment();
+       String result=send.performAction(AccessibilityNodeInfo.ACTION_CLICK)?"attachment_send_requested_not_verified":"attachment_click_rejected";
+       LiveVoiceService.reportNavigationReview(scope,callId,result);return;
+      }
+     }finally{send.recycle();}
+    }
+   }
+  }finally{tree.recycle();}
+  if(attempt<9){h.postDelayed(()->finishAttachmentSelection(operation,scope,callId,name,header,attempt+1),180);return;}
+  clearAttachment();LiveVoiceService.reportNavigationReview(scope,callId,"attachment_preview_unverified");
  }
  String openCurrentTelegramSaved(String scope,String id){
   String prep=prepareForeground(scope);

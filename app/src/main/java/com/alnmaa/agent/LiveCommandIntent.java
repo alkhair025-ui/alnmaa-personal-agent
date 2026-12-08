@@ -11,7 +11,7 @@ final class LiveCommandIntent {
  private static final Pattern DIRECT=Pattern.compile("^"+PREFIX+SEND+"(?:له|لها|لي)?\\s+(?:رسالة|رساله|مسج|message)(?=\\s|[:：،,]|$)(\\s*[:：]\\s*|\\s*[،,]\\s*|\\s+)?(.*)$",Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE|Pattern.DOTALL);
  private static final Pattern TEXT_MARKER=Pattern.compile("^(?:نصها|محتواها|text)\\s*[:：،,]?\\s+",Pattern.CASE_INSENSITIVE);
  private static final Set<String> CURRENT=new HashSet<>(Arrays.asList(
-  "ابعته","ابعتها","ابعت الرساله","ابعثها","ابعث الرساله","ارسلها","ارسله","ارسل الرساله","اضغط ارسال","اضغط زر الارسال","اضغط علي زر الارسال","اضغط علي زر ارسال","اضغط علي الارسال","اضغط علي ارسال","اكبس ارسال","اكبس زر الارسال","اكبس علي زر الارسال","ابعت","ابعث","ارسل","بعت","ارسل الرساله المكتوبه","send","send it","send the message"));
+  "ابعته","ابعتها","ابعت الرساله","ابعثها","ابعث الرساله","ارسلها","ارسله","ارسل الرساله","اضغط ارسال","اضغط زر الارسال","اضغط علي زر الارسال","اضغط علي زر ارسال","اضغط علي الارسال","اضغط علي ارسال","اكبس ارسال","اكبس زر الارسال","اكبس علي زر الارسال","ابعت","ابعث","ارسل","بعت","ارسل الرساله المكتوبه","send","send it","send the message","ابعتلي ياها","ابعتله ياها","ابعتلها ياها","ابعتا","ابعتهاله","ارسللي ياها","بعتها","ارسل","دزها"));
  static String norm(String s){
   if(s==null)return "";
   return Normalizer.normalize(s,Normalizer.Form.NFD).replaceAll("\\p{M}+","")
@@ -39,9 +39,9 @@ final class LiveCommandIntent {
   return text.length()>1000?"":text;
  }
  static boolean actionLike(String raw){
-  if(sendRequest(raw))return true;
+  if(sendRequest(raw)||LiveFastCommand.parse(raw)!=null)return true;
   String n=norm(raw).replaceFirst("^(?:لو سمحت |ممكن |طيب )+","");
-  return n.matches("^(?:افتح|فتح|ادخل|دخل|اطلع|ارجع|روح|اكتب|كتب|جهز|حط|ضيف|اضف|زيد|اضغط|اكبس|سكر|وقف|شغل|امسح|احذف|ابعت|ابعث|ارسل|بعت|open|write|type|append|click|go back|send|scroll)(?:\\s.*)?$");
+  return n.matches("^(?:افتح|افتحلي|فتح|ادخل|ادخللي|دخل|فوت|فوتلي|اطلع|ارجع|روح|اكتب|اكتبلي|اكتبله|كتب|جهز|جهزلي|حط|حطلي|ضيف|ضيفلي|اضف|زيد|كمل|اضغط|اكبس|حدد|اختار|اختر|سكر|وقف|شغل|امسح|احذف|ابعت|ابعث|ارسل|بعت|open|write|type|append|click|go back|send|scroll|select|choose)(?:\\s.*)?$");
  }
  static boolean noSpeechForTool(String name){
   return !Arrays.asList("get_device_time","get_media_volume","get_battery_status","recent_action_receipts","recipient_review_status","inspect_current_screen").contains(name);
