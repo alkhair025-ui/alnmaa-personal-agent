@@ -258,16 +258,21 @@ public final class LiveVoiceService extends Service {
   main.post(()->{if(audioCurrent(e,generation))retry(e,message);});
  }
  private volatile int serverInterruptions=0,completedTurns=0;
- private boolean headsetPlayback(){
-  if(stableVoice)return false;
+ // Positive IDs are used only for verified wired/USB personal audio routes.
+ private int privateHeadsetRouteId(){
+  if(stableVoice)return -1;
   synchronized(outputLock){
    try{
-    AudioTrack p=player;if(p==null||p.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING||SystemClock.elapsedRealtime()>=speakerPlaybackEnd)return false;
-    AudioDeviceInfo route=p.getRoutedDevice();if(route==null||!route.isSink())return false;
-    int type=route.getType();return type==AudioDeviceInfo.TYPE_WIRED_HEADSET||type==AudioDeviceInfo.TYPE_WIRED_HEADPHONES||type==AudioDeviceInfo.TYPE_USB_HEADSET;
-   }catch(RuntimeException ignored){return false;}
+    AudioTrack p=player;
+    if(p==null||p.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING)return -1;
+    AudioDeviceInfo route=p.getRoutedDevice();if(route==null||!route.isSink())return -1;
+    int type=route.getType();
+    if(type==AudioDeviceInfo.TYPE_WIRED_HEADSET||type==AudioDeviceInfo.TYPE_WIRED_HEADPHONES||type==AudioDeviceInfo.TYPE_USB_HEADSET)return route.getId();
+   }catch(RuntimeException ignored){}
+   return -1;
   }
  }
+ private boolean headsetPlayback(){return capturePlaybackBlocked()&&privateHeadsetRouteId()>0;}
  private boolean overlapAllowed(){boolean headset=headsetPlayback();return bargeIn.canOverlap(headset,pendingSequence!=null,headset);}
  // Capture cares about hardware output, not PCM merely waiting in the queue.
  // Taking outputLock serializes this snapshot with AudioTrack.write/play and flush.
@@ -873,6 +878,7 @@ public final class LiveVoiceService extends Service {
      if(V3DialogueRelease.completedReply(typedTurnInput,transcript.toString(),LiveFastCommand.completionClaim(heldReplyText.toString())))authorizeConversation();
      else {discardHeldReply();turnGate.completeQuiet(SystemClock.elapsedRealtime());}
     }
+    if(!textOnly)playback.finishTurn();
     if(quietActionTurn)turnGate.completeQuiet(SystemClock.elapsedRealtime());
     if(!textOnly&&!server.optBoolean("interrupted")&&transcript.length()>0)rememberChatQuestion(transcript.toString());
     qaTrace.finish();bargeIn.completed(server.optBoolean("interrupted"),transcript.length()>0||!typedTurnInput.isEmpty());turnActionAttempted=false;transcriptTruncated=false;localSendHandled=false;resetQuiet();
@@ -1668,9 +1674,7 @@ public final class LiveVoiceService extends Service {
      try{
       boolean taskBeforeRead=pendingSequence!=null;
       boolean playbackBeforeRead=capturePlaybackBlocked();
-      boolean guardedBeforeRead=taskBeforeRead||playbackBeforeRead;
-      boolean overlapBeforeRead=guardedBeforeRead&&overlapAllowed();
-      boolean blockedBeforeRead=guardedBeforeRead&&!overlapBeforeRead;
+      int routeBeforeRead=privateHeadsetRouteId();
       int n=mic.read(buffer,0,buffer.length);
       if(!audioCurrent(e,generation))break;
       if(n<0){audioFailure(e,generation,"تعذر قراءة الميكروفون (رمز "+n+").");break;}
@@ -1690,10 +1694,9 @@ public final class LiveVoiceService extends Service {
        if(!audioCurrent(e,generation))break;
        boolean taskNow=pendingSequence!=null;
        boolean playbackNow=capturePlaybackBlocked();
-       boolean guardedNow=taskNow||playbackNow;
-       boolean overlapNow=guardedNow&&overlapAllowed();
-       boolean blocked=blockedBeforeRead||(guardedNow&&!overlapNow)||(overlapBeforeRead&&!overlapNow);
-       if(!blocked&&(overlapBeforeRead||overlapNow))bargeIn.overlappingCapture();
+       V3BargeIn.Capture decision=bargeIn.captureDecision(playbackBeforeRead,playbackNow,taskBeforeRead,taskNow,routeBeforeRead,privateHeadsetRouteId());
+       boolean blocked=decision==V3BargeIn.Capture.BLOCK;
+       if(decision==V3BargeIn.Capture.OVERLAP)bargeIn.overlappingCapture();
        qaTrace.frame(SystemClock.elapsedRealtime(),micLevel,blocked);
        audioMetrics.captured(n,blocked,micLevel,taskBeforeRead||taskNow,playbackBeforeRead||playbackNow);
        // Let server VAD detect even quiet speech; never feed echo or synthetic silence.
@@ -1727,8 +1730,8 @@ public final class LiveVoiceService extends Service {
       if(needsBuffer||speaker.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING){
        int bufferMs=jitter.targetMs();playbackTargetMs=bufferMs;
        long started=SystemClock.elapsedRealtime(),deadline=started+bufferMs;
-       while(playback.current(chunk)&&audioCurrent(e,generation)&&
-          chunk.pcm.length+playback.sizeBytes()<bufferMs*48&&SystemClock.elapsedRealtime()<deadline)Thread.sleep(8);
+       while(audioCurrent(e,generation)&&playback.needsStartupBuffer(chunk,bufferMs*48)&&
+          SystemClock.elapsedRealtime()<deadline)Thread.sleep(8);
         audioMetrics.bufferWait(SystemClock.elapsedRealtime()-started);
       }
       int off=0;

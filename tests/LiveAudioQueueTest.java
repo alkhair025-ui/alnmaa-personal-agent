@@ -14,6 +14,14 @@ public final class LiveAudioQueueTest {
   require(!q.offer(a));require(q.sizeBytes()==LiveAudioQueue.MAX_BYTES);
   q.reset();require(q.sizeBytes()==0);
   require(q.offer(a));require(q.take(5).pcm==a);
+  q.reset();require(q.offer(a));LiveAudioQueue.Chunk shortReply=q.take(5);
+  require(q.needsStartupBuffer(shortReply,11520));
+  q.finishTurn();require(!q.needsStartupBuffer(shortReply,11520));
+  require(q.offer(b));LiveAudioQueue.Chunk next=q.take(5);
+  require(q.needsStartupBuffer(next,11520));
+  require(q.offer(new byte[11520]));require(!q.needsStartupBuffer(next,11520));
+  q.reset();require(!q.needsStartupBuffer(next,11520));
+  require(q.offer(a));require(q.needsStartupBuffer(q.take(5),11520));
   System.out.println("LiveAudioQueue tests passed");
  }
 }
