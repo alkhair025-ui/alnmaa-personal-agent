@@ -903,6 +903,20 @@ public class ScreenLabService extends AccessibilityService {
  }
  private boolean isWhatsApp(String pkg){return "com.whatsapp".equals(pkg)||"com.whatsapp.w4b".equals(pkg);}
  /** Read fresh local evidence; never substitute a click or a model claim. */
+ String executionScreen(){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "unavailable";
+  try{
+   String pkg=String.valueOf(tree.getPackageName());
+   if(!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return "unavailable";
+   if(!LiveWhatsAppSequence.PACKAGE.equals(pkg))return "other_authorized_app";
+   if(!whatsappHeader(tree,pkg).isEmpty())return "whatsapp_business_chat";
+   for(String tab:new String[]{"chats","updates","calls","tools"}){
+    AccessibilityNodeInfo node=tabNode(tree,pkg,tab);if(node==null)continue;
+    try{if(tabSelected(node))return "whatsapp_business_"+tab;}finally{node.recycle();}
+   }
+   return "whatsapp_business";
+  }finally{tree.recycle();}
+ }
  boolean sequenceScreenVerified(String action,String value){
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
   try{

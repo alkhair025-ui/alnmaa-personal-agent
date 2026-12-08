@@ -44,6 +44,6 @@ final class LiveCommandIntent {
   return n.matches("^(?:افتح|افتحلي|فتح|ادخل|ادخللي|دخل|فوت|فوتلي|اطلع|ارجع|روح|اكتب|اكتبلي|اكتبله|كتب|جهز|جهزلي|حط|حطلي|ضيف|ضيفلي|اضف|زيد|كمل|اضغط|اكبس|حدد|اختار|اختر|سكر|وقف|شغل|امسح|احذف|ابعت|ابعث|ارسل|بعت|open|write|type|append|click|go back|send|scroll|select|choose)(?:\\s.*)?$");
  }
  static boolean noSpeechForTool(String name){
-  return !Arrays.asList("get_device_time","get_media_volume","get_battery_status","recent_action_receipts","recipient_review_status","inspect_current_screen").contains(name);
+  return !Arrays.asList("get_device_time","get_media_volume","get_battery_status","recent_action_receipts","recipient_review_status","inspect_current_screen","get_execution_context").contains(name);
  }
 }

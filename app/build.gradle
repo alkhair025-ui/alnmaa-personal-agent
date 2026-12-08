@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'com.alnmaa.agent'; compileSdk 35
- defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 64; versionName '2.2.24-gemini-semantics-qa' }
+ defaultConfig { applicationId 'com.alnmaa.agent'; minSdk 26; targetSdk 35; versionCode 65; versionName '2.2.25-linked-context-qa' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -78,7 +78,7 @@ tasks.register('liveCommandIntentTest', JavaExec) {
     mainClass = 'com.alnmaa.agent.LiveCommandIntentTest'
 }
 tasks.register('compileLiveCommandIntentTest', JavaCompile) {
-    source = files('src/main/java/com/alnmaa/agent/LiveCommandIntent.java', 'src/main/java/com/alnmaa/agent/LiveFastCommand.java', 'src/main/java/com/alnmaa/agent/LiveAttachmentPolicy.java', 'src/main/java/com/alnmaa/agent/LiveDirectNavigation.java', '../tests/LiveCommandIntentTest.java', '../tests/LiveFastCommandTest.java', 'src/main/java/com/alnmaa/agent/LiveSemanticRouting.java', '../tests/LiveSemanticRoutingTest.java', 'src/main/java/com/alnmaa/agent/LiveWhatsAppSequence.java', '../tests/LiveWhatsAppSequenceTest.java')
+    source = files('src/main/java/com/alnmaa/agent/LiveCommandIntent.java', 'src/main/java/com/alnmaa/agent/LiveFastCommand.java', 'src/main/java/com/alnmaa/agent/LiveAttachmentPolicy.java', 'src/main/java/com/alnmaa/agent/LiveDirectNavigation.java', '../tests/LiveCommandIntentTest.java', '../tests/LiveFastCommandTest.java', 'src/main/java/com/alnmaa/agent/LiveSemanticRouting.java', '../tests/LiveSemanticRoutingTest.java', 'src/main/java/com/alnmaa/agent/LiveWhatsAppSequence.java', '../tests/LiveWhatsAppSequenceTest.java', 'src/main/java/com/alnmaa/agent/LiveInputEvidence.java', '../tests/LiveInputEvidenceTest.java', 'src/main/java/com/alnmaa/agent/LiveExecutionMemory.java', '../tests/LiveExecutionMemoryTest.java')
     classpath = files()
     destinationDirectory = layout.buildDirectory.dir('live-command-test')
     options.release = 17
@@ -107,3 +107,18 @@ tasks.register('liveWhatsAppSequenceTest', JavaExec) {
     mainClass = 'com.alnmaa.agent.LiveWhatsAppSequenceTest'
 }
 tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveWhatsAppSequenceTest' }
+
+
+tasks.register('liveInputEvidenceTest', JavaExec) {
+    dependsOn 'compileLiveCommandIntentTest'
+    classpath = files(layout.buildDirectory.dir('live-command-test'))
+    mainClass = 'com.alnmaa.agent.LiveInputEvidenceTest'
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveInputEvidenceTest' }
+
+ tasks.register('liveExecutionMemoryTest', JavaExec) {
+    dependsOn 'compileLiveCommandIntentTest'
+    classpath = files(layout.buildDirectory.dir('live-command-test'))
+    mainClass = 'com.alnmaa.agent.LiveExecutionMemoryTest'
+ }
+ tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn 'liveExecutionMemoryTest' }
