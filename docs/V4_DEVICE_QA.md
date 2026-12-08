@@ -45,3 +45,6 @@ For each request record actual dispatch, confirmed screen result, user-visible i
 
 ## 4.0.1 focused regression set
 Run Q1, Q2/Q3, Q4/Q5, Q7, Q8/Q9 and Q10 before the app-to-page tests above. Compare the same wording and app state with 4.0.0. Record command recognition, actual dispatch, observed goal result, end-to-dispatch and end-to-verified latency separately. For a missed goal, distinguish unsupported app, label mismatch, missing accessibility evidence and planner unavailable. A spoken completion claim is never sufficient evidence. No new voice recognition or AEC implementation in this release; do not infer improved acoustic accuracy from a new version number.
+
+## Future Stage 6A fast-path regression (not in 4.0.1)
+Compare exact positive tab, back, home and vertical-scroll requests in voice and typed Live. Check the actual screen and `v4_fast_navigation` receipt; a simple explicit command should not require a model tool round trip. Compare the end-to-dispatch timing to 4.0.1 rather than assuming speedup. Questions, bare tab names, compound instructions and text-only mode must not gain local navigation. Test interruption during a pending tab transition. Do not use the conversation-only speaker AEC trial for action tests.

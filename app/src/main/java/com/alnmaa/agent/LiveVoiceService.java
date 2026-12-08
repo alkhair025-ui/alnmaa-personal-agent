@@ -353,7 +353,7 @@ public final class LiveVoiceService extends Service {
   return service!=null&&service.active&&service.ready&&!service.textOnly&&service.unlocked()?service.liveControlId():"";
  }
  private static void revokeNavigation(){
-  LiveVoiceService service=instance;if(service!=null)service.cancelAppGoal();
+  LiveVoiceService service=instance;if(service!=null){service.cancelAppGoal();service.cancelFastNavigation();}
   ScreenLabService lab=ScreenLabService.active;
   if(lab!=null)lab.revokeDirectNavigation();
  }
@@ -389,7 +389,7 @@ public final class LiveVoiceService extends Service {
   if(pendingSequence!=null){publish("هناك مهمة قيد التحقق؛ يمكنك إيقاف الجلسة لإلغائها.");return false;}
   if(!textOnly&&speakerGuardActive()){publish("انتظر اكتمال الدور الصوتي قبل إرسال النص.");return false;}
   try{
-   cancelAppGoal();ScreenLabService goalLab=ScreenLabService.active;if(goalLab!=null)goalLab.cancelOpenGoal(null);
+   cancelAppGoal();cancelFastNavigation();ScreenLabService goalLab=ScreenLabService.active;if(goalLab!=null)goalLab.cancelOpenGoal(null);
    qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
    // Explicit, uniquely resolved typed app launches need no remote plan.
     if(tryExplicitAppLaunch(V4RequestInput.capture(text,"",textOnly,true,false,false,false),true))return true;
@@ -558,7 +558,7 @@ public final class LiveVoiceService extends Service {
   if(scope==null||!scope.equals(navigationSessionId())||callId==null)return;
   LiveActionHistory.Receipt old=actionHistory.find(callId);
   if(old==null)return;
-  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name)||"v4_app_goal".equals(old.name))&&
+  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name)||"v4_app_goal".equals(old.name)||"v4_fast_navigation".equals(old.name))&&
     Arrays.asList("v4_goal_pending",V4NavigationPilot.PENDING,"visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified",V4ChatPilot.PENDING,"navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
   boolean draft="live_write_draft".equals(old.name)&&"draft_hint_review_required".equals(old.result);
   boolean sent=("send_written_draft".equals(old.name)||"send_current_draft".equals(old.name))&&Arrays.asList("send_requested_not_verified","send_button_waiting").contains(old.result);
@@ -570,7 +570,10 @@ public final class LiveVoiceService extends Service {
    if(current!=null&&current.active){
     SequenceRun run=current.pendingSequence;
     if(run==null||!callId.equals(run.childId)){current.executionMemory.receipt(callId,result);current.personalExecutionMemory.receipt(callId,result);}
-    current.qaTrace.result(callId,result);current.publish(actionHistory.latestLabel());
+    current.qaTrace.result(callId,result);
+    FastNavigationRun fast=current.pendingFastNavigation;
+    if(fast!=null&&fast.id.equals(callId))current.finishFastNavigation(fast,result);
+    else current.publish(actionHistory.latestLabel());
    }
   }
  }
@@ -849,14 +852,14 @@ public final class LiveVoiceService extends Service {
    }
    JSONObject server=msg.optJSONObject("serverContent");
    if(server!=null){
-    if(server.optBoolean("interrupted")){cancelAppGoal();if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);chatReference.clear();bargeIn.serverInterrupted();cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
+    if(server.optBoolean("interrupted")){cancelAppGoal();cancelFastNavigation();if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);chatReference.clear();bargeIn.serverInterrupted();cancelSequence();qaTrace.interrupted();transcript.setLength(0);transcriptTruncated=false;turnActionAttempted=false;localSendHandled=false;resetQuiet();serverInterruptions++;interruptPlayback();turnGate.complete(SystemClock.elapsedRealtime());conversation.finish();newOutput=true;}
     JSONObject in=server.optJSONObject("inputTranscription");
     if(in!=null&&!textOnly){
      String t=in.optString("text","");
      if(!t.isEmpty()){inputTranscriptions++;if(!t.trim().isEmpty()){staleTools.freshInput();lastTranscriptAt=SystemClock.elapsedRealtime();}}
      String previous=transcript.toString(),delta=t;
      if(in.optBoolean("finished")&&previous.length()>=12&&t.length()>=previous.length()&&t.startsWith(previous))delta=t.substring(previous.length());
-     if(!delta.trim().isEmpty()){cancelAppGoal();if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);}
+     if(!delta.trim().isEmpty()){cancelAppGoal();cancelFastNavigation();if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);}
      if(transcript.length()+delta.length()<=1200){transcript.append(delta);lastUserText=transcript.toString();if(!delta.isEmpty())conversation.append(true,delta);}else transcriptTruncated=true;
       // Partial text must not silence a normal conversation.
       boolean finalInput=in.optBoolean("finished");if(finalInput)inputClosed=true;
@@ -1412,7 +1415,7 @@ public final class LiveVoiceService extends Service {
     String skipped="explicit_command_required";actionHistory.finish(id,skipped);
     replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result",skipped).put("silent_action",true)));continue;
    }
-   if((handled||turnActionAttempted||pendingSequence!=null||pendingAppGoal!=null)&&!readOnly){
+   if((handled||turnActionAttempted||pendingSequence!=null||pendingAppGoal!=null||pendingFastNavigation!=null)&&!readOnly){
     String skipped="not_executed_parallel_step";
     actionHistory.finish(id,skipped);
     replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result",skipped)));
@@ -1691,14 +1694,16 @@ public final class LiveVoiceService extends Service {
   * accessibility grant. Voice is eligible only on a closed, unquarantined
   * current transcript; the remaining semantic commands still use Gemini. */
  private boolean tryExplicitAppLaunch(V4RequestInput request,boolean closed){
-  if(request==null||!request.ready()||turnActionAttempted||localSendHandled||pendingSequence!=null)return false;
+  if(request==null||!request.ready()||turnActionAttempted||localSendHandled||pendingSequence!=null||pendingFastNavigation!=null||pendingAppGoal!=null)return false;
   boolean typed=request.source==V4RequestInput.Source.TYPED;
   if(!typed&&request.source!=V4RequestInput.Source.VOICE)return false;
   if(typed&&!textOnly&&(!currentUtterance().trim().isEmpty()||deferredCalls!=null||utteranceActive))return false;
-  if(!typed&&(textOnly||!typedTurnInput.isEmpty()||!inputClosed||!bargeIn.permitsVoiceAction()))return false;
+  if(!typed&&(textOnly||speakerAecRequested||!typedTurnInput.isEmpty()||!inputClosed||!bargeIn.permitsVoiceAction()))return false;
   if(closed&&!textOnly){
    V4AppGoalRequest goal=V4AppGoalRequest.parse(request.text);
    if(goal!=null)return tryAppGoal(request,goal,typed);
+   V4FastNavigation navigation=V4FastNavigation.parse(request,closed,true);
+   if(navigation!=null&&tryFastNavigation(request,navigation,typed))return true;
   }
   String query=request.launchQuery(closed);
   if(query.isEmpty())return false;
@@ -1719,6 +1724,82 @@ public final class LiveVoiceService extends Service {
    main.postDelayed(()->verifyLocalLaunch(e,id,entry.pkg,0),350);
   }
   return true;
+ }
+ private FastNavigationRun pendingFastNavigation;
+ private static final class FastNavigationRun {
+  final String id,scope,pkg,priorChat;
+  final V4FastNavigation request;
+  final ScreenLabService lab;
+  FastNavigationRun(String id,String scope,String pkg,String priorChat,V4FastNavigation request,ScreenLabService lab){
+   this.id=id;this.scope=scope;this.pkg=pkg;this.priorChat=priorChat;this.request=request;this.lab=lab;
+  }
+ }
+ private boolean tryFastNavigation(V4RequestInput input,V4FastNavigation request,boolean typed){
+  ScreenLabService lab=ScreenLabService.active;String scope=navigationSessionId();
+  if(lab==null||scope.isEmpty()||lab.hasAttachment(scope))return false;
+  String pkg=lab.foregroundNavigationPackage();
+  if(!request.eligible(pkg))return false;
+  String id=UUID.randomUUID().toString();
+  if(!actionHistory.reserve(id,"v4_fast_navigation"))return false;
+  String priorChat="back".equals(request.operation)&&V3LegacyPlan.whatsapp(pkg)?lab.v3ChatTitle(pkg):"";
+  FastNavigationRun run=new FastNavigationRun(id,scope,pkg,priorChat,request,lab);
+  if(typed){
+   lastUserText=input.text;lastAssistantText="";conversation.message(true,input.text);
+  }else{
+   quietAction();localSendHandled=true;turnActionAttempted=true;
+  }
+  qaTrace.start(id,"v4_fast_navigation",SystemClock.elapsedRealtime());
+  pendingFastNavigation=run;
+  String result;
+  try{result=lab.fastNavigate(request,pkg,scope,id);}catch(RuntimeException ex){result="outcome_unknown_do_not_retry";}
+  actionHistory.finish(id,result);qaTrace.result(id,result);
+  if(archive!=null)archive.record(typed?"typed_local_navigation":"voice_local_navigation",request.operation+" | "+result);
+  if(Arrays.asList("tab_switch_pending","tab_click_requested_not_verified",V4NavigationPilot.PENDING).contains(result)){
+   // Existing adapters post their actual observation. Limit ownership even
+   // if an Android callback is lost; never dispatch another action on timeout.
+   main.postDelayed(()->{if(pendingFastNavigation==run){
+    run.lab.cancelFastNavigation(run.scope,run.id);
+    finishFastNavigation(run,"v4_goal_stopped_navigation_unverified");
+   }},5000);
+   publish(actionHistory.latestLabel());
+  }else if("back".equals(request.operation)&&!priorChat.isEmpty()&&
+    Arrays.asList("navigation_back_requested_not_verified","visible_target_click_requested_not_verified").contains(result)){
+   main.postDelayed(()->verifyFastBack(run,0),130);publish(actionHistory.latestLabel());
+  }else finishFastNavigation(run,result);
+  if(typed)qaTrace.finish();
+  return true;
+ }
+ private void verifyFastBack(FastNavigationRun run,int attempt){
+  if(pendingFastNavigation!=run)return;
+  if(!run.scope.equals(navigationSessionId())||ScreenLabService.active!=run.lab){
+   finishFastNavigation(run,"v4_goal_stopped_navigation_unverified");return;
+  }
+  boolean verified=false;
+  try{verified=run.lab.sequenceScreenVerified(run.pkg,"tab","chats");}catch(RuntimeException ignored){}
+  if(verified){finishFastNavigation(run,"v3_chat_list_verified");return;}
+  if(attempt<9){main.postDelayed(()->verifyFastBack(run,attempt+1),130);return;}
+  finishFastNavigation(run,"v4_goal_stopped_navigation_unverified");
+ }
+ private void finishFastNavigation(FastNavigationRun run,String result){
+  if(pendingFastNavigation!=run)return;
+  pendingFastNavigation=null;
+  run.lab.finishFastNavigation(run.scope,run.id);
+  if(("tab_verified".equals(result)||"v3_chat_list_verified".equals(result))&&
+     V3LegacyPlan.whatsapp(run.pkg)&&run.scope.equals(navigationSessionId())&&ScreenLabService.active==run.lab){
+   String tab="tab".equals(run.request.operation)?run.request.value:"chats";
+   try{
+    if(run.lab.sequenceScreenVerified(run.pkg,"tab",tab))memoryFor(run.pkg).verifiedExit();
+    else result="v4_goal_stopped_navigation_unverified";
+   }catch(RuntimeException ex){result="v4_goal_stopped_navigation_unverified";}
+  }
+  actionHistory.finish(run.id,result);qaTrace.result(run.id,result);
+  if(active)publish(actionHistory.latestLabel());
+ }
+ private void cancelFastNavigation(){
+  FastNavigationRun run=pendingFastNavigation;if(run==null)return;
+  pendingFastNavigation=null;
+  run.lab.cancelFastNavigation(run.scope,run.id);
+  actionHistory.finish(run.id,"v4_goal_cancelled");qaTrace.result(run.id,"v4_goal_cancelled");
  }
  private V4AppGoalTask pendingAppGoal;
  /** Explicit compound request: resolve both literal names and the destination

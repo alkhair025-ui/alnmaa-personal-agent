@@ -30,6 +30,7 @@ public class ScreenLabService extends AccessibilityService {
  private V4ChatPilot pendingV4Chat;
  private V4NavigationPilot pendingV4Navigation;
  private OpenGoal pendingOpenGoal;
+ private String fastNavigationId="";
  private final byte[] indexedDraftKey=new byte[32];
  private TextView status;
  private WindowManager wm;
@@ -91,6 +92,7 @@ public class ScreenLabService extends AccessibilityService {
   if(pendingV4Chat!=null){pendingV4Chat.cancel();pendingV4Chat=null;}
   if(pendingV4Navigation!=null){pendingV4Navigation.cancel();pendingV4Navigation=null;}
   if(pendingOpenGoal!=null){OpenGoal task=pendingOpenGoal;pendingOpenGoal=null;task.close();}
+  fastNavigationId="";
   Arrays.fill(indexedDraftKey,(byte)0);
   forgetDraft();
   clearAttachment();
@@ -1375,9 +1377,13 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
   try{return isWhatsApp(String.valueOf(tree.getPackageName()));}finally{tree.recycle();}
  }
- boolean foregroundAllowed(){
-  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
-  try{return LiveControlPreferences.allowed(this,String.valueOf(tree.getPackageName()))&&!blocked(tree)&&tree.isVisibleToUser();}finally{tree.recycle();}
+ boolean foregroundAllowed(){return !foregroundNavigationPackage().isEmpty();}
+ String foregroundNavigationPackage(){
+  AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return "";
+  try{
+   String pkg=String.valueOf(tree.getPackageName());
+   return LiveControlPreferences.allowed(this,pkg)&&!blocked(tree)&&tree.isVisibleToUser()?pkg:"";
+  }finally{tree.recycle();}
  }
  private boolean tabBounds(AccessibilityNodeInfo tree,AccessibilityNodeInfo node){
   android.graphics.Rect window=new android.graphics.Rect(),b=new android.graphics.Rect();
@@ -1481,9 +1487,11 @@ public class ScreenLabService extends AccessibilityService {
   }catch(RuntimeException ex){pilot.cancel();return "navigation_control_changed";}
   finally{original.recycle();}
  }
- String openWhatsAppTab(String tab,String scope,String callId){
+ String openWhatsAppTab(String tab,String scope,String callId){return openWhatsAppTab(tab,scope,callId,null);}
+ private String openWhatsAppTab(String tab,String scope,String callId,String expectedPkg){
   if(LiveDirectNavigation.labels(tab).length==0)return "tab_not_visible";
   String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
+  if(expectedPkg!=null&&!expectedPkg.equals(target))return "navigation_control_changed";
   if(!isWhatsApp(target)||!directAllowed(scope))return "tab_not_visible";
   String pkg=target;AccessibilityNodeInfo tree=root();if(tree==null)return "selected_app_not_visible";
   try{
@@ -1514,20 +1522,24 @@ public class ScreenLabService extends AccessibilityService {
   }
   planBusy=false;LiveVoiceService.reportNavigationReview(scope,callId,result);
  }
- String leaveForegroundApp(String scope){
+ String leaveForegroundApp(String scope){return leaveForegroundApp(scope,null);}
+ private String leaveForegroundApp(String scope,String expectedPkg){
   String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
+  if(expectedPkg!=null&&!expectedPkg.equals(target))return "navigation_control_changed";
   if(!directAllowed(scope))return "navigation_scope_required";
   AccessibilityNodeInfo tree=root();if(tree==null)return "selected_app_not_visible";
   try{if(!directAllowed(scope))return "navigation_scope_required";boolean accepted=performGlobalAction(GLOBAL_ACTION_HOME);
    if(accepted){forgetDraft();clearAttachment();}return accepted?"home_requested_not_verified":"navigation_control_changed";
   }finally{tree.recycle();}
  }
- String liveNavigate(String operation,String value,String liveId,String callId){
+ String liveNavigate(String operation,String value,String liveId,String callId){return liveNavigate(operation,value,liveId,callId,null);}
+ private String liveNavigate(String operation,String value,String liveId,String callId,String expectedPkg){
   String tab=LiveDirectNavigation.tab(value);
   if(("open".equals(operation)||"click".equals(operation))&&!tab.isEmpty()&&whatsappForeground())return openWhatsAppTab(tab,liveId,callId);
   if(("open".equals(operation)||"click".equals(operation))&&LiveDirectNavigation.home(value))return leaveForegroundApp(liveId);
   String preparation=prepareForeground(liveId);
   if(!preparation.isEmpty())return preparation;
+  if(expectedPkg!=null&&!expectedPkg.equals(target))return "navigation_control_changed";
   if(!directAllowed(liveId)||panel==null)return "navigation_scope_required";
   AccessibilityNodeInfo r=root();
   if(r==null)return "selected_app_not_visible";
@@ -1592,6 +1604,31 @@ public class ScreenLabService extends AccessibilityService {
    }
    return "navigation_operation_unsupported";
   }finally{r.recycle();}
+ }
+ /** Reuse existing guarded navigation adapters; never invent a second
+  * action after a local request has been consumed. Bind to the foreground
+  * identity established by the caller, including account variant. */
+ String fastNavigate(V4FastNavigation request,String expectedPkg,String scope,String id){
+  if(request==null||!request.eligible(expectedPkg)||!expectedPkg.equals(foregroundNavigationPackage())||
+     scope.isEmpty()||!scope.equals(LiveVoiceService.navigationSessionId())||hasAttachment(scope))return "navigation_scope_required";
+  String result;
+  switch(request.operation){
+   case "tab":result=openWhatsAppTab(request.value,scope,id,expectedPkg);break;
+   case "home":result=leaveForegroundApp(scope,expectedPkg);break;
+   case "back":case "scroll":result=liveNavigate(request.operation,request.value,scope,id,expectedPkg);break;
+   default:return "navigation_operation_unsupported";
+  }
+  if(directNavigation&&scope.equals(directSessionId)&&expectedPkg.equals(target)&&
+     Arrays.asList("tab_switch_pending","tab_click_requested_not_verified",V4NavigationPilot.PENDING,
+       "navigation_back_requested_not_verified","visible_target_click_requested_not_verified").contains(result))
+   fastNavigationId=id;
+  return result;
+ }
+ void finishFastNavigation(String scope,String id){
+  if(scope.equals(directSessionId)&&id.equals(fastNavigationId))fastNavigationId="";
+ }
+ void cancelFastNavigation(String scope,String id){
+  if(scope.equals(directSessionId)&&id.equals(fastNavigationId))stopSession();
  }
  /** First use the app's visible navigation control; system Back is a
   * narrowly scoped fallback only inside a verified WhatsApp conversation. */
