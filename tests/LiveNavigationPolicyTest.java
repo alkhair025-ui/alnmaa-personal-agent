@@ -7,6 +7,14 @@ public final class LiveNavigationPolicyTest {
    check(LiveNavigationPolicy.knownNavigation(label),"known navigation: "+label);
   for(String label:new String[]{"send","delete","pay","buy","allow","confirm","install","search and send","ارسال","حذف","شراء","سماح","123","",null})
    check(!LiveNavigationPolicy.knownNavigation(label),"unknown or sensitive control rejected: "+label);
+  for(String s:new String[]{"back","go back","navigate up","رجوع","الرجوع","ارجع","اطلع من المحادثه"})
+   check(LiveNavigationPolicy.backLabel(s),"explicit back: "+s);
+  for(String s:new String[]{"send","delete","back and send","ارجع وابعث","",null})
+   check(!LiveNavigationPolicy.backLabel(s),"non-back rejected: "+s);
+  for(String s:new String[]{"saved messages","الرسايل المحفوظه","رسايل محفوظه","المحفوظات"})
+   check(LiveNavigationPolicy.savedMessagesLabel(s),"saved chat alias: "+s);
+  for(String s:new String[]{"message","send","رساله","",null})
+   check(!LiveNavigationPolicy.savedMessagesLabel(s),"unrelated saved chat alias rejected: "+s);
   check(LiveNavigationPolicy.scrollDirection("up"),"up supported");
   check(LiveNavigationPolicy.scrollDirection("down"),"down supported");
   for(String d:new String[]{"left","right","any","DOWN","",null})

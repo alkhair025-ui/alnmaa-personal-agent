@@ -132,7 +132,7 @@ final class LiveVisibleTargets {
  }
  static boolean telegram(String pkg){return "org.telegram.messenger".equals(pkg)||"org.telegram.messenger.web".equals(pkg);}
  static boolean savedMessagesLabel(String normalized){
-  return normalized.equals("saved messages")||Arrays.asList("الرسايل المحفوظه","الرسايل محفوظه","رسايل محفوظه","رسائل محفوظة","المحفوظات").contains(normalized);
+  return LiveNavigationPolicy.savedMessagesLabel(normalized);
  }
  private static Match matchLabel(AccessibilityNodeInfo n,String wanted){
   Match best=null;
@@ -236,7 +236,7 @@ final class LiveVisibleTargets {
   if(headers==null)return false;
   boolean found=false;
   for(AccessibilityNodeInfo node:headers){
-   try{if(safe(node,pkg)&&node.getText()!=null&&directChatTitle(title,node.getText().toString()))found=true;}
+   try{if(safe(node,pkg)&&node.getText()!=null&&directChatTitle(node.getText().toString(),title))found=true;}
    finally{node.recycle();}
   }
   return found;

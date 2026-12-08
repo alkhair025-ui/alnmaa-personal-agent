@@ -77,6 +77,11 @@ final class LiveActionHistory {
   if(result.equals("clinic_button_unavailable"))return "تعذر تحديد زر دخول";
   if(result.equals("draft_clear_unverified")||result.equals("draft_clear_failed"))return "تعذر تأكيد مسح المسودة";
   if(result.equals("chat_header_verified"))return "تم التحقق من عنوان المحادثة المفتوحة";
+  if(result.equals("chat_switch_pending"))return "جارٍ الانتقال من المحادثة الحالية إلى المطلوبة";
+  if(result.equals("chat_switch_target_not_visible"))return "قائمة المحادثات ظاهرة؛ المحادثة المطلوبة غير ظاهرة";
+  if(result.equals("chat_switch_list_unverified"))return "تعذر التحقق من الرجوع إلى قائمة المحادثات";
+  if(result.equals("chat_header_unverified"))return "طُلب فتح المحادثة؛ تعذر التحقق من عنوانها";
+  if(result.equals("navigation_back_requested_not_verified"))return "طُلب الرجوع؛ نتيجة الشاشة غير مؤكدة";
   if(result.equals("visible_chat_one_choice"))return "هل تقصد الاسم الظاهر؟ قل نعم أو صحح الاسم";
   if(result.equals("visible_chat_choices")||result.equals("visible_chat_choice_pending"))return "قل اسم المحادثة المقصودة";
   if(result.equals("visible_choice_selected_pending"))return "جارٍ فتح المحادثة المختارة";
@@ -107,6 +112,9 @@ final class LiveActionHistory {
   if(result.equals("draft_appended_verified_not_sent"))return "تمت إضافة النص إلى المسودة والتحقق منه؛ لم يُرسل";
   if(result.equals("draft_length_limit_preserved"))return "بلغ الحقل حد طول النص؛ تم الحفاظ على المسودة";
   if(result.equals("draft_text_requested_not_verified"))return "طُلبت كتابة النص؛ لم يتم التحقق منها أو إرساله";
+  if(result.equals("trial_chat_required"))return "التجربة محصورة بمحادثتي الاختبار في واتساب الأعمال";
+  if(result.equals("send_composer_cleared_not_delivery_verified"))return "اختفى نص المسودة بعد الضغط على الإرسال؛ الوصول غير مؤكد";
+  if(result.equals("send_composer_unverified"))return "طُلب الإرسال؛ تعذر التحقق من حالة المسودة";
   if(result.equals("send_requested_not_verified"))return "طُلب إرسال المسودة في واتساب؛ الوصول غير مؤكّد";
   if(result.equals("send_draft_changed")||result.equals("send_draft_unavailable"))return "تعذّر تأكيد نفس المسودة والمحادثة";
   if(result.equals("send_button_unavailable"))return "تعذّر الوصول إلى زر الإرسال";
