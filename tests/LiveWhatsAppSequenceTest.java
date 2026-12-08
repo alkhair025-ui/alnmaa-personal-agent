@@ -17,6 +17,8 @@ public final class LiveWhatsAppSequenceTest {
   check(!valid(step("tab","calls"),step("tab","send")),"invalid tab");
   check(LiveWhatsAppSequence.pending("open_business","launch_requested_not_verified"),"launch pending");
   check(LiveWhatsAppSequence.pending("chat","chat_switch_pending"),"chat pending");
+  check(LiveWhatsAppSequence.pending("chat","v4_chat_click_requested_not_verified"),"V4 waits for verified header");
+  check(!LiveWhatsAppSequence.verified("chat","v4_chat_click_requested_not_verified"),"V4 click not a completed chat");
   check(!LiveWhatsAppSequence.verified("chat","visible_target_click_requested_not_verified"),"click not verified");
   check(!LiveWhatsAppSequence.verified("write","draft_text_requested_not_verified"),"write not verified");
   check(LiveWhatsAppSequence.verified("chat","chat_header_verified"),"verified header");

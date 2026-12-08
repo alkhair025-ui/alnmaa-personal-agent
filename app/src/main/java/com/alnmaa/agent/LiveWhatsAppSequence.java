@@ -47,7 +47,7 @@ final class LiveWhatsAppSequence {
   switch(action){
    case "open_business":return "launch_requested_not_verified".equals(result);
    case "tab":return "tab_switch_pending".equals(result)||"tab_click_requested_not_verified".equals(result);
-   case "chat":return "chat_switch_pending".equals(result)||"visible_target_click_requested_not_verified".equals(result);
+   case "chat":return "chat_switch_pending".equals(result)||"visible_target_click_requested_not_verified".equals(result)||"v4_chat_click_requested_not_verified".equals(result);
    default:return false;
   }
  }

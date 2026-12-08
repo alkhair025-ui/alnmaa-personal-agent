@@ -27,6 +27,7 @@ public class ScreenLabService extends AccessibilityService {
  private android.graphics.Bitmap markedPreview;
  private long previewTicket=-1;
  private V4TabPilot pendingV4Tab;
+ private V4ChatPilot pendingV4Chat;
  private final byte[] indexedDraftKey=new byte[32];
  private TextView status;
  private WindowManager wm;
@@ -82,6 +83,7 @@ public class ScreenLabService extends AccessibilityService {
  void stopSession(){
   clearMarkedPreview();previewTicket=-1;
   if(pendingV4Tab!=null){pendingV4Tab.cancel();pendingV4Tab=null;}
+  if(pendingV4Chat!=null){pendingV4Chat.cancel();pendingV4Chat=null;}
   Arrays.fill(indexedDraftKey,(byte)0);
   forgetDraft();
   clearAttachment();
@@ -1666,9 +1668,7 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo fresh=root();if(fresh==null)return "selected_app_not_visible";
   try{
    if(!directAllowed(scope)||!pkg.equals(target)||!whatsappHeader(fresh,pkg).isEmpty()||!LiveVoiceService.bindSpokenChat(scope,callId,pkg,row.label))return "navigation_control_changed";
-   if(!LiveVisibleTargets.clickSpoken(fresh,pkg,spoken,row))return "navigation_control_changed";
-   forgetDraft();checkChatWindow(++serial,pkg,row.label,scope,callId,0,null);
-   return "visible_target_click_requested_not_verified";
+   return clickIndexedChat(fresh,pkg,spoken,row,scope,callId,true);
   }finally{fresh.recycle();}
  }
  private String reviewVisibleTarget(AccessibilityNodeInfo r,String requested,String liveId,String callId){
@@ -1687,10 +1687,50 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo fresh=root();if(fresh==null)return "selected_app_not_visible";
   try{
    if(!directAllowed(liveId)||!pkg.equals(target)||!header.equals(whatsappHeader(fresh,pkg)))return "navigation_control_changed";
+   if(chatOnly)return clickIndexedChat(fresh,pkg,requested,item,liveId,callId,false);
    boolean clicked=LiveVisibleTargets.click(fresh,pkg,requested,item);
    if(clicked&&item.chatTitle){forgetDraft();checkChatWindow(++serial,pkg,item.label,liveId,callId,0,null);}
    return clicked?"visible_target_click_requested_not_verified":"navigation_control_changed";
   }finally{fresh.recycle();}
+ }
+ /** Project only the specialized, locally resolved chat row, not the screen
+  * inventory or any message preview, into the V4 planning loop. */
+ private V4ScreenIndex.Element chatProjection(LiveVisibleTargets.Target row){
+  if(row==null||!row.chatTitle||row.score!=0)return null;
+  android.graphics.Rect b=row.bounds;
+  return new V4ScreenIndex.Element(row.path,row.window,V4ChatPilot.ROW,row.id,row.cls,b.left,b.top,b.right,b.bottom,V4ScreenIndex.CLICK);
+ }
+ private String clickIndexedChat(AccessibilityNodeInfo tree,String pkg,String requested,LiveVisibleTargets.Target row,
+                                  String scope,String callId,boolean spoken){
+  if(row==null||!row.chatTitle||!directAllowed(scope)||!pkg.equals(target)||planBusy||voicePending||pendingV4Chat!=null||
+     !whatsappHeader(tree,pkg).isEmpty()||!V4ChatPilot.supported(pkg,row.label))return "navigation_control_changed";
+  if(spoken?!V3SpokenChat.compatible(requested,row.label):!V3ChatIdentity.exact(requested,row.label))return "chat_name_not_in_current_request";
+  V4ChatPilot pilot=new V4ChatPilot(callId,pkg,row.label,()->directAllowed(scope)&&pkg.equals(target),SystemClock.elapsedRealtime());
+  if(!pilot.offer(row.label,chatProjection(row),SystemClock.elapsedRealtime())){pilot.cancel();return "navigation_control_changed";}
+  try{
+   boolean clicked=LiveVisibleTargets.clickV4Chat(tree,pkg,requested,row,spoken,fresh->
+    directAllowed(scope)&&pkg.equals(target)&&pilot.dispatch(fresh.label,chatProjection(fresh),SystemClock.elapsedRealtime()));
+   if(!clicked){pilot.cancel();return "navigation_control_changed";}
+   forgetDraft();pendingV4Chat=pilot;planBusy=true;
+   long action=++serial;
+   h.postDelayed(()->verifyIndexedChat(action,pilot,pkg,row.label,scope,callId,0),120);
+   return V4ChatPilot.PENDING;
+  }catch(RuntimeException ex){
+   pilot.cancel();return "navigation_control_changed";
+  }
+ }
+ private void verifyIndexedChat(long action,V4ChatPilot pilot,String pkg,String title,String scope,String callId,int attempt){
+  if(pendingV4Chat!=pilot)return;
+  if(action!=serial||!pkg.equals(target)||!directAllowed(scope)){
+   pilot.cancel();if(pendingV4Chat==pilot){pendingV4Chat=null;planBusy=false;}return;
+  }
+  boolean header=false;AccessibilityNodeInfo tree=root();
+  if(tree!=null)try{header=LiveVisibleTargets.openChatHeader(tree,pkg,title);}finally{tree.recycle();}
+  if(pendingV4Chat!=pilot)return;
+  if(!header&&attempt<12){h.postDelayed(()->verifyIndexedChat(action,pilot,pkg,title,scope,callId,attempt+1),120);return;}
+  boolean verified=pilot.finish(header,SystemClock.elapsedRealtime());
+  pendingV4Chat=null;planBusy=false;
+  LiveVoiceService.reportNavigationReview(scope,callId,verified?"chat_header_verified":"chat_header_unverified");
  }
  private void checkChatWindow(long action,String pkg,String title,String scope,String callId,int attempt,String original){
   h.postDelayed(()->{

@@ -121,6 +121,7 @@ final class LiveActionHistory {
   if(result.equals("chat_switch_pending"))return "جارٍ الانتقال من المحادثة الحالية إلى المطلوبة";
   if(result.equals("chat_switch_target_not_visible"))return "قائمة المحادثات ظاهرة؛ المحادثة المطلوبة غير ظاهرة";
   if(result.equals("chat_switch_list_unverified"))return "تعذر التحقق من الرجوع إلى قائمة المحادثات";
+  if(result.equals("v4_chat_click_requested_not_verified"))return "طُلب فتح المحادثة؛ جارٍ التحقق من العنوان";
   if(result.equals("chat_header_unverified"))return "طُلب فتح المحادثة؛ تعذر التحقق من عنوانها";
   if(result.equals("navigation_back_requested_not_verified"))return "طُلب الرجوع؛ نتيجة الشاشة غير مؤكدة";
   if(result.equals("visible_chat_one_choice"))return "هل تقصد الاسم الظاهر؟ قل نعم أو صحح الاسم";

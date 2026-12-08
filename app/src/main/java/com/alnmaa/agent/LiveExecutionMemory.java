@@ -16,7 +16,7 @@ final class LiveExecutionMemory {
   if(id==null||id.isEmpty()||!id.equals(pendingId))return;
   if("chat_header_verified".equals(result)){
    verifiedChat=pendingChat;writeTarget=pendingChat;writeTargetVerified=true;
-  }else if("chat_switch_pending".equals(result)||"visible_target_click_requested_not_verified".equals(result)||"contact_chat_launch_requested_not_verified".equals(result))return;
+  }else if("chat_switch_pending".equals(result)||"visible_target_click_requested_not_verified".equals(result)||"v4_chat_click_requested_not_verified".equals(result)||"contact_chat_launch_requested_not_verified".equals(result))return;
   pendingId="";pendingChat="";
  }
  synchronized void blockUnverifiedTarget(){cancelPending();clearLate();writeTarget="unverified_target";writeTargetVerified=false;}

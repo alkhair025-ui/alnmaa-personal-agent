@@ -5,7 +5,7 @@ public final class LiveExecutionMemoryTest {
   LiveExecutionMemory m=new LiveExecutionMemory();
   check(m.permitsCurrentChat("Manual chat"),"initial manually opened chat");
   check(!m.permitsCurrentChat(""),"no header");
-  m.requestChat("a","Ahmad");m.receipt("a","chat_switch_pending");
+  m.requestChat("a","Ahmad");m.receipt("a","chat_switch_pending");m.receipt("a","v4_chat_click_requested_not_verified");
   check(m.lastVerifiedChat().isEmpty(),"pending");
   check(!m.permitsCurrentChat("Ahmad"),"pending target is not yet verified");
   check(!m.permitsCurrentChat("Other"),"pending blocks unrelated chat");

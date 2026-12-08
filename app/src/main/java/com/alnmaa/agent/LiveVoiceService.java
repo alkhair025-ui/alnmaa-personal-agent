@@ -557,7 +557,7 @@ public final class LiveVoiceService extends Service {
   LiveActionHistory.Receipt old=actionHistory.find(callId);
   if(old==null)return;
   boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name))&&
-    Arrays.asList("visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified","navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
+    Arrays.asList("visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified",V4ChatPilot.PENDING,"navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
   boolean draft="live_write_draft".equals(old.name)&&"draft_hint_review_required".equals(old.result);
   boolean sent=("send_written_draft".equals(old.name)||"send_current_draft".equals(old.name))&&Arrays.asList("send_requested_not_verified","send_button_waiting").contains(old.result);
   boolean attachment=("attachment_send".equals(old.name)&&"attachment_send_pending".equals(old.result))||("prepare_attachment".equals(old.name)&&"attachment_picker_pending".equals(old.result));

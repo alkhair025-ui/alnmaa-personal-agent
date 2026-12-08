@@ -260,7 +260,21 @@ final class LiveVisibleTargets {
   return clickMatched(root,pkg,scan,expected);
  }
  static boolean clickSpoken(AccessibilityNodeInfo root,String pkg,String spoken,Target expected){return clickMatched(root,pkg,findSpoken(root,pkg,spoken),expected);}
+ /** The V4 pilot only uses the existing unique chat resolver. Check the
+  * one-use planning ticket after refreshing the resolved Android node, at
+  * the final dispatch boundary; never fall back to a generic click. */
+ static boolean clickV4Chat(AccessibilityNodeInfo root,String pkg,String requested,Target expected,boolean spoken,
+                             java.util.function.Predicate<Target> beforeClick){
+  if(expected==null||!expected.chatTitle||expected.score!=0||beforeClick==null)return false;
+  Result scan=spoken?findSpoken(root,pkg,requested):findExact(root,pkg,requested,true);
+  if(scan.unique()==null)return false;
+  return clickMatched(root,pkg,scan,expected,beforeClick);
+ }
  private static boolean clickMatched(AccessibilityNodeInfo root,String pkg,Result scan,Target expected){
+  return clickMatched(root,pkg,scan,expected,null);
+ }
+ private static boolean clickMatched(AccessibilityNodeInfo root,String pkg,Result scan,Target expected,
+                                     java.util.function.Predicate<Target> beforeClick){
   if(scan.incomplete||expected==null||(expected.chatTitle&&expected.score==0&&scan.unique()==null))return false;
   Target fresh=null;
   for(Target t:scan.matches)if(t.same(expected)){if(fresh!=null)return false;fresh=t;}
@@ -271,10 +285,12 @@ final class LiveVisibleTargets {
     if(!safe(n,pkg))return false;
     AccessibilityNodeInfo child=n.getChild(i);n.recycle();n=child;if(n==null)return false;
    }
+   if(beforeClick!=null&&!n.refresh())return false;
    if(!safe(n,pkg)||!clickable(n)||!allowedAncestor(n)||n.getWindowId()!=fresh.window||
       !Objects.equals(fresh.id,n.getViewIdResourceName())||!fresh.cls.equals(String.valueOf(n.getClassName())))return false;
    Rect b=new Rect();n.getBoundsInScreen(b);
-   return fresh.bounds.equals(b)&&(!fresh.chatTitle||oneChatTitle(n,pkg,fresh.label))&&n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+   return fresh.bounds.equals(b)&&(!fresh.chatTitle||oneChatTitle(n,pkg,fresh.label))&&
+     (beforeClick==null||beforeClick.test(fresh))&&n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
   }finally{if(n!=null)n.recycle();}
  }
 }
