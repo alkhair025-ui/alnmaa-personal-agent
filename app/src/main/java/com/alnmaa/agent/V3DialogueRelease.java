@@ -1,0 +1,14 @@
+package com.alnmaa.agent;
+
+/** Playback-only decision. This does not grant permission to execute a tool.
+ * A typed turn is current user input even in a voice session. */
+final class V3DialogueRelease {
+ private V3DialogueRelease(){}
+ private static boolean present(String input){return input!=null&&!input.trim().isEmpty();}
+ static boolean closedQuestion(String input,boolean finished,boolean truncated,boolean question){
+  return finished&&!truncated&&question&&present(input);
+ }
+ static boolean completedReply(String typed,String spoken,boolean unverifiedCompletionClaim){
+  return !unverifiedCompletionClaim&&(present(typed)||present(spoken));
+ }
+}

@@ -30,7 +30,14 @@ public final class V3AudioMetricsTest {
   p.forwarded(10140);check(!p.shouldEnd(11000,false),"normal resumed stream");
   m.pauseEnded();m.pauseSkipped();check(m.report().contains("audio_stream_pause_ends=1"),m.report());
   check(m.report().contains("audio_stream_pause_skipped_tool_busy=1"),m.report());
+  m.replyHeld(200,true);m.replyHeld(350,true);m.replyHeld(80,false);
+  check(m.report().contains("dialogue_hold_released_count=2"),m.report());
+  check(m.report().contains("dialogue_hold_release_wait_ms=550"),m.report());
+  check(m.report().contains("dialogue_hold_release_max_ms=350"),m.report());
+  check(m.report().contains("dialogue_hold_discarded_count=1"),m.report());
+  check(m.report().contains("dialogue_hold_discard_wait_ms=80"),m.report());
   m.reset();check(m.report().contains("audio_stream_pause_ends=0"),m.report());
+  check(m.report().contains("dialogue_hold_released_count=0"),m.report());
   V3AudioMetrics.Jitter j=new V3AudioMetrics.Jitter();
   check(j.targetMs()==240,"initial");
   j.observe(0,0);j.observe(1,100);check(j.targetMs()==320,"underrun");

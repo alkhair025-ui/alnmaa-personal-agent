@@ -188,6 +188,7 @@ public final class LiveVoiceService extends Service {
  private final ArrayDeque<byte[]> heldReplyAudio=new ArrayDeque<>();
  private final StringBuilder heldReplyText=new StringBuilder();
  private int heldReplyBytes=0;
+ private long heldReplySince=-1;
  private boolean conversationalReply=false,inputClosed=false;
  private final LiveInputEvidence inputEvidence=new LiveInputEvidence();
  private final V3StaleToolGuard staleTools=new V3StaleToolGuard();
@@ -214,10 +215,14 @@ public final class LiveVoiceService extends Service {
  private String planHistory(V3TaskPlan plan){String pkg=planPackage(plan);return V3LegacyPlan.whatsapp(pkg)?memoryFor(pkg).lastVerifiedChat():"";}
  private String destinationHistory(String dest){String pkg=currentWhatsAppPackage();return V3LegacyPlan.destinationMatches(pkg,dest)?memoryFor(pkg).lastVerifiedChat():"";}
  private String typedTurnInput="";
- private void discardHeldReply(){heldReplyAudio.clear();heldReplyText.setLength(0);heldReplyBytes=0;}
+ private void discardHeldReply(){
+  if(heldReplySince>=0)audioMetrics.replyHeld(SystemClock.elapsedRealtime()-heldReplySince,false);
+  heldReplySince=-1;heldReplyAudio.clear();heldReplyText.setLength(0);heldReplyBytes=0;
+ }
  private void authorizeConversation(){
   if(quietActionTurn||conversationalReply)return;
   conversationalReply=true;
+  if(heldReplySince>=0){audioMetrics.replyHeld(SystemClock.elapsedRealtime()-heldReplySince,true);heldReplySince=-1;}
   if(heldReplyText.length()>0){String t=heldReplyText.toString();lastAssistantText=t;conversation.append(false,t);newOutput=false;}
   while(!heldReplyAudio.isEmpty()){if(!playback.offer(heldReplyAudio.removeFirst()))playbackOverflows++;}
   discardHeldReply();
@@ -269,6 +274,7 @@ public final class LiveVoiceService extends Service {
  private boolean capturePlaybackBlocked(){
   synchronized(outputLock){return turnGate.captureBlocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd);}
  }
+ private boolean captureGuardActive(){return pendingSequence!=null||capturePlaybackBlocked();}
  private boolean speakerGuardActive(){
   return pendingSequence!=null||turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
  }
@@ -278,7 +284,7 @@ public final class LiveVoiceService extends Service {
   if(service.textOnly)return "وضع الكتابة — الميكروفون والصوت متوقفان";
   if(!service.ready||!service.audioRunning)return "جاري تجهيز الاتصال الصوتي…";
   if(service.micSilenced)return "Android يحجب الميكروفون — أغلق أي تطبيق آخر يستخدمه";
-  if(service.speakerGuardActive())return service.overlapAllowed()?"تجربة المقاطعة عبر سماعات الرأس — للمحادثة فقط أثناء التداخل":"جاري الرد — انتظر حتى يعود الاستماع";
+  if(service.captureGuardActive())return service.overlapAllowed()?"تجربة المقاطعة عبر سماعات الرأس — للمحادثة فقط أثناء التداخل":"جاري الرد — انتظر حتى يعود الاستماع";
   return "الميكروفون يستمع | المستوى: "+service.micLevel+" | المرسل: "+service.sentAudioFrames;
  }
  static String voiceStatus(){
@@ -286,7 +292,7 @@ public final class LiveVoiceService extends Service {
   if(service==null||!service.active)return "";
   if(!service.ready)return "الاتصال غير جاهز بعد — "+service.lastDisconnect;
   if(service.textOnly)return (service.textAwaiting?"محادثة كتابية — عم جهّز الرد":"محادثة كتابية — الميكروفون متوقف")+"\nإعادات الاتصال: "+service.reconnectCount+(service.recordedFrames>0?"\nآخر قياسات الصوت قبل الانتقال للكتابة:\n"+service.audioMetrics.report()+" | source="+service.micSource+" | tool_loop_recoveries="+service.staleTools.recoveries()+"\n"+service.qaTrace.report():"");
-  return (service.stableVoice?(service.speakerGuardActive()?"المساعد يرد — انتظر نهاية الرد ثم احكِ":"الميكروفون يرسل صوتك — الوضع المستقر"):"المقاطعة الصوتية مفعّلة")
+  return (service.stableVoice?(service.captureGuardActive()?"المساعد يرد — انتظر نهاية الرد ثم احكِ":"الميكروفون يرسل صوتك — الوضع المستقر"):"المقاطعة الصوتية مفعّلة")
     +"\nالميكروفون: "+(service.audioRunning?"نشط":"غير نشط")+" | المصدر: "+service.micSource+(service.micSilenced?" | محجوب من Android":"")
     +"\nمستوى الصوت: "+service.micLevel+" | أعلى مستوى: "+service.peakMicLevel+" | قراءات: "+service.recordedFrames
     +"\nدفعات أرسلت: "+service.sentAudioFrames+" | محجوبة: "+service.blockedFrames+" | تفريغ الكلام: "+service.inputTranscriptions
@@ -351,7 +357,7 @@ public final class LiveVoiceService extends Service {
     quietAction();
     if(applyDraftCommand(text,true)){qaTrace.finish();resetQuiet();return true;}
    }
-   if(!quietActionTurn&&!textOnly&&LiveFastCommand.informative(text))authorizeConversation();
+   if(!quietActionTurn&&!textOnly&&conversationalQuestion(text))authorizeConversation();
    inputClosed=true;
    if(!textOnly&&utteranceActive){
     if(!sendRealtime(socket,new JSONObject().put("audioStreamEnd",true)))return false;
@@ -811,10 +817,10 @@ public final class LiveVoiceService extends Service {
       inputEvidence.observe(t,in.has("finished"),finalInput);
      qaTrace.transcript(SystemClock.elapsedRealtime(),!t.isEmpty(),finalInput);
      if(finalInput&&bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
-     if(finalInput&&currentInputReady()&&!transcriptTruncated&&!localSendHandled&&!turnActionAttempted){
+     if(finalInput&&!transcriptTruncated&&!localSendHandled&&!turnActionAttempted){
       String raw=transcript.toString();
-       if(isLocalCandidate(raw)){quietAction();if(applyDraftCommand(raw,false)){localSendHandled=true;turnActionAttempted=true;}}
-       else if(!quietActionTurn&&conversationalQuestion(raw))authorizeConversation();
+       if(currentInputReady()&&isLocalCandidate(raw)){quietAction();if(applyDraftCommand(raw,false)){localSendHandled=true;turnActionAttempted=true;}}
+       else if(!quietActionTurn&&V3DialogueRelease.closedQuestion(raw,finalInput,transcriptTruncated,conversationalQuestion(raw)))authorizeConversation();
      }
     }
      flushDeferred(e,ws);
@@ -842,7 +848,7 @@ public final class LiveVoiceService extends Service {
       receivedAudioBytes+=pcm.length;
       if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());
       if(conversationalReply){if(!playback.offer(pcm))playbackOverflows++;}
-      else if(heldReplyBytes+pcm.length<=768000){heldReplyAudio.addLast(pcm);heldReplyBytes+=pcm.length;}
+      else if(heldReplyBytes+pcm.length<=768000){if(heldReplySince<0)heldReplySince=SystemClock.elapsedRealtime();heldReplyAudio.addLast(pcm);heldReplyBytes+=pcm.length;}
       else playbackOverflows++;
      }
     }
@@ -864,7 +870,7 @@ public final class LiveVoiceService extends Service {
      if(deferredCalls!=null){DeferredCalls batch=deferredCalls;deferredCalls=null;handleCalls(e,ws,batch.calls);}
     if(quietActionTurn&&!turnActionAttempted&&!localSendHandled){qaTrace.note("command_not_executed");publish("لم يتم تنفيذ أمر واضح — راجع النص الذي تم سماعه.");}
     if(!quietActionTurn&&!conversationalReply&&!textOnly){
-     if(transcript.length()>0&&!LiveFastCommand.completionClaim(heldReplyText.toString()))authorizeConversation();
+     if(V3DialogueRelease.completedReply(typedTurnInput,transcript.toString(),LiveFastCommand.completionClaim(heldReplyText.toString())))authorizeConversation();
      else {discardHeldReply();turnGate.completeQuiet(SystemClock.elapsedRealtime());}
     }
     if(quietActionTurn)turnGate.completeQuiet(SystemClock.elapsedRealtime());
