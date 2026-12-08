@@ -17,7 +17,7 @@ public final class V3LiveProtocol {
     .put("value",new JSONObject().put("type","STRING").put("description","Literal app/chat name or new dictated text; tab chats/updates/calls/tools; empty for back.")))
     .put("required",new JSONArray().put("action").put("value"));
   return new JSONObject().put("name",V3TaskPlan.TOOL_NAME)
-    .put("description","Send 1 to 8 ordered steps for explicit WhatsApp Business navigation and drafting. A standalone open_app can target another installed allowed app. Open chat by literal name; write and append preserve the draft; back exits a Business chat to its chat list. No send/delete, guessed targets or automatic retry.")
+    .put("description","PRIMARY tool: use even for one step. Open any installed authorized app, or execute 1 to 8 ordered steps for WhatsApp Business navigation and drafting. For follow-up actions consult the current execution context; do not guess an app. Open chat by literal name; write and append preserve the draft; back exits a Business chat to its chat list. No send/delete, guessed targets or automatic retry.")
     .put("parameters",new JSONObject().put("type","OBJECT").put("properties",new JSONObject().put("steps",new JSONObject().put("type","ARRAY").put("items",item)))
       .put("required",new JSONArray().put("steps")));
  }

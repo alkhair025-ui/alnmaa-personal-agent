@@ -1044,6 +1044,7 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo r=root();
   if(r==null)return "selected_app_not_visible";
   try{
+   if("back".equals(operation))return value!=null&&value.isEmpty()?requestBack(r,liveId):"navigation_operation_unsupported";
    if("open".equals(operation)&&("com.whatsapp".equals(target)||"com.whatsapp.w4b".equals(target))
        &&target.equals(AppDirectory.knownPackage(value)))return "app_already_foreground";
    if(("open".equals(operation)||"click".equals(operation))&&target.equals("com.facebook.katana")&&
