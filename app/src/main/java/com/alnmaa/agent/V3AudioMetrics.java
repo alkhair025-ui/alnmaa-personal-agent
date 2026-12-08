@@ -4,8 +4,8 @@ package com.alnmaa.agent;
  * At 16 kHz mono PCM16, 32 bytes = one millisecond of captured audio.
  * High energy during a block may be echo/noise, not identified speech. */
 final class V3AudioMetrics {
- private long blockedBytes,blockedEnergyBytes,capturedBytes,forwardedBytes,bufferWaitMs,bufferStarts,taskOnlyBytes,playbackOnlyBytes,bothBytes,transitionBytes;
- synchronized void reset(){blockedBytes=blockedEnergyBytes=capturedBytes=forwardedBytes=bufferWaitMs=bufferStarts=taskOnlyBytes=playbackOnlyBytes=bothBytes=transitionBytes=0;}
+ private long blockedBytes,blockedEnergyBytes,capturedBytes,forwardedBytes,bufferWaitMs,bufferStarts,taskOnlyBytes,playbackOnlyBytes,bothBytes,transitionBytes,pauseEnds,pauseSkips;
+ synchronized void reset(){blockedBytes=blockedEnergyBytes=capturedBytes=forwardedBytes=bufferWaitMs=bufferStarts=taskOnlyBytes=playbackOnlyBytes=bothBytes=transitionBytes=pauseEnds=pauseSkips=0;}
  synchronized void captured(int bytes,boolean blocked,int rms){captured(bytes,blocked,rms,false,false);}
  synchronized void captured(int bytes,boolean blocked,int rms,boolean task,boolean playback){
   if(bytes<=0||(bytes&1)!=0)return;
@@ -16,10 +16,23 @@ final class V3AudioMetrics {
   }
  }
  synchronized void forwarded(int bytes){if(bytes>0&&(bytes&1)==0)forwardedBytes+=bytes;}
+ synchronized void pauseEnded(){pauseEnds++;}
+ synchronized void pauseSkipped(){pauseSkips++;}
  synchronized void bufferWait(long ms){bufferStarts++;bufferWaitMs+=Math.max(0,ms);}
  synchronized String report(){return "capture_ms="+capturedBytes/32+" | forwarded_ms="+forwardedBytes/32+" | blocked_ms="+blockedBytes/32+
   " | blocked_high_energy_ms="+blockedEnergyBytes/32+" | blocked_task_only_ms="+taskOnlyBytes/32+" | blocked_playback_only_ms="+playbackOnlyBytes/32+" | blocked_task_and_playback_ms="+bothBytes/32+" | blocked_transition_ms="+transitionBytes/32+" | playback_buffer_wait_ms="+bufferWaitMs+" | playback_buffer_starts="+bufferStarts+
-  " | high energy may be echo/noise, not identified speech";}
+  " | audio_stream_pause_ends="+pauseEnds+" | audio_stream_pause_skipped_tool_busy="+pauseSkips+" | high energy may be echo/noise, not identified speech";}
+ /** Tracks actual locally gated streaming pauses; no PCM retained. */
+ static final class StreamPause {
+  static final long MIN_PAUSE_MS=1000;
+  private long lastForwarded=-1;
+  private boolean paused;
+  void forwarded(long now){lastForwarded=now;paused=false;}
+  void blocked(long now){if(lastForwarded>=0&&now>=lastForwarded)paused=true;}
+  boolean longPause(long now){return paused&&lastForwarded>=0&&now-lastForwarded>=MIN_PAUSE_MS;}
+  boolean shouldEnd(long now,boolean toolBusy){return !toolBusy&&longPause(now);}
+  void ended(){lastForwarded=-1;paused=false;}
+ }
  static final class Jitter {
   static final int MIN_MS=240,MAX_MS=600;
   private int target=MIN_MS,lastUnderruns=-1;

@@ -167,6 +167,19 @@ public final class LiveVoiceService extends Service {
  private final Object inputLock=new Object();
  private final LiveQaTrace qaTrace=new LiveQaTrace();
  private final V3AudioMetrics audioMetrics=new V3AudioMetrics();
+ private final V3AudioMetrics.StreamPause streamPause=new V3AudioMetrics.StreamPause();
+ private int replyDepth=0;
+ private volatile int observationReplies=0;
+ private void enterToolReply(){synchronized(inputLock){replyDepth++;}}
+ private void leaveToolReply(){synchronized(inputLock){replyDepth--;}}
+ private boolean audioBoundaryBusy(){return replyDepth>0||observationReplies>0||pendingSequence!=null||deferredCalls!=null;}
+ private boolean finishPausedAudio(WebSocket ws,long now){
+  if(!streamPause.shouldEnd(now,audioBoundaryBusy()))return true;
+  try{
+   if(!sendRealtime(ws,new JSONObject().put("audioStreamEnd",true)))return false;
+   streamPause.ended();utteranceActive=false;audioMetrics.pauseEnded();return true;
+  }catch(JSONException ex){return false;}
+ }
  private final V3BargeIn bargeIn=new V3BargeIn();
  static final String HEADSET_BARGE_IN="v3_headset_barge_in";
  private volatile int playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;
@@ -323,7 +336,7 @@ public final class LiveVoiceService extends Service {
    inputClosed=true;
    if(!textOnly&&utteranceActive){
     if(!sendRealtime(socket,new JSONObject().put("audioStreamEnd",true)))return false;
-    utteranceActive=false;
+    streamPause.ended();utteranceActive=false;
    }
    if(!socket.send(new JSONObject().put("realtimeInput",new JSONObject().put("text",text)).toString()))return false;
     typedTurnInput=text;
@@ -601,6 +614,7 @@ public final class LiveVoiceService extends Service {
   if(!active)return;
   cancelSequence();
   executionMemory.cancelPending();personalExecutionMemory.cancelPending();
+  observationReplies=0;
   int e=++epoch;turnActionAttempted=false;transcriptTruncated=false;localSendHandled=false;resetQuiet();ready=false;transcript.setLength(0);
   publish(textOnly?"جاري الاتصال للمحادثة الكتابية...":"جاري الاتصال بخدمة الصوت...");
   network.execute(()->{
@@ -870,7 +884,7 @@ public final class LiveVoiceService extends Service {
    }return true;
   }
  }
- private DeferredCalls deferredCalls;
+ private volatile DeferredCalls deferredCalls;
  private void dispatchOrDeferCalls(int e,WebSocket ws,JSONArray calls)throws JSONException{
   if(calls==null||calls.length()>6)return;
   boolean mutating=false;
@@ -1117,6 +1131,9 @@ public final class LiveVoiceService extends Service {
   return true;
  }
  private void finishSequence(SequenceRun run,boolean reply){
+  enterToolReply();try{finishSequenceInternal(run,reply);}finally{leaveToolReply();}
+ }
+ private void finishSequenceInternal(SequenceRun run,boolean reply){
   if(pendingSequence!=run)return;
   pendingSequence=null;
   V3TaskEngine.Receipt receipt=run.engine.receipt();
@@ -1236,6 +1253,9 @@ public final class LiveVoiceService extends Service {
   return V3LegacyPlan.mapForPackage(name,args.optString(firstKey),secondKey==null?null:args.optString(secondKey),true,pkg,chat);
  }
  private void handleCalls(int e,WebSocket ws,JSONArray calls)throws JSONException{
+  enterToolReply();try{handleCallsInternal(e,ws,calls);}finally{leaveToolReply();}
+ }
+ private void handleCallsInternal(int e,WebSocket ws,JSONArray calls)throws JSONException{
   if(calls==null||calls.length()>6)return;
   JSONArray replies=new JSONArray();
   boolean handled=false;
@@ -1458,6 +1478,7 @@ public final class LiveVoiceService extends Service {
    final JSONObject observed=observedReply;
    final LiveScreenEvidence initial=before;
    final LiveScreenCapture capture=screen;
+   observationReplies++;
    main.postDelayed(()->finishScreenObservation(e,ws,replies,observed,initial,capture,boundary),450);
    return;
   }
@@ -1499,6 +1520,7 @@ public final class LiveVoiceService extends Service {
    response.put("visual_evidence",fresh?"fresh_shared_frame_queued":shared?"no_new_shared_frame":"screen_not_shared");
    sendActionReplies(e,ws,replies);
   }catch(JSONException ex){retry(e,"تعذر إرسال نتيجة فحص الشاشة.");}
+  finally{if(current(e)&&socket==ws)observationReplies=Math.max(0,observationReplies-1);}
  }
  private JSONObject executionContext()throws JSONException{
   JSONObject context=new JSONObject().put("screen","unavailable").put("current_chat_verified",false);
@@ -1623,11 +1645,16 @@ public final class LiveVoiceService extends Service {
        qaTrace.frame(SystemClock.elapsedRealtime(),micLevel,blocked);
        audioMetrics.captured(n,blocked,micLevel,taskBeforeRead||taskNow,playbackBeforeRead||playbackNow);
        // Let server VAD detect even quiet speech; never feed echo or synthetic silence.
-       if(blocked){blockedFrames++;utteranceActive=false;continue;}
+       long capturedAt=SystemClock.elapsedRealtime();
+       if(blocked){blockedFrames++;streamPause.blocked(capturedAt);}
+       // Signal a real paused uplink once; never inject a boundary during a pending tool reply.
+       if(!finishPausedAudio(ws,capturedAt)){audioFailure(e,generation,"تعذر إنهاء بث الصوت المؤقت؛ إعادة الاتصال.");break;}
+       if(blocked)continue;
+       if(streamPause.longPause(capturedAt)&&audioBoundaryBusy())audioMetrics.pauseSkipped();
        if(!sendRealtime(ws,new JSONObject().put("audio",new JSONObject().put("mimeType","audio/pcm;rate=16000").put("data",Base64.encodeToString(buffer,0,n,Base64.NO_WRAP))))){
         audioFailure(e,generation,"تعذر إرسال الصوت؛ إعادة الاتصال.");break;
        }
-       audioMetrics.forwarded(n);sentAudioFrames++;utteranceActive=true;
+       audioMetrics.forwarded(n);sentAudioFrames++;streamPause.forwarded(capturedAt);utteranceActive=true;
        if(micLevel>=280)lastForwardedVoiceAt=SystemClock.elapsedRealtime();
       }
      }catch(InterruptedException ex){break;}
@@ -1693,7 +1720,7 @@ public final class LiveVoiceService extends Service {
   }
  }
  private void stopAudio(){
-  synchronized(inputLock){++audioGeneration;audioRunning=false;utteranceActive=false;turnGate.reset();}
+  synchronized(inputLock){++audioGeneration;audioRunning=false;utteranceActive=false;streamPause.ended();turnGate.reset();}
   speakerChunkPending=false;
   synchronized(outputLock){playback.reset();speakerPlaybackEnd=0;}
   if(recorder!=null)try{recorder.stop();}catch(Exception ignored){}

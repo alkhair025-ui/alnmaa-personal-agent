@@ -19,6 +19,18 @@ public final class V3AudioMetricsTest {
   check(report.contains("playback_buffer_wait_ms=120"),report);
   check(report.contains("playback_buffer_starts=2"),report);
   m.reset();check(m.report().contains("capture_ms=0"),"reset");
+  V3AudioMetrics.StreamPause p=new V3AudioMetrics.StreamPause();
+  p.blocked(1000);check(!p.shouldEnd(3000,false),"no audio to flush");
+  p.forwarded(3000);check(!p.shouldEnd(4500,false),"no observed local pause");
+  p.blocked(3040);check(!p.shouldEnd(3999,false),"short pause");
+  check(!p.shouldEnd(4000,true),"never during pending tool");
+  check(p.shouldEnd(4000,false),"flush paused stream once");
+  p.ended();p.blocked(4040);check(!p.shouldEnd(9000,false),"no duplicate end");
+  p.forwarded(9100);p.blocked(9140);check(p.shouldEnd(10100,false),"new pause after resume");
+  p.forwarded(10140);check(!p.shouldEnd(11000,false),"normal resumed stream");
+  m.pauseEnded();m.pauseSkipped();check(m.report().contains("audio_stream_pause_ends=1"),m.report());
+  check(m.report().contains("audio_stream_pause_skipped_tool_busy=1"),m.report());
+  m.reset();check(m.report().contains("audio_stream_pause_ends=0"),m.report());
   V3AudioMetrics.Jitter j=new V3AudioMetrics.Jitter();
   check(j.targetMs()==240,"initial");
   j.observe(0,0);j.observe(1,100);check(j.targetMs()==320,"underrun");
