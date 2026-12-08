@@ -75,6 +75,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  void stopSession(){
   forgetDraft();
+  chatChoices=Collections.emptyList();choiceQuery="";choiceCall="";
   h.removeCallbacksAndMessages(null);target="";until=0;serial++;voicePending=false;planVoice=false;planBusy=false;directNavigation=false;directSessionId="";
   if(wm!=null&&panel!=null)try{wm.removeView(panel);}catch(Exception ignored){}
   panel=null;choices=null;status=null;wm=null;
@@ -383,9 +384,15 @@ public class ScreenLabService extends AccessibilityService {
   AccessibilityNodeInfo r=root();
   if(r==null)return "selected_app_not_visible";
   try{
+   if("open".equals(operation)&&("com.whatsapp".equals(target)||"com.whatsapp.w4b".equals(target))
+       &&target.equals(AppDirectory.knownPackage(value)))return "app_already_foreground";
    if("open".equals(operation)&&LiveVisibleTargets.telegram(target)&&LiveVisibleTargets.savedMessagesLabel(LiveVisibleTargets.normalize(value)))
     return openTelegramSaved(r,liveId,callId);
    if("open".equals(operation)){
+    if("com.whatsapp".equals(target)||"com.whatsapp.w4b".equals(target)){
+     String chat=reviewVisibleTarget(r,value,liveId,callId,true);
+     if(!"visible_target_not_found".equals(chat))return chat;
+    }
     return reviewVisibleTarget(r,value,liveId,callId);
    }
    if("click".equals(operation)){
@@ -479,10 +486,63 @@ public class ScreenLabService extends AccessibilityService {
   }
   LiveVoiceService.reportNavigationReview(scope,callId,result);
  }
+ String openForegroundContact(String name,String dest,String scope,String callId){
+  AccessibilityNodeInfo activeRoot=getRootInActiveWindow();
+  if(activeRoot==null)return "use_contact_directory";
+  String pkg;
+  try{pkg=String.valueOf(activeRoot.getPackageName());}finally{activeRoot.recycle();}
+  if(!("com.whatsapp".equals(pkg)||"com.whatsapp.w4b".equals(pkg)))return "use_contact_directory";
+  if(("whatsapp_business".equals(dest)&&!"com.whatsapp.w4b".equals(pkg))||
+     ("whatsapp_personal".equals(dest)&&!"com.whatsapp".equals(pkg)))return "use_contact_directory";
+  if(currentChoice(scope)){
+   String picked=chooseVisibleChat(scope,name);
+   if(!"visible_chat_choice_pending".equals(picked))return picked;
+   if(LiveVisibleTargets.normalize(name).equals(LiveVisibleTargets.normalize(choiceQuery)))return picked;
+   serial++;chatChoices=Collections.emptyList();planBusy=false;clearChoices();
+   if(panel!=null)panel.setVisibility(View.GONE);
+  }
+  String prep=prepareForeground(scope);
+  if(!prep.isEmpty())return prep;
+  if(!pkg.equals(target))return "navigation_control_changed";
+  AccessibilityNodeInfo tree=root();
+  if(tree==null)return "selected_app_not_visible";
+  try{
+   String result=reviewVisibleTarget(tree,name,scope,callId,true);
+   return "visible_target_not_found".equals(result)?"use_contact_directory":result;
+  }finally{tree.recycle();}
+ }
+ private List<LiveVisibleTargets.Target> chatChoices=Collections.emptyList();
+ private String choiceQuery="",choiceCall="";
+ private long choiceSerial=-1;
+ private boolean currentChoice(String scope){
+  return planBusy&&choiceSerial==serial&&!chatChoices.isEmpty()&&directAllowed(scope);
+ }
+ String chooseVisibleChat(String scope,String spoken){
+  if(!currentChoice(scope))return "no_visible_chat_choice";
+  String wanted=LiveVisibleTargets.normalize(spoken);
+  LiveVisibleTargets.Target chosen=null;
+  for(LiveVisibleTargets.Target item:chatChoices){
+   if((wanted.isEmpty()&&chatChoices.size()==1)||LiveVisibleTargets.directChatTitle(item.label,wanted)){
+    if(chosen!=null)return "visible_chat_choice_pending";
+    chosen=item;
+   }
+  }
+  if(chosen==null)return "visible_chat_choice_pending";
+  selectTarget(target,choiceQuery,chosen,scope,choiceCall);
+  return "visible_choice_selected_pending";
+ }
+ private void selectTarget(String pkg,String query,LiveVisibleTargets.Target item,String scope,String callId){
+  long action=++serial;chatChoices=Collections.emptyList();
+  clearChoices();panel.setVisibility(View.GONE);
+  h.postDelayed(()->completeVisibleChoice(action,pkg,query,item,scope,callId,0),280);
+ }
  private String reviewVisibleTarget(AccessibilityNodeInfo r,String requested,String liveId,String callId){
+  return reviewVisibleTarget(r,requested,liveId,callId,false);
+ }
+ private String reviewVisibleTarget(AccessibilityNodeInfo r,String requested,String liveId,String callId,boolean chatOnly){
   if(!directAllowed(liveId)||requested==null||!LiveVisibleTargets.permittedLabel(requested))
    return "visible_target_not_permitted";
-  LiveVisibleTargets.Result result=LiveVisibleTargets.find(r,target,requested);
+  LiveVisibleTargets.Result result=LiveVisibleTargets.find(r,target,requested,chatOnly);
   if(result.incomplete)return "visible_target_scan_incomplete";
   if(result.matches.isEmpty())return "visible_target_not_found";
   LiveVisibleTargets.Target chat=result.unique();
@@ -490,9 +550,9 @@ public class ScreenLabService extends AccessibilityService {
    AccessibilityNodeInfo fresh=root();
    if(fresh==null)return "selected_app_not_visible";
    try{
-    if(!directAllowed(liveId)||!chat.same(LiveVisibleTargets.find(fresh,target,requested).unique()))return "navigation_control_changed";
+    if(!directAllowed(liveId)||!chat.same(LiveVisibleTargets.find(fresh,target,requested,chatOnly).unique()))return "navigation_control_changed";
     boolean clicked=LiveVisibleTargets.click(fresh,target,requested,chat);
-    if(clicked)checkChatWindow(++serial,target,chat.label,liveId,0);
+    if(clicked)checkChatWindow(++serial,target,chat.label,liveId,callId,0);
     return clicked?"visible_target_click_requested_not_verified":"navigation_control_changed";
    }finally{fresh.recycle();}
   }
@@ -503,6 +563,12 @@ public class ScreenLabService extends AccessibilityService {
   status.setText(result.matches.size()==1
    ?"وجدت: "+result.matches.get(0).label+"\nاضغط لفتح العنصر"
    :"وجدت "+result.matches.size()+" عناصر محتملة. اختر المطلوب دون إعادة الأمر.");
+  boolean chats=true;
+  for(LiveVisibleTargets.Target item:result.matches)if(!item.chatTitle)chats=false;
+  if(chats){
+   choiceSerial=id;choiceQuery=requested;choiceCall=callId;chatChoices=new ArrayList<>(result.matches);
+   status.setText(chatChoices.size()==1?"هل تقصد "+chatChoices.get(0).label+"؟ قل نعم أو اختر الاسم.":"قل الاسم الظاهر أو اختَره.");
+  }
   int index=0;
   for(LiveVisibleTargets.Target item:result.matches){
    Button yes=new Button(this);yes.setAllCaps(false);
@@ -511,9 +577,7 @@ public class ScreenLabService extends AccessibilityService {
     if(id!=serial||!planBusy||!directAllowed(liveId)||!pkg.equals(target))return;
     // Dismiss the accessibility overlay before asking Android for the foreground
     // app's tree again. The selection is tied to this exact window and node.
-    final long actionId=++serial;
-    clearChoices();panel.setVisibility(View.GONE);
-    h.postDelayed(()->completeVisibleChoice(actionId,pkg,requested,item,liveId,callId,0),280);
+    selectTarget(pkg,requested,item,liveId,callId);
    });choices.addView(yes);
   }
   Button no=new Button(this);no.setText("إلغاء");no.setOnClickListener(v->{
@@ -525,19 +589,20 @@ public class ScreenLabService extends AccessibilityService {
   h.postDelayed(()->{
    if(id==serial&&planBusy){planError(id,"انتهت مهلة اختيار العنصر.");LiveVoiceService.reportNavigationReview(liveId,callId,"visible_target_review_expired");}
   },40000);
-  return "visible_target_review_required";
+  return chats?(chatChoices.size()==1?"visible_chat_one_choice":"visible_chat_choices"):"visible_target_review_required";
  }
- private void checkChatWindow(long action,String pkg,String title,String scope,int attempt){
+ private void checkChatWindow(long action,String pkg,String title,String scope,String callId,int attempt){
   h.postDelayed(()->{
    if(action!=serial||!pkg.equals(target)||!directAllowed(scope))return;
    AccessibilityNodeInfo tree=root();
    if(tree!=null)try{
     if(LiveVisibleTargets.openChatHeader(tree,pkg,title)){
+     LiveVoiceService.reportNavigationReview(scope,callId,"chat_header_verified");
      android.widget.Toast.makeText(this,"انفتحت المحادثة المطلوبة",android.widget.Toast.LENGTH_SHORT).show();
      return;
     }
    }finally{tree.recycle();}
-   if(attempt<3)checkChatWindow(action,pkg,title,scope,attempt+1);
+   if(attempt<3)checkChatWindow(action,pkg,title,scope,callId,attempt+1);
    else android.widget.Toast.makeText(this,"طُلب فتح المحادثة وتعذّر التحقق من عنوانها",android.widget.Toast.LENGTH_SHORT).show();
   },350);
  }
@@ -554,6 +619,7 @@ public class ScreenLabService extends AccessibilityService {
   catch(RuntimeException ignored){}finally{fresh.recycle();}
   planError(id,ok?"طُلب فتح العنصر؛ تحقق من الشاشة.":"تغيّر العنصر أو تعذر فتحه.");
   LiveVoiceService.reportNavigationReview(liveId,callId,ok?"visible_target_click_requested_not_verified":"navigation_control_changed");
+  if(ok&&item.chatTitle)checkChatWindow(id,pkg,item.label,liveId,callId,0);
  }
  private void collectScrollable(AccessibilityNodeInfo node,int[] path,List<int[]> out,int[] budget){
   if(budget[0]++>=MAX_NODES||path.length>16||out.size()>1||blocked(node)||!node.isVisibleToUser())return;
