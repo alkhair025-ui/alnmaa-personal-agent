@@ -43,6 +43,10 @@ final class V3CompoundSend {
   tail=tail.replaceFirst("^(?:وبعدين |وبعدها |بعدين |بعدها |ثم |ومن ثم |and then |then |و(?=انتقل|روح|ارجع|افتح|اطلع|اخرج))","").trim();
   if("back".equals(step.action()))return tail.matches("^(?:اطلع من المحادثه|اخرج من المحادثه|ارجع للمحادثات|ارجع لقائمه المحادثات|go back)$");
   if(!"tab".equals(step.action()))return false;
+  // Arabic combines the preposition with the definite article: للمكالمات.
+  // Expand only this command prefix, never the dictated text or recipient.
+  tail=tail.replaceFirst("^(انتقل|روح|ارجع|فوت) لل","$1 ل ال")
+   .replaceFirst("^(انتقل|روح|ارجع|فوت) عال","$1 ع ال");
   String label=switch(step.value()){
    case "calls"->"(?:المكالمات|مكالمات|calls)";
    case "chats"->"(?:المحادثات|الدردشات|chats)";
@@ -50,7 +54,7 @@ final class V3CompoundSend {
    case "tools"->"(?:الادوات|ادوات الاعمال|tools)";
    default->"(?!)";
   };
-  return tail.matches("^(?:انتقل(?: الى| الي| ل| على| علي| ع)?|روح(?: على| علي| ع| ل)?|افتح|فوت(?: على| علي| ع)?|ارجع(?: الى| الي| ل)?|go to|open|switch to) ?"+label+"$")||
+  return tail.matches("^(?:انتقل(?: الى| الي| ل| على| علي| ع)?|روح(?: على| علي| ع| ل)?|افتح|فوت(?: على| علي| ع| ل)?|ارجع(?: الى| الي| ل| ع)?|go to|open|switch to) ?"+label+"$")||
    tail.matches("^(?:انتقل|روح|ارجع) ل"+label+"$");
  }
  static boolean allowed(String raw,V3TaskPlan plan){
