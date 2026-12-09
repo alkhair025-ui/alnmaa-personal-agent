@@ -4,9 +4,11 @@ import java.util.*;
 public final class V4GoalRunnerTest {
  static void check(boolean b,String why){if(!b)throw new AssertionError(why);}
  static final class Fake implements V4GoalRunner.Device {
-  String pkg;long now=100;int page,dispatches,missing,empty;boolean active=true,goal,stale,unknown,denied,refresh;
+  String pkg;long now=100;int page,dispatches,missing,empty;boolean active=true,goal,stale,unknown,denied,refresh,pin;
+  V4ScreenIndex.Element replacement;
   Fake(String pkg){this.pkg=pkg;}
   V4ScreenIndex.Element item(){
+   if(replacement!=null)return replacement;
    return page<2?new V4ScreenIndex.Element(new int[]{1},4,"Scroll container","list","View",0,0,200,400,V4ScreenIndex.SCROLL_FORWARD):
       new V4ScreenIndex.Element(new int[]{3},4,"Navigation control","row","View",0,0,200,80,V4ScreenIndex.CLICK);
   }
@@ -19,6 +21,7 @@ public final class V4GoalRunnerTest {
    return new V4ScreenIndex.Snapshot(pkg,4,gen,now,true,List.of(item()));
   }
   public boolean canRefreshObservation(){return refresh&&active;}
+  public boolean pinStaleNavigationTarget(){return pin;}
   public V4GoalRunner.Dispatch dispatch(V4PlanningLoop.Ticket t,V4GoalRunner.FreshGate gate){
    V4ScreenIndex.Snapshot fresh=observe(t.screen.generation);
    if(stale){stale=false;return V4GoalRunner.Dispatch.STALE;}
@@ -102,6 +105,25 @@ public final class V4GoalRunnerTest {
   run.step();check(!run.needsStep()&&f.dispatches==0,"recovery requires adapter opt-in");
   f=new Fake("example.app");f.refresh=true;f.missing=1;run=runner(f,4);
   run.step();run.cancel();run.step();check(f.dispatches==0&&!run.needsStep(),"cancel during recovery");
+  // A stale observation is not a new task stage. A pinned navigation
+  // may move geometrically, but cannot change its semantic target or action.
+  f=new Fake("example.app");f.pin=true;f.stale=true;f.page=2;run=runner(f,4);
+  run.step();check(run.needsStep()&&f.dispatches==0,"pinned preflight did not dispatch");
+  f.replacement=new V4ScreenIndex.Element(new int[]{9},4,"Navigation control","row","View",0,90,200,170,V4ScreenIndex.CLICK);
+  run.step();check(run.waiting()&&f.dispatches==1,"same role at fresh geometry dispatches once");
+  check(run.receipt(V4PlanningLoop.Outcome.VERIFIED_STEP)&&run.needsStep(),"verified step releases stage pin");
+  f.page=0;f.replacement=null;run.step();check(run.waiting()&&f.dispatches==2,"verified new stage can choose scroll");
+  for(V4ScreenIndex.Element changedRole:List.of(
+   new V4ScreenIndex.Element(new int[]{9},4,"Navigation control","other","View",0,90,200,170,V4ScreenIndex.CLICK),
+   new V4ScreenIndex.Element(new int[]{9},4,"Navigation control","row","Button",0,90,200,170,V4ScreenIndex.CLICK),
+   new V4ScreenIndex.Element(new int[]{9},4,"Other control","row","View",0,90,200,170,V4ScreenIndex.CLICK),
+   new V4ScreenIndex.Element(new int[]{9},4,"Navigation control","row","View",0,90,200,170,V4ScreenIndex.SCROLL_FORWARD))){
+   f=new Fake("example.app");f.pin=true;f.stale=true;f.page=2;run=runner(f,4);
+   run.step();f.replacement=changedRole;run.step();
+   check(f.dispatches==0&&!run.needsStep()&&"goal_target_changed_before_dispatch".equals(run.code()),"changed role or action rejected");
+  }
+  f=new Fake("example.app");f.pin=true;f.stale=true;f.page=2;run=runner(f,4);
+  run.step();f.active=false;run.step();check(f.dispatches==0&&!run.needsStep(),"revoked stage cannot dispatch");
   // The same runner handles a local editor without exposing its contents.
   final long[] draftClock={100};
   final int[] writes={0};

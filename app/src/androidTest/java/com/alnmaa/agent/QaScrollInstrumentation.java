@@ -372,6 +372,11 @@ public final class QaScrollInstrumentation extends Instrumentation {
   require(!duplicate.incomplete&&duplicate.matches.size()==2&&duplicate.unique()==null,"duplicate navigation controls must not be selected");
   int[] calls={0};
   require(!navigationClick(original,true,calls)&&calls[0]==0&&clicks()==0,"stale or ambiguous target reached dispatch");
+  AccessibilityNodeInfo ambiguousTree=root();
+  try{
+   require(LiveVisibleTargets.attemptV4Navigation(ambiguousTree,pkg,"Library",original,fresh->{calls[0]++;return true;})==
+           LiveVisibleTargets.NavigationAttempt.AMBIGUOUS&&calls[0]==0&&clicks()==0,"ambiguity must not reach a dispatch gate");
+  }finally{ambiguousTree.recycle();}
   mode("navigation");
   V4RequestInput open = V4RequestInput.capture("اكبس على Library", "", true, true, false, false, false);
   require(open.ready(), "typed navigation request unavailable");
@@ -381,7 +386,11 @@ public final class QaScrollInstrumentation extends Instrumentation {
   require(current!=null,"fresh exact target unavailable");
   LiveScreenEvidence before=heading();
   require(before!=null&&!LiveScreenEvidence.newlyVisibleHeading(before,before),"initial heading evidence invalid");
-  require(!navigationClick(current,false,calls)&&calls[0]==1&&clicks()==0,"denied gate dispatched a click");
+  AccessibilityNodeInfo deniedTree=root();
+  try{
+   require(LiveVisibleTargets.attemptV4Navigation(deniedTree,pkg,label,current,fresh->{calls[0]++;return false;})==
+           LiveVisibleTargets.NavigationAttempt.GATE_DENIED&&calls[0]==1&&clicks()==0,"denied gate dispatched a click");
+  }finally{deniedTree.recycle();}
   require(navigationClick(current,true,calls)&&calls[0]==2,"authorized exact target was not clicked");
   waitValue(()->fixture.navigationClicks,true,"exact navigation control did not respond");
   require(clicks()==1,"more than one navigation click");
