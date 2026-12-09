@@ -187,8 +187,20 @@ public final class QaScrollInstrumentation extends Instrumentation {
   LiveScreenEvidence before;
   try {
    before = LiveScreenEvidence.capture(tree, title);
-   require(LiveVisibleTargets.clickV4Navigation(tree, pkg, title, row, fresh -> true),
-           "could not dispatch click on newly visible row");
+   LiveVisibleTargets.Result observed = LiveVisibleTargets.findExact(tree, pkg, title, false);
+   require(!observed.incomplete, "offscreen row: final title scan incomplete");
+   LiveVisibleTargets.Target current = observed.unique();
+   require(current != null, "offscreen row: final title matches=" + observed.matches.size());
+   require(row.same(current), "offscreen row changed before dispatch: sameWindow="
+           + (row.window == current.window) + ", samePath=" + java.util.Arrays.equals(row.path, current.path)
+           + ", sameBounds=" + row.bounds.equals(current.bounds));
+   boolean[] gateReached = {false};
+   boolean clicked = LiveVisibleTargets.clickV4Navigation(tree, pkg, title, row, fresh -> {
+    gateReached[0] = true;
+    return true;
+   });
+   require(clicked, gateReached[0] ? "offscreen row: Android rejected ACTION_CLICK"
+           : "offscreen row: resolver rejected target before ACTION_CLICK");
   } finally { tree.recycle(); }
   waitValue(() -> fixture.navigationClicks, true, "newly visible row did not open");
   for (int i = 0; i < 30; i++) {
