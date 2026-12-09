@@ -97,6 +97,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    testDraftAfterScreenChange();
    testReconnectPayload();
    testCapturedAudioFrame();
+   result.putInt("synthetic_arabic_pcm_samples", testArabicSpeechFrames());
    long pcmToPlaybackMs = testPcmPlayback();
    result.putLong("typed_fixture_to_observed_row_ms", typedToRowMs);
    result.putLong("final_transcript_fixture_to_observed_row_ms", transcriptToRowMs);
@@ -227,6 +228,28 @@ public final class QaScrollInstrumentation extends Instrumentation {
  }
  private String editorText(){
   String[] value={""};runOnMainSync(()->value[0]=fixture.editor.getText().toString());return value[0];
+ }
+ private int testArabicSpeechFrames() throws Exception {
+  try (java.io.InputStream input = getContext().getAssets().open("scroll-up-ar.pcm")) {
+   byte[] speech = input.readAllBytes();
+   require(speech.length >= 3200 && speech.length <= 320000 && speech.length % 2 == 0,
+           "Arabic PCM fixture outside expected duration or sample alignment");
+   byte[] frame = new byte[1280];
+   int peakLevel = 0;
+   for (int offset = 0; offset < speech.length; offset += frame.length) {
+    int size = Math.min(frame.length, speech.length - offset);
+    System.arraycopy(speech, offset, frame, 0, size);
+    peakLevel = Math.max(peakLevel, LiveVoiceService.pcmLevel(frame, size));
+    String encoded = LiveVoiceService.capturedAudioPayload(frame, size)
+            .getJSONObject("audio").getString("data");
+    byte[] decoded = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+    require(decoded.length == size, "Arabic speech frame length changed");
+    for (int i = 0; i < size; i++)
+     require(decoded[i] == speech[offset + i], "Arabic speech sample changed");
+   }
+   require(peakLevel > 0, "synthetic speech was silent");
+   return speech.length / 2;
+  }
  }
  private void testCapturedAudioFrame() throws org.json.JSONException {
   // The recorder can return fewer bytes than its reusable capture buffer.
