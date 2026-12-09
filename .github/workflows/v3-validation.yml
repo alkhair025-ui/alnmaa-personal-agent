@@ -39,6 +39,8 @@ jobs:
           java -cp /tmp/v3-contracts com.alnmaa.agent.NamaAddressTest
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3TypedLaunchTest
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3SpokenChatTest
+          javac -encoding UTF-8 -d /tmp/v3-contracts app/src/main/java/com/alnmaa/agent/LiveReconnectBudget.java tests/LiveReconnectBudgetTest.java
+          java -cp /tmp/v3-contracts com.alnmaa.agent.LiveReconnectBudgetTest
       - name: Test V4 indexed screen and mark geometry
         run: |
           mkdir -p /tmp/v4-contracts

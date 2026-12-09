@@ -97,7 +97,7 @@ public final class LiveVoiceService extends Service {
   bargeIn.start(captureProfile.overlapOptIn(),captureProfile.conversationOnly());
   captureProcessing="not_started";
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;sentTurns=0;sentAudioFrames=0;blockedFrames=0;recordedFrames=0;micLevel=0;peakMicLevel=0;inputTranscriptions=0;receivedAudioBytes=0;playedAudioBytes=0;micSilenced=false;invalidServerMessages=0;
-  qaTrace.clear();audioMetrics.reset();chatReference.clear();lastForwardedVoiceAt=0;staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();personalExecutionMemory.clear();
+  qaTrace.clear();audioMetrics.reset();chatReference.clear();lastForwardedVoiceAt=0;staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectBudget.reset();reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();personalExecutionMemory.clear();
   archive=V3ChatArchive.begin(this,sessionNonce,textOnly?"typed":"voice");
   if(archive!=null&&sessionHistory!=null)archive.record("continued_from",sessionHistory.archiveId+"; prior conversation is historical, not a new command");
   V3ChatArchive journal=archive;
@@ -583,6 +583,7 @@ public final class LiveVoiceService extends Service {
  private volatile boolean active=false,ready=false;
  private volatile int epoch=0;
  private int failures=0;
+ private final LiveReconnectBudget reconnectBudget=new LiveReconnectBudget();
  private int reconnectCount=0;
  private String lastDisconnect="";
  private boolean resumeFallbackUsed=false;
@@ -2328,7 +2329,22 @@ public final class LiveVoiceService extends Service {
   }
   if(++failures>5){end(message+(textOnly?" توقفت المحادثة الكتابية.":" توقف الاستماع."),true);return;}
   publish(message+" إعادة الاتصال "+failures+"/5"+(screenSharing()?" — إرسال الشاشة متوقف مؤقتاً":""));
-  final int attempt=epoch;main.postDelayed(()->{if(current(attempt))connect();},Math.min(16000,1000L<<Math.min(failures,4)));
+  final int attempt=epoch;main.postDelayed(()->reconnectWhenBudgetAllows(attempt),Math.min(16000,1000L<<Math.min(failures,4)));
+ }
+ /** Keep the normal five consecutive-failure limit and session lifetime.
+  * A stable setup can clear that counter, but not the rolling churn budget.
+  * Delay only the next connection; never replay a request or audio packet. */
+ private void reconnectWhenBudgetAllows(int attempt){
+  if(!current(attempt)||ready)return;
+  long delay=reconnectBudget.reserveOrWait(SystemClock.elapsedRealtime());
+  if(delay>0){
+   if(archive!=null)archive.record("connection_cooldown","rolling reconnect limit; retry deferred "+delay+" ms; no request replay");
+   publish("الاتصال غير مستقر — ستتم إعادة الاتصال تلقائياً بعد مهلة تهدئة ("+
+     ((delay+999)/1000)+" ثانية)."+(screenSharing()?" — إرسال الشاشة متوقف مؤقتاً":""));
+   main.postDelayed(()->reconnectWhenBudgetAllows(attempt),delay);
+   return;
+  }
+  connect();
  }
  private void end(String message,boolean error){
   cancelSequence();
