@@ -197,7 +197,12 @@ public final class QaScrollInstrumentation extends Instrumentation {
   }
   require(verified,"requested page heading not observed");
   try (LiveDraftInput.Selection destination = awaitDraft("موعدنا")) {
-   require("draft_appended_verified_not_sent".equals(write(destination, "بكرا", true, calls)),
+   V4RequestInput followup = V4RequestInput.capture("كمل عليها بكرا", "", true, true, false, false, false);
+   require(followup.ready(), "typed follow-up unavailable");
+   LiveFastCommand append = LiveFastCommand.parse(followup.text);
+   require(append != null && append.kind == LiveFastCommand.Kind.APPEND,
+           "Syrian follow-up did not resolve to append");
+   require("draft_appended_verified_not_sent".equals(write(destination, append.value, true, calls)),
            "follow-up write on the verified destination failed");
    require("موعدنا بكرا".equals(editorText()) && clicks() == 1 && calls[0] == 3,
            "follow-up changed the destination or lost its existing draft");
