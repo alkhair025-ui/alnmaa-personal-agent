@@ -74,11 +74,24 @@ final class V4PlanningLoop {
  }
  /** Each proposal consumes one new, complete, current local observation.
   * The host must not expose raw draft state or internal keys to its planner. */
- Offer screen(V4ScreenIndex.Snapshot snapshot,long now){
+ Offer screen(V4ScreenIndex.Snapshot snapshot,long now){return screen(snapshot,now,false);}
+ /** A navigation adapter may request bounded read-only recovery after
+  * independently checking its current scope. Never refresh an editor write
+  * against a changed field, accept a foreign/stale observation, or replay
+  * an action with an uncertain effect. Shares the existing replan budget. */
+ Offer screen(V4ScreenIndex.Snapshot snapshot,long now,boolean refreshAllowed){
   if(state!=State.NEED_SCREEN||!current(now))return null;
   if(attempts>=maxSteps){stop("step_budget_exhausted");return null;}
-  if(snapshot==null||!snapshot.complete||!pkg.equals(snapshot.pkg)||snapshot.at<started||
-     snapshot.at>now||now-snapshot.at>V4ScreenIndex.MAX_AGE_MS||snapshot.generation<=lastGeneration){
+  if(snapshot!=null&&(!pkg.equals(snapshot.pkg)||snapshot.at<started||
+     snapshot.at>now||now-snapshot.at>V4ScreenIndex.MAX_AGE_MS||snapshot.generation<=lastGeneration)){
+   stop("observation_unavailable");return null;
+  }
+  boolean readRecovery=refreshAllowed&&(allowedActions&V4ScreenIndex.APPEND_TEXT)==0;
+  if(snapshot==null||!snapshot.complete||(readRecovery&&snapshot.size()==0)){
+   if(readRecovery&&replans<MAX_REPLANS){
+    if(snapshot!=null)lastGeneration=snapshot.generation;
+    replans++;code="refresh_observation";return null;
+   }
    stop("observation_unavailable");return null;
   }
   lastGeneration=snapshot.generation;offer=new Offer(++sequence,snapshot);state=State.NEED_PROPOSAL;

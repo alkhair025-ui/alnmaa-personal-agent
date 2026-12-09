@@ -4,7 +4,7 @@ import java.util.*;
 public final class V4GoalRunnerTest {
  static void check(boolean b,String why){if(!b)throw new AssertionError(why);}
  static final class Fake implements V4GoalRunner.Device {
-  String pkg;long now=100;int page,dispatches;boolean active=true,goal,stale,unknown,denied;
+  String pkg;long now=100;int page,dispatches,missing,empty;boolean active=true,goal,stale,unknown,denied,refresh;
   Fake(String pkg){this.pkg=pkg;}
   V4ScreenIndex.Element item(){
    return page<2?new V4ScreenIndex.Element(new int[]{1},4,"Scroll container","list","View",0,0,200,400,V4ScreenIndex.SCROLL_FORWARD):
@@ -12,7 +12,13 @@ public final class V4GoalRunnerTest {
   }
   public boolean active(){return active;}
   public boolean permits(V4ScreenIndex.Element e,int a){return !denied&&e.supports(a);}
-  public V4ScreenIndex.Snapshot observe(long gen){return new V4ScreenIndex.Snapshot(pkg,4,gen,++now,true,List.of(item()));}
+  public V4ScreenIndex.Snapshot observe(long gen){
+   ++now;
+   if(missing>0){missing--;return null;}
+   if(empty>0){empty--;return new V4ScreenIndex.Snapshot(pkg,4,gen,now,true,List.of());}
+   return new V4ScreenIndex.Snapshot(pkg,4,gen,now,true,List.of(item()));
+  }
+  public boolean canRefreshObservation(){return refresh&&active;}
   public V4GoalRunner.Dispatch dispatch(V4PlanningLoop.Ticket t,V4GoalRunner.FreshGate gate){
    V4ScreenIndex.Snapshot fresh=observe(t.screen.generation);
    if(stale){stale=false;return V4GoalRunner.Dispatch.STALE;}
@@ -83,6 +89,19 @@ public final class V4GoalRunnerTest {
   f=new Fake("example.app");run=runner(f,4);run.step();
   V4PlanningLoop.Ticket cancelledTicket=run.pendingTicket();run.cancel();
   check(!run.receipt(cancelledTicket,V4PlanningLoop.Outcome.VERIFIED_STEP),"late receipt after cancellation ignored");
+  f=new Fake("example.app");f.refresh=true;f.missing=1;f.empty=1;run=runner(f,4);
+  run.step();check(run.needsStep()&&f.dispatches==0,"missing read does not dispatch");
+  run.step();check(run.needsStep()&&f.dispatches==0,"empty read does not dispatch");
+  run.step();check(run.waiting()&&f.dispatches==1,"recovered observation dispatches once");
+  run.receipt(V4PlanningLoop.Outcome.UNKNOWN);
+  run.step();check(f.dispatches==1&&!run.needsStep(),"no replay after unknown effect");
+  f=new Fake("example.app");f.refresh=true;f.missing=3;run=runner(f,4);
+  run.step();run.step();run.step();
+  check(!run.needsStep()&&!run.completed()&&f.dispatches==0,"read recovery exhausted");
+  f=new Fake("example.app");f.missing=1;run=runner(f,4);
+  run.step();check(!run.needsStep()&&f.dispatches==0,"recovery requires adapter opt-in");
+  f=new Fake("example.app");f.refresh=true;f.missing=1;run=runner(f,4);
+  run.step();run.cancel();run.step();check(f.dispatches==0&&!run.needsStep(),"cancel during recovery");
   // The same runner handles a local editor without exposing its contents.
   final long[] draftClock={100};
   final int[] writes={0};

@@ -14,6 +14,9 @@ final class V4GoalRunner {
   boolean active();
   boolean permits(V4ScreenIndex.Element target,int action);
   V4ScreenIndex.Snapshot observe(long generation);
+  // Optional read-only recovery, not authority to execute. The device must
+  // independently prove the same eligible foreground scope.
+  default boolean canRefreshObservation(){return false;}
   Dispatch dispatch(V4PlanningLoop.Ticket ticket,FreshGate gate);
   boolean goalVerified();
  }
@@ -53,7 +56,10 @@ final class V4GoalRunner {
  V4PlanningLoop.Offer offerStep(){
   if(!needsStep())return null;
   try{
-   awaiting=loop.screen(device.observe(++generation),clock.getAsLong());
+   V4ScreenIndex.Snapshot observed=device.observe(++generation);
+   boolean incomplete=observed==null||!observed.complete||observed.size()==0;
+   boolean refresh=incomplete&&device.canRefreshObservation();
+   awaiting=loop.screen(observed,clock.getAsLong(),refresh);
    return awaiting;
   }catch(RuntimeException ex){terminal="goal_observation_unavailable";loop.cancel();return null;}
  }

@@ -2032,6 +2032,15 @@ public class ScreenLabService extends AccessibilityService {
    AccessibilityNodeInfo tree=root();if(tree==null)return null;
    try{return snapshot(tree,generation);}finally{tree.recycle();}
   }
+  public boolean canRefreshObservation(){
+   // Recover only from a temporarily incomplete read within the same
+   // currently visible package/window. Do not follow a user into another app.
+   if(!active())return false;
+   AccessibilityNodeInfo tree=root();if(tree==null)return false;
+   try{return active()&&tree.isVisibleToUser()&&pkg.contentEquals(tree.getPackageName())&&
+     (window<0||window==tree.getWindowId());}
+   finally{tree.recycle();}
+  }
   public V4GoalRunner.Dispatch dispatch(V4PlanningLoop.Ticket ticket,V4GoalRunner.FreshGate gate){
    if(!active())return V4GoalRunner.Dispatch.FAILED;
    AccessibilityNodeInfo tree=root();if(tree==null)return V4GoalRunner.Dispatch.STALE;
@@ -2047,12 +2056,16 @@ public class ScreenLabService extends AccessibilityService {
      String requested=V4GoalOptions.TARGET.equals(kind)?label:row.label;
      beforeClick=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(requested));
      // Re-read the entire authorized candidate set at the final click boundary.
+     final boolean[] authorized={false};
      boolean clicked=LiveVisibleTargets.clickV4Navigation(tree,pkg,requested,row,current->{
       V4ScreenIndex.Snapshot again=snapshot(tree,ticket.screen.generation);
       V4ScreenIndex.Element finalItem=again==null?null:again.element(ticket.number);
-      return active()&&expected.same(finalItem)&&expected.same(tagged(navigationProjection(current),kind))&&gate.authorize(again);
+      authorized[0]=active()&&expected.same(finalItem)&&expected.same(tagged(navigationProjection(current),kind))&&gate.authorize(again);
+      return authorized[0];
      });
-     if(!clicked)return V4GoalRunner.Dispatch.UNKNOWN;
+     // clickMatched short-circuits before ACTION_CLICK when this boundary
+     // was not consumed. Only that known no-dispatch case can replan.
+     if(!clicked)return authorized[0]?V4GoalRunner.Dispatch.UNKNOWN:V4GoalRunner.Dispatch.STALE;
      waitingKind=kind;waitingLabel=requested;waitingAction=ticket.action;checks=0;
      if(!V4GoalOptions.TARGET.equals(kind))visitedMenus.add(kind);
      return V4GoalRunner.Dispatch.REQUESTED;

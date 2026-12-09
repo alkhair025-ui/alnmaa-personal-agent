@@ -74,6 +74,30 @@ public final class V4PlanningLoopTest {
   loop.checkGoal(115);check(propose(loop,2,120,"Text field",append)==null,"no duplicate append");
   g=new Gate();loop=start(g,"unverified",click,4);t=propose(loop,1,110,"Search",click);
   check(loop.receipt(t,V4PlanningLoop.Outcome.VERIFIED_STEP,112)&&loop.state()==V4PlanningLoop.State.STOPPED,"no success before permitted dispatch");
+  // Read-only recovery shares the same total replan and deadline limits.
+  g=new Gate();loop=start(g,"read-recovery",click,4);
+  check(loop.screen(null,110,true)==null&&loop.state()==V4PlanningLoop.State.NEED_SCREEN&&loop.replans()==1,"missing observation refresh");
+  check(loop.attempts()==0,"no proposal or action on missing screen");
+  V4ScreenIndex.Snapshot empty=new V4ScreenIndex.Snapshot("example.app",7,1,111,true,List.of());
+  check(loop.screen(empty,112,true)==null&&loop.replans()==2,"empty observation refresh");
+  V4ScreenIndex.Snapshot ready=screen(2,120,"Search",click);
+  V4PlanningLoop.Offer recovered=loop.screen(ready,120,true);
+  check(recovered!=null&&loop.attempts()==0,"fresh screen can proceed");
+  t=loop.propose(recovered,1,click,121);
+  check(t!=null&&!loop.mayDispatch(t,screen(2,122,"Other",click),123),"changed preflight");
+  check(loop.receipt(t,V4PlanningLoop.Outcome.NOT_DISPATCHED_STALE,124)&&loop.state()==V4PlanningLoop.State.STOPPED,"shared refresh budget");
+  g=new Gate();loop=start(g,"read-exhausted",click,4);
+  loop.screen(null,110,true);loop.screen(null,111,true);
+  check(loop.screen(null,112,true)==null&&loop.state()==V4PlanningLoop.State.STOPPED&&loop.attempts()==0,"bounded missing observation");
+  g=new Gate();loop=start(g,"read-revoked",click,4);g.active=false;
+  check(loop.screen(null,110,true)==null&&loop.state()==V4PlanningLoop.State.STOPPED&&loop.replans()==0,"revocation forbids refresh");
+  g=new Gate();loop=start(g,"read-foreign",click,4);
+  V4ScreenIndex.Snapshot foreign=new V4ScreenIndex.Snapshot("other.app",7,1,110,false,List.of());
+  check(loop.screen(foreign,110,true)==null&&loop.state()==V4PlanningLoop.State.STOPPED&&loop.replans()==0,"foreign screen fails closed");
+  g=new Gate();loop=start(g,"read-editor",append,4);
+  check(loop.screen(null,110,true)==null&&loop.state()==V4PlanningLoop.State.STOPPED&&loop.replans()==0,"editor never refreshes its target");
+  g=new Gate();loop=start(g,"read-deadline",click,4);
+  check(loop.screen(null,30101,true)==null&&loop.state()==V4PlanningLoop.State.STOPPED,"refresh honors deadline");
   System.out.println("V4PlanningLoopTest passed");
  }
 }
