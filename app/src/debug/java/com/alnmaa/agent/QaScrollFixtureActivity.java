@@ -33,6 +33,27 @@ public final class QaScrollFixtureActivity extends Activity {
    for(int i=0;i<100;i++)rows.add("Synthetic row "+i);
    nativeList.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows));
    root.addView(nativeList,new FrameLayout.LayoutParams(-1,-1));
+  }else if("conversationRows".equals(mode)){
+   LinearLayout list = new LinearLayout(this);
+   list.setOrientation(LinearLayout.VERTICAL);
+   root.addView(list);
+   String[] names = {"فريق المكتب", "فريق العمل"};
+   String[] previews = {"فريق العمل", "موعدنا بكرا"};
+   for (int index = 0; index < names.length; index++) {
+    String name = names[index];
+    TextView row = new TextView(this);
+    row.setText(name);
+    row.setContentDescription(name + "\n" + previews[index]);
+    row.setOnClickListener(view -> {
+     navigationClicks++;
+     list.removeAllViews();
+     TextView heading = new TextView(this);
+     heading.setText(name);
+     heading.setAccessibilityHeading(true);
+     list.addView(heading);
+    });
+    list.addView(row);
+   }
   }else if("navigation".equals(mode)||"duplicate".equals(mode)){
    LinearLayout column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);
    Button library=new Button(this);library.setText("Library");

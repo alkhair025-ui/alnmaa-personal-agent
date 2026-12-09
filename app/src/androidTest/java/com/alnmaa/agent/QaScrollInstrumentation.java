@@ -94,6 +94,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(horizontal.complete&&horizontal.matches.isEmpty(),"horizontal collection must not be selected");
    testNavigation();
    testNestedTabLabel();
+   testNamedConversationRow();
    testDraft();
    testDraftAfterScreenChange();
    testReconnectPayload();
@@ -167,6 +168,35 @@ public final class QaScrollInstrumentation extends Instrumentation {
  }
  private int clicks(){
   int[] value={-1};runOnMainSync(()->value[0]=fixture.navigationClicks);return value[0];
+ }
+ private void testNamedConversationRow(){
+  mode("conversationRows");
+  LiveFastCommand command = LiveFastCommand.parse("فوت على محادثة فريق العمل");
+  require(command != null && command.kind == LiveFastCommand.Kind.CHAT
+          && "فريق العمل".equals(command.value), "named conversation command lost its title");
+  String title = command.value;
+  LiveVisibleTargets.Target row = targets(title).unique();
+  require(row != null, "conversation title must resolve once despite a matching preview");
+  require(targets("موعدنا بكرا").unique() == null, "message preview became a navigation target");
+  AccessibilityNodeInfo tree = root();
+  LiveScreenEvidence before;
+  try {
+   before = LiveScreenEvidence.capture(tree, title);
+   require(LiveVisibleTargets.clickV4Navigation(tree, pkg, title, row, fresh -> true),
+           "could not click the resolved conversation row");
+  } finally { tree.recycle(); }
+  waitValue(() -> fixture.navigationClicks, true, "conversation row did not open");
+  for (int i = 0; i < 30; i++) {
+   AccessibilityNodeInfo after = root();
+   try {
+    if (LiveScreenEvidence.newlyVisibleHeading(before, LiveScreenEvidence.capture(after, title))) {
+     require(clicks() == 1, "conversation row received more than one click");
+     return;
+    }
+   } finally { after.recycle(); }
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("requested conversation heading did not appear");
  }
  private void testNestedTabLabel(){
   mode("navigation");
