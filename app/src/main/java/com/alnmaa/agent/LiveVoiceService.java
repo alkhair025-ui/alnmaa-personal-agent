@@ -180,7 +180,7 @@ public final class LiveVoiceService extends Service {
  private volatile int observationReplies=0;
  private void enterToolReply(){synchronized(inputLock){replyDepth++;}}
  private void leaveToolReply(){synchronized(inputLock){replyDepth--;}}
- private boolean audioBoundaryBusy(){return replyDepth>0||observationReplies>0||pendingSequence!=null||deferredCalls!=null;}
+ private boolean audioBoundaryBusy(){return replyDepth>0||observationReplies>0||pendingSequence!=null||deferredCalls!=null||turnGate.typedInputActive();}
  private boolean finishPausedAudio(WebSocket ws,long now){
   if(!streamPause.shouldEnd(now,audioBoundaryBusy()))return true;
   try{
@@ -250,7 +250,7 @@ public final class LiveVoiceService extends Service {
   quietActionTurn=true;discardHeldReply();
   if(speakerChunkPending||playback.sizeBytes()>0||speakerPlaybackEnd>SystemClock.elapsedRealtime())interruptPlayback();
  }
- private void resetQuiet(){quietActionTurn=false;quietText.setLength(0);conversationalReply=false;inputClosed=false;inputEvidence.reset();typedTurnInput="";lastTranscriptAt=0;generationCompletedAt=-1;deferredCalls=null;discardHeldReply();}
+ private void resetQuiet(){turnGate.releaseTyped();quietActionTurn=false;quietText.setLength(0);conversationalReply=false;inputClosed=false;inputEvidence.reset();typedTurnInput="";lastTranscriptAt=0;generationCompletedAt=-1;deferredCalls=null;discardHeldReply();}
  private long lastTranscriptAt=0;
  private volatile long lastForwardedVoiceAt=0;
  private volatile boolean utteranceActive=false;
@@ -312,14 +312,14 @@ public final class LiveVoiceService extends Service {
  }
  private boolean overlapAllowed(){
   boolean route=capturePlaybackBlocked()&&overlapRouteId()>0;
-  return bargeIn.canOverlap(route,pendingSequence!=null,route);
+  return bargeIn.canOverlap(route,pendingSequence!=null||turnGate.typedInputActive(),route);
  }
  // Capture cares about hardware output, not PCM merely waiting in the queue.
  // Taking outputLock serializes this snapshot with AudioTrack.write/play and flush.
  private boolean capturePlaybackBlocked(){
   synchronized(outputLock){return turnGate.captureBlocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd);}
  }
- private boolean captureGuardActive(){return pendingSequence!=null||capturePlaybackBlocked();}
+ private boolean captureGuardActive(){return pendingSequence!=null||turnGate.typedInputActive()||capturePlaybackBlocked();}
  private boolean speakerGuardActive(){
   return pendingSequence!=null||turnGate.blocked(SystemClock.elapsedRealtime(),speakerPlaybackEnd,speakerChunkPending||playback.sizeBytes()>0);
  }
@@ -328,6 +328,7 @@ public final class LiveVoiceService extends Service {
   if(service==null||!service.active)return "الميكروفون متوقف — ابدأ محادثة صوتية";
   if(service.textOnly)return "وضع الكتابة — الميكروفون والصوت متوقفان";
   if(!service.ready||!service.audioRunning)return "جاري تجهيز الاتصال الصوتي…";
+  if(service.turnGate.typedInputActive())return "طلب كتابي قيد المعالجة — يعود الاستماع عند انتهاء الدور";
   if(service.micSilenced)return "Android يحجب الميكروفون — أغلق أي تطبيق آخر يستخدمه";
   if(service.captureGuardActive())return service.overlapAllowed()?(service.speakerAecRequested?"تجربة إلغاء الصدى — محادثة فقط":"تجربة المقاطعة عبر سماعات الرأس — للمحادثة فقط أثناء التداخل"):"جاري الرد — انتظر حتى يعود الاستماع";
   return "الميكروفون يستمع | المستوى: "+service.micLevel+" | المرسل: "+service.sentAudioFrames;
@@ -404,7 +405,11 @@ public final class LiveVoiceService extends Service {
   synchronized(inputLock){
   if(textOnly&&textAwaiting)return false;
   if(pendingSequence!=null){publish("هناك مهمة قيد التحقق؛ يمكنك إيقاف الجلسة لإلغائها.");return false;}
-  if(!textOnly&&speakerGuardActive()){publish("انتظر اكتمال الدور الصوتي قبل إرسال النص.");return false;}
+  if(!textOnly&&(speakerGuardActive()||!turnGate.canAcceptTyped(
+     !transcript.toString().trim().isEmpty()||inputClosed||turnActionAttempted||localSendHandled,
+     deferredCalls!=null||observationReplies>0||replyDepth>0))){
+   publish("الدور السابق لم ينتهِ؛ لم يُرسل النص الجديد. أعد الإرسال عند جاهزية الاستماع.");return false;
+  }
   try{
    cancelAppGoal();cancelFastNavigation();ScreenLabService goalLab=ScreenLabService.active;if(goalLab!=null)goalLab.cancelOpenGoal(null);
    qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
@@ -421,8 +426,14 @@ public final class LiveVoiceService extends Service {
     if(!sendRealtime(socket,new JSONObject().put("audioStreamEnd",true)))return false;
     streamPause.ended();utteranceActive=false;
    }
-   if(!socket.send(new JSONObject().put("realtimeInput",new JSONObject().put("text",text)).toString()))return false;
-    typedTurnInput=text;
+   // Reserve one remote typed turn before the socket send. The capture
+   // thread uses the generation fence to discard frames crossing this edge.
+   if(!turnGate.beginTyped())return false;
+   typedTurnInput=text;
+   boolean sent=false;
+   try{sent=socket.send(new JSONObject().put("realtimeInput",new JSONObject().put("text",text)).toString());}
+   finally{if(!sent)resetQuiet();}
+   if(!sent)return false;
    interruptPlayback();if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());conversation.message(true,text);lastUserText=text;lastAssistantText="";newOutput=false;
    if(textOnly){
     textAwaiting=true;final long turn=++textTurn;final int e=epoch;
@@ -877,13 +888,13 @@ public final class LiveVoiceService extends Service {
      if(!t.isEmpty()){inputTranscriptions++;if(!t.trim().isEmpty()){staleTools.freshInput();lastTranscriptAt=SystemClock.elapsedRealtime();}}
      String previous=transcript.toString(),delta=t;
      if(in.optBoolean("finished")&&previous.length()>=12&&t.length()>=previous.length()&&t.startsWith(previous))delta=t.substring(previous.length());
-     if(!delta.trim().isEmpty()){cancelAppGoal();cancelFastNavigation();if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);}
+     if(typedTurnInput.isEmpty()&&!delta.trim().isEmpty()){cancelAppGoal();cancelFastNavigation();if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);}
      if(transcript.length()+delta.length()<=1200){transcript.append(delta);lastUserText=transcript.toString();if(!delta.isEmpty())conversation.append(true,delta);}else transcriptTruncated=true;
       // Partial text must not silence a normal conversation.
       boolean finalInput=in.optBoolean("finished");if(finalInput)inputClosed=true;
       inputEvidence.observe(t,in.has("finished"),finalInput);
      qaTrace.transcript(SystemClock.elapsedRealtime(),!t.isEmpty(),finalInput);
-     if(finalInput&&bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
+     if(finalInput&&typedTurnInput.isEmpty()&&bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
      if(finalInput&&!transcriptTruncated&&!localSendHandled&&!turnActionAttempted){
       String raw=transcript.toString();
        if(typedTurnInput.isEmpty()&&currentInputReady()&&tryExplicitAppLaunch(currentRequestInput(),true)){
@@ -928,7 +939,7 @@ public final class LiveVoiceService extends Service {
      if(quietActionTurn)turnGate.completeQuiet(SystemClock.elapsedRealtime());else turnGate.complete(SystemClock.elapsedRealtime());
      completedTurns++;
      if(textOnly){textAwaiting=false;publish("متصل — محادثة كتابية");}
-     if(bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
+     if(typedTurnInput.isEmpty()&&bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
       if(!localSendHandled&&!transcriptTruncated&&!turnActionAttempted&&typedTurnInput.isEmpty()&&currentInputReady()&&transcript.length()>0&&isLocalCandidate(transcript.toString())){
        quietAction();
        if(applyDraftCommand(transcript.toString(),false)){localSendHandled=true;turnActionAttempted=true;}
@@ -2027,6 +2038,7 @@ public final class LiveVoiceService extends Service {
     byte[] buffer=new byte[1280];int emptyReads=0;
     while(audioCurrent(e,generation)){
      try{
+      long inputBeforeRead=turnGate.inputGeneration();
       boolean taskBeforeRead=pendingSequence!=null;
       boolean playbackBeforeRead=capturePlaybackBlocked();
       int routeBeforeRead=overlapRouteId();
@@ -2047,7 +2059,7 @@ public final class LiveVoiceService extends Service {
       if(ws.queueSize()>262144){audioFailure(e,generation,"الاتصال الصوتي بطيء؛ إعادة الاتصال.");break;}
       synchronized(inputLock){
        if(!audioCurrent(e,generation))break;
-       boolean taskNow=pendingSequence!=null;
+       boolean taskNow=pendingSequence!=null||turnGate.typedCaptureBlocked(inputBeforeRead);
        boolean playbackNow=capturePlaybackBlocked();
        V3BargeIn.Capture decision=bargeIn.captureDecision(playbackBeforeRead,playbackNow,taskBeforeRead,taskNow,routeBeforeRead,overlapRouteId());
        boolean blocked=decision==V3BargeIn.Capture.BLOCK;

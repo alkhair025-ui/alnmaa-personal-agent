@@ -10,10 +10,10 @@ export const PRODUCTION_AUTH_ENDPOINTS = Object.freeze({
   workerTokenUrl: 'https://alnmaa-agent-ai.alkhair025.workers.dev/live-token',
   constrainedLiveUrl: 'https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
 });
-// Source: reviewed normal dialogue plus opt-in speaker AEC instruction prefix (30 unchanged tools).
+// Source: reviewed normal dialogue, optional speaker AEC prefix and historical execution-context description (30 tools; schemas unchanged).
 // Any production setup, helper schema, or V3 declaration edit requires review.
 const PRODUCTION_DECLARATION_SHA256 =
-  'bdcf97f0faa4a7335ac014c81b6d7cdbcae4e3dc7c0afbb5d6dfe2cff18debc9';
+  'cc89ef74344d0a24c83d393c91185004100288d4b30f9a18d16358a28a7968d9';
 
 function sliceBetween(source, start, end) {
   const from = source.indexOf(start);

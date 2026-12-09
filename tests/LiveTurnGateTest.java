@@ -27,6 +27,32 @@ public final class LiveTurnGateTest {
   gate.response(14000);gate.completeQuiet(14001);
   require(!gate.blocked(14001,0,false),"silent tool does not mute");
   gate.reset();require(!gate.blocked(14002,0,false),"new audio generation clears gate");
+  require(gate.canAcceptTyped(false,false),"idle allows new typed input");
+  require(!gate.canAcceptTyped(true,false),"do not overwrite unfinished spoken input");
+  require(!gate.canAcceptTyped(false,true),"deferred tool retains its input");
+  gate.response(15000);
+  require(!gate.canAcceptTyped(false,false),"do not overwrite previous response");
+  require(!gate.captureBlocked(15001,0),"ordinary thinking does not mute voice");
+  gate.complete(15002);
+  long beforeTyped=gate.inputGeneration();
+  require(gate.beginTyped(),"first remote typed turn");
+  require(!gate.beginTyped(),"no second owner");
+  require(!gate.canAcceptTyped(false,false),"typed turn remains owned");
+  require(gate.typedCaptureBlocked(beforeTyped),"discard frame crossing typed start");
+  long duringTyped=gate.inputGeneration();
+  require(gate.typedCaptureBlocked(duringTyped),"discard microphone during typed turn");
+  gate.complete(15003);
+  require(!gate.canAcceptTyped(false,false),"response completion alone does not release input");
+  gate.releaseTyped();
+  require(gate.typedCaptureBlocked(duringTyped),"discard frame crossing typed end");
+  require(gate.typedCaptureBlocked(beforeTyped),"discard frame spanning both boundaries");
+  require(!gate.typedCaptureBlocked(gate.inputGeneration()),"fresh frame after typed completion");
+  require(gate.canAcceptTyped(false,false),"next typed request accepted");
+  require(gate.beginTyped(),"new typed turn");
+  long priorReset=gate.inputGeneration();
+  gate.reset();
+  require(gate.typedCaptureBlocked(priorReset),"reset fences in-flight PCM");
+  require(!gate.typedInputActive(),"reset releases typed owner");
   System.out.println("LiveTurnGate tests passed");
  }
 }
