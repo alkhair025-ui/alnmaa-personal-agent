@@ -87,6 +87,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    testDraft();
    testDraftAfterScreenChange();
    testReconnectPayload();
+   testCapturedAudioFrame();
    long pcmToPlaybackMs = testPcmPlayback();
    result.putLong("typed_fixture_to_observed_row_ms", typedToRowMs);
    result.putLong("final_transcript_fixture_to_observed_row_ms", transcriptToRowMs);
@@ -217,6 +218,23 @@ public final class QaScrollInstrumentation extends Instrumentation {
  }
  private String editorText(){
   String[] value={""};runOnMainSync(()->value[0]=fixture.editor.getText().toString());return value[0];
+ }
+ private void testCapturedAudioFrame() throws org.json.JSONException {
+  // The recorder can return fewer bytes than its reusable capture buffer.
+  byte[] buffer = new byte[1280];
+  java.util.Arrays.fill(buffer, (byte) 0x7f);
+  int bytesRead = 640;
+  for (int i = 0; i < bytesRead; i += 2) {
+   int sample = (i % 4 == 0) ? 512 : -512;
+   buffer[i] = (byte) sample;
+   buffer[i + 1] = (byte) (sample >> 8);
+  }
+  require(LiveVoiceService.pcmLevel(buffer, bytesRead) == 512, "level included stale samples");
+  org.json.JSONObject audio = LiveVoiceService.capturedAudioPayload(buffer, bytesRead).getJSONObject("audio");
+  require("audio/pcm;rate=16000".equals(audio.getString("mimeType")), "incorrect capture format");
+  byte[] sent = android.util.Base64.decode(audio.getString("data"), android.util.Base64.DEFAULT);
+  require(java.util.Arrays.equals(sent, java.util.Arrays.copyOf(buffer, bytesRead)),
+          "encoded microphone frame differed from the valid captured bytes");
  }
  private void testReconnectPayload() throws org.json.JSONException {
   LiveConversation dialogue = new LiveConversation();

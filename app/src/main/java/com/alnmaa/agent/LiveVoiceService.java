@@ -260,7 +260,12 @@ public final class LiveVoiceService extends Service {
  private volatile String micSource="—";
  private volatile boolean micSilenced=false;
  private volatile int invalidServerMessages=0;
- private static int pcmLevel(byte[] pcm,int length){
+ static JSONObject capturedAudioPayload(byte[] pcm, int length) throws JSONException {
+  JSONObject audio = new JSONObject().put("mimeType", "audio/pcm;rate=16000")
+    .put("data", Base64.encodeToString(pcm, 0, length, Base64.NO_WRAP));
+  return new JSONObject().put("audio", audio);
+ }
+ static int pcmLevel(byte[] pcm,int length){
   long sum=0;int count=length/2;
   for(int i=0;i+1<length;i+=2){int n=(short)((pcm[i]&255)|(pcm[i+1]<<8));sum+=(long)n*n;}
   return count==0?0:(int)Math.sqrt((double)sum/count);
@@ -2191,7 +2196,7 @@ public final class LiveVoiceService extends Service {
        if(!finishPausedAudio(ws,capturedAt)){audioFailure(e,generation,"تعذر إنهاء بث الصوت المؤقت؛ إعادة الاتصال.");break;}
        if(blocked)continue;
        if(streamPause.longPause(capturedAt)&&audioBoundaryBusy())audioMetrics.pauseSkipped();
-       if(!sendRealtime(ws,new JSONObject().put("audio",new JSONObject().put("mimeType","audio/pcm;rate=16000").put("data",Base64.encodeToString(buffer,0,n,Base64.NO_WRAP))))){
+       if(!sendRealtime(ws,capturedAudioPayload(buffer,n))){
         audioFailure(e,generation,"تعذر إرسال الصوت؛ إعادة الاتصال.");break;
        }
        audioMetrics.forwarded(n);sentAudioFrames++;streamPause.forwarded(capturedAt);utteranceActive=true;
