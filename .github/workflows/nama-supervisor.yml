@@ -1,0 +1,36 @@
+name: NAMA Supervisor
+on:
+  push:
+    branches: [feature/nama-supervisor]
+    paths:
+      - 'supervisor/**'
+      - '.github/workflows/nama-supervisor.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nama-supervisor
+  cancel-in-progress: false
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test supervisor
+        run: python3 -m unittest discover -s supervisor -p 'test_*.py'
+      - name: Inspect latest V4 validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 supervisor/monitor.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nama-supervisor-report
+          path: supervisor-report.json
+          if-no-files-found: error
+          retention-days: 7
