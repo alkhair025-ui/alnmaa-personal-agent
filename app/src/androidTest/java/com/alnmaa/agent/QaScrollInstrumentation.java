@@ -182,19 +182,125 @@ public final class QaScrollInstrumentation extends Instrumentation {
  private int clicks(){
   int[] value={-1};runOnMainSync(()->value[0]=fixture.navigationClicks);return value[0];
  }
+ /** Test-only independent view evidence. Each scroll must actually move the
+  * list and settle before another action. Neither the requested title nor an
+  * expected scroll capability is used to decide whether a read is fresh. */
+ private static final class ListViewport {
+  final int first,last,top,bottom;
+  final boolean canDown;
+  final java.util.Set<String> visibleRows;
+  ListViewport(int first,int last,int top,int bottom,boolean canDown,java.util.Set<String> visibleRows){
+   this.first=first;this.last=last;this.top=top;this.bottom=bottom;this.canDown=canDown;this.visibleRows=visibleRows;
+  }
+  boolean samePosition(ListViewport other){
+   return other!=null&&first==other.first&&last==other.last&&top==other.top&&bottom==other.bottom;
+  }
+  boolean sameObservation(ListViewport other){
+   return samePosition(other)&&canDown==other.canDown&&visibleRows.equals(other.visibleRows);
+  }
+  String describe(){return "first="+first+", last="+last+", top="+top+", bottom="+bottom+
+    ", rows="+visibleRows.size()+", canDown="+canDown;}
+ }
+ private ListViewport listViewport(){
+  ListViewport[] observed={null};
+  runOnMainSync(()->{
+   android.widget.ListView list=fixture.nativeList;
+   if(list==null||list.getChildCount()==0||list.isLayoutRequested())return;
+   int count=list.getChildCount();
+   android.graphics.Rect viewport=new android.graphics.Rect();
+   if(!list.getGlobalVisibleRect(viewport))return;
+   java.util.Set<String> labels=new java.util.HashSet<>();
+   for(int i=0;i<count;i++){
+    android.view.View child=list.getChildAt(i);
+    android.graphics.Rect bounds=new android.graphics.Rect();
+    if(child instanceof android.widget.TextView&&child.getGlobalVisibleRect(bounds)&&
+       android.graphics.Rect.intersects(viewport,bounds)){
+     labels.add(((android.widget.TextView)child).getText().toString());
+    }
+   }
+   observed[0]=new ListViewport(list.getFirstVisiblePosition(),list.getLastVisiblePosition(),
+      list.getChildAt(0).getTop(),list.getChildAt(count-1).getBottom(),list.canScrollVertically(1),labels);
+  });
+  return observed[0];
+ }
+ private static final class FixtureListRows {
+  final java.util.Set<String> labels=new java.util.HashSet<>();
+  int lists,visited;
+  boolean complete=true;
+ }
+ private void collectFixtureListRows(AccessibilityNodeInfo node,boolean inList,int depth,FixtureListRows found){
+  if(!found.complete)return;
+  if(depth>16||++found.visited>500){found.complete=false;return;}
+  if(!node.isVisibleToUser())return;
+  if(!pkg.contentEquals(String.valueOf(node.getPackageName()))){found.complete=false;return;}
+  boolean list="android.widget.ListView".equals(String.valueOf(node.getClassName()));
+  if(list)found.lists++;
+  boolean within=inList||list;
+  if(within&&!list&&node.getText()!=null&&node.getText().length()>0)found.labels.add(node.getText().toString());
+  for(int i=0;i<node.getChildCount();i++){
+   AccessibilityNodeInfo child=node.getChild(i);
+   if(child==null){found.complete=false;break;}
+   try{collectFixtureListRows(child,within,depth+1,found);}finally{child.recycle();}
+  }
+ }
+ private static final class OffscreenObservation {
+  final ListViewport viewport;
+  final ScreenLabService.ScrollScan scroll;
+  final LiveVisibleTargets.Result target;
+  OffscreenObservation(ListViewport viewport,ScreenLabService.ScrollScan scroll,LiveVisibleTargets.Result target){
+   this.viewport=viewport;this.scroll=scroll;this.target=target;
+  }
+ }
+ private OffscreenObservation awaitOffscreenObservation(String title,ListViewport previous){
+  long deadline=SystemClock.elapsedRealtime()+5000;
+  ListViewport last=null;
+  int stable=0,visibleCount=-1;
+  boolean moved=previous==null;
+  while(SystemClock.elapsedRealtime()<deadline){
+   ListViewport now=listViewport();
+   if(now!=null&&!now.visibleRows.isEmpty()){
+    if(previous==null||!previous.samePosition(now))moved=true;
+    stable=now.sameObservation(last)?stable+1:1;
+    last=now;
+    if(moved&&(previous==null||!previous.samePosition(now))&&stable>=4){
+     AccessibilityNodeInfo tree=root();
+     try{
+      FixtureListRows rows=new FixtureListRows();
+      collectFixtureListRows(tree,false,0,rows);
+      visibleCount=rows.labels.size();
+      // Synchronize on every visible synthetic row, independently of the
+      // destination. A stale cache cannot justify another scroll.
+      if(rows.complete&&rows.lists==1&&now.visibleRows.equals(rows.labels)){
+       ScreenLabService.ScrollScan scroll=ScreenLabService.scrollScan(tree,pkg,"down");
+       LiveVisibleTargets.Result target=LiveVisibleTargets.findExact(tree,pkg,title,false);
+       if(now.sameObservation(listViewport()))return new OffscreenObservation(now,scroll,target);
+      }
+     }finally{tree.recycle();}
+    }
+   }else{last=null;stable=0;}
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("list movement or fresh settled observation unavailable: moved="+moved+
+       ", viewport="+(last==null?"unavailable":last.describe())+", accessibilityRows="+visibleCount);
+ }
  private void testOffscreenConversation(boolean inspectBeforeClick) throws java.util.concurrent.TimeoutException {
   mode("hiddenConversation");
   String title = "فريق العمل";
-  require(targets(title).matches.isEmpty(), "requested row must start off screen");
+  OffscreenObservation viewportScan=awaitOffscreenObservation(title,null);
+  require(!viewportScan.target.incomplete&&viewportScan.target.matches.isEmpty(), "requested row must start off screen");
   LiveVisibleTargets.Target row = null;
   for (int page = 0; page < 5 && row == null; page++) {
-   ScreenLabService.ScrollScan visibleList = scan("down");
-   require(visibleList.complete && visibleList.unique() != null, "list cannot advance safely");
+   ScreenLabService.ScrollScan visibleList=viewportScan.scroll;
+   require(viewportScan.viewport.canDown&&visibleList.complete&&visibleList.unique()!=null,
+           "list cannot advance safely: page="+page+", "+viewportScan.viewport.describe()+
+           ", complete="+visibleList.complete+", scrollMatches="+visibleList.matches.size());
    dispatch(visibleList.unique(), "down");
-   ui.waitForIdle(150, 3000);
-   row = targets(title).unique();
+   viewportScan=awaitOffscreenObservation(title,viewportScan.viewport);
+   require(!viewportScan.target.incomplete&&viewportScan.target.matches.size()<=1,
+           "post-scroll target scan incomplete or ambiguous");
+   row=viewportScan.target.unique();
   }
-  require(row != null, "named row was never resolved after scrolling");
+  require(row != null, "named row was never resolved after scrolling; "+viewportScan.viewport.describe());
   final int window=row.window;
   V4NavigationPilot pilot=new V4NavigationPilot("offscreen-"+SystemClock.elapsedRealtime(),pkg,
       V4ScreenIndex.CLICK,()->true,SystemClock.elapsedRealtime());
