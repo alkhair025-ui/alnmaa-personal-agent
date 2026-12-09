@@ -204,13 +204,14 @@ public final class QaScrollInstrumentation extends Instrumentation {
             + (row.window == current.window) + ", samePath=" + java.util.Arrays.equals(row.path, current.path)
             + ", sameBounds=" + row.bounds.equals(current.bounds));
    }
-   boolean[] gateReached = {false};
-   boolean clicked = LiveVisibleTargets.clickV4Navigation(tree, pkg, title, row, fresh -> {
-    gateReached[0] = true;
+   int[] gateCalls = {0};
+   LiveVisibleTargets.NavigationAttempt outcome = LiveVisibleTargets.attemptV4Navigation(tree, pkg, title, row, fresh -> {
+    gateCalls[0]++;
     return true;
    });
-   require(clicked, gateReached[0] ? "offscreen row: Android rejected ACTION_CLICK"
-           : "offscreen row: resolver rejected target before ACTION_CLICK");
+   require(outcome == LiveVisibleTargets.NavigationAttempt.REQUESTED,
+           "offscreen row: " + outcome + ", final gate calls=" + gateCalls[0]);
+   require(gateCalls[0] == 1, "offscreen row: a read refresh must not repeat authorization");
   } finally { tree.recycle(); }
   waitValue(() -> fixture.navigationClicks, true, "newly visible row did not open");
   for (int i = 0; i < 30; i++) {
