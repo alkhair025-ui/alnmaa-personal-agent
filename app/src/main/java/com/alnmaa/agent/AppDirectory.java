@@ -20,6 +20,7 @@ final class AppDirectory {
  static String norm(String raw){return AppNameMatcher.norm(raw);}
  static String knownPackage(String query){
   String n=norm(query);
+  if(n.startsWith("ال")&&n.length()>4)n=n.substring(2);
   if(Arrays.asList("whatsapp","whatsappmessenger","واتساب","وتساب","واتس","وتس","الواتس","الوتس","الواتساب","الوتساب","واتسابمسنجر").contains(n))return "com.whatsapp";
   if(Arrays.asList("whatsappbusiness","واتساببزنس","واتساببيزنس","وتساببزنس","وتساببيزنس","واتسبيزنس","واتساباعمال","واتساعمال","واتساعمال","واتسابالاعمال","واتسالاعمال","واتسابللاعمال","واتسللاعمال","وتسابالاعمال","whatsappللاعمال","whatsappالاعمال","الواتسابللاعمال").contains(n))return "com.whatsapp.w4b";
   if(Arrays.asList("telegram","تلغرام","تيليغرام","تليغرام","تيلغرام","تليجرام").contains(n))return "org.telegram.messenger";
@@ -69,6 +70,15 @@ final class AppDirectory {
   List<Entry> matches=new ArrayList<>();
   for(Entry e:list(c))if(AppNameMatcher.literalLaunchMatch(query,known,e.label,e.pkg))matches.add(e);
   return new Match(matches,matches.size()==1);
+ }
+ /** Resolve the request independently of the model suggestion. Do not
+  * use learned or approximate matches for an automatically executed launch. */
+ static Entry groundedLaunch(Context c,String query,String proposed){
+  if(query==null||query.isEmpty()||proposed==null||proposed.isEmpty())return null;
+  Match requested=findLiteral(c,query);
+  if(!requested.exact||requested.entries.size()!=1)return null;
+  Entry entry=requested.entries.get(0);
+  return AppNameMatcher.literalLaunchMatch(proposed,knownPackage(proposed),entry.label,entry.pkg)?entry:null;
  }
  static Match find(Context c,String query,String knownPackage){
   String wanted=norm(query);

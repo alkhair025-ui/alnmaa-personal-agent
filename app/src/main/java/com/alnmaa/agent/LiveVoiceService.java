@@ -1035,8 +1035,11 @@ public final class LiveVoiceService extends Service {
    if(c==null)continue;
    String name=c.optString("name");
    if("send_current_draft".equals(name)&&!LiveCommandIntent.currentSend(currentUtterance()))return false;
+   if("open_app".equals(name)&&c.optJSONObject("args")!=null&&
+      AppDirectory.groundedLaunch(this,AppNameMatcher.requestedLaunch(currentUtterance(),false),c.optJSONObject("args").optString("app"))==null)return false;
    if(V3TaskPlan.TOOL_NAME.equals(name)){
     V3TaskPlan plan=V3LiveProtocol.decode(c);
+    if(!launchPlanGrounded(currentUtterance(),plan))return false;
     if(!V3RequestEvidence.planFailure(chatEvidenceText(currentUtterance(),plan),plan,planHistory(plan)).isEmpty()||(V3CompoundSend.hasSend(plan)&&!compoundInputReady()))return false;
    }
    if("live_write_draft".equals(name)&&c.optJSONObject("args")!=null&&
@@ -1189,6 +1192,9 @@ public final class LiveVoiceService extends Service {
   for(int i=0;i<array.length();i++){
    JSONObject item=array.optJSONObject(i);
    if(item==null||!(item.opt("action") instanceof String)||!(item.opt("value") instanceof String))return "sequence_invalid_not_executed";
+   if("open_app".equals(item.optString("action"))&&
+      AppDirectory.groundedLaunch(this,AppNameMatcher.orderedLaunch(currentUtterance()),item.optString("value"))==null)
+    return "app_launch_not_in_current_request";
    steps.add(new LiveOrderedSteps.Step(item.optString("action"),item.optString("value")));
   }
   return LiveOrderedSteps.execute(steps,step->{
@@ -1197,7 +1203,10 @@ public final class LiveVoiceService extends Service {
     case "get_media_volume":return LivePhoneActions.mediaVolume(this);
     case "get_battery_status":return LivePhoneActions.battery(this);
     case "set_media_volume":return LivePhoneActions.setMediaVolume(this,step.value);
-    case "open_app":return openApp(step.value);
+    case "open_app":
+     AppDirectory.Entry entry=AppDirectory.groundedLaunch(this,AppNameMatcher.orderedLaunch(currentUtterance()),step.value);
+     return entry==null?"app_launch_not_in_current_request":
+       !LiveControlPreferences.allowed(this,entry.pkg)?"app_control_disabled_or_excluded":launchResolvedApp(entry,entry.pkg);
     case "open_settings":return LivePhoneActions.settings(this,step.value);
     case "start_timer":return LivePhoneActions.timer(this,step.value);
     case "show_alarms":return LivePhoneActions.alarms(this);
@@ -1230,6 +1239,15 @@ public final class LiveVoiceService extends Service {
  }
  private volatile SequenceRun pendingSequence;
  /** Validate support and all step types before initiating any action. */
+ private boolean launchPlanGrounded(String raw,V3TaskPlan plan){
+  if(plan==null)return true;
+  for(int i=0;i<plan.steps().size();i++){
+   V3TaskPlan.Step step=plan.steps().get(i);
+   if("open_app".equals(step.action())&&(i!=0||
+      AppDirectory.groundedLaunch(this,AppNameMatcher.requestedLaunch(raw,plan.steps().size()>1),step.value())==null))return false;
+  }
+  return true;
+ }
  private SequenceRun prepareV3(int e,WebSocket ws,String id,V3TaskPlan plan){
   ScreenLabService lab=ScreenLabService.active;
   if(plan==null||textOnly||!currentInputReady()||lab==null||navigationSessionId().isEmpty())return null;
@@ -1241,9 +1259,9 @@ public final class LiveVoiceService extends Service {
    switch(step.action()){
     case "open_app":
      if(i!=0)return null;
-     AppDirectory.Match m=AppDirectory.find(this,step.value(),AppDirectory.knownPackage(step.value()));
-     if(!m.exact||m.entries.size()!=1)return null;
-     pkg=m.entries.get(0).pkg;
+     AppDirectory.Entry entry=AppDirectory.groundedLaunch(this,AppNameMatcher.requestedLaunch(currentUtterance(),plan.steps().size()>1),step.value());
+     if(entry==null)return null;
+     pkg=entry.pkg;
      if(!LiveControlPreferences.allowed(this,pkg))return null;
      if(!V3LegacyPlan.whatsapp(pkg)&&plan.steps().size()!=1)return null;
      chat=V3LegacyPlan.whatsapp(pkg)&&!lab.v3ChatTitle(pkg).isEmpty();break;
@@ -1499,6 +1517,7 @@ public final class LiveVoiceService extends Service {
      if(mapped!=null&&archive!=null)archive.record("v3_legacy_route",name+" -> "+mapped.steps().get(0).action());
     V3TaskPlan plan=mapped!=null?mapped:V3LiveProtocol.decode(call);
     String evidenceFailure=V3RequestEvidence.planFailure(chatEvidenceText(utterance,plan),plan,planHistory(plan));
+    if(evidenceFailure.isEmpty()&&!launchPlanGrounded(utterance,plan))evidenceFailure="app_launch_not_in_current_request";
     if(evidenceFailure.isEmpty()&&V3CompoundSend.hasSend(plan)&&!compoundInputReady())evidenceFailure="compound_input_not_complete";
     SequenceRun run=evidenceFailure.isEmpty()?prepareV3(e,ws,id,plan):null;
     if(run==null){result=evidenceFailure.isEmpty()?"v3_plan_unsupported_or_not_authorized":evidenceFailure;
@@ -1517,7 +1536,9 @@ public final class LiveVoiceService extends Service {
     result=cancelRecipientReview();
    }else if("open_app".equals(name)&&args!=null){
     String app=args.optString("app","").trim();
-    if(!app.isEmpty()&&app.length()<=100)result=openApp(app);
+    AppDirectory.Entry entry=AppDirectory.groundedLaunch(this,AppNameMatcher.requestedLaunch(utterance,false),app);
+    result=entry==null?"app_launch_not_in_current_request":
+      !LiveControlPreferences.allowed(this,entry.pkg)?"app_control_disabled_or_excluded":launchResolvedApp(entry,entry.pkg);
    }else if("get_media_volume".equals(name)){
     result=LivePhoneActions.mediaVolume(this);
    }else if("get_battery_status".equals(name)){

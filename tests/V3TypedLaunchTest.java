@@ -14,6 +14,18 @@ public final class V3TypedLaunchTest {
   check(AppNameMatcher.literalLaunchMatch("Telegram","","Telegram","org.telegram.messenger"),"literal installed label");
   check(!AppNameMatcher.literalLaunchMatch("واتساب لأمل","","WhatsApp","com.whatsapp"),"recipient-qualified request not app label");
   check(!AppNameMatcher.literalLaunchMatch("Telegam","","Telegram","org.telegram.messenger"),"no fuzzy launch");
+  check(AppNameMatcher.requestedLaunch("طيب، افتح الفيسبوك.",false).equals("الفيسبوك"),"spoken polite punctuation");
+  check(AppNameMatcher.requestedLaunch("ادخل على الملف الشخصي.",false).isEmpty(),"page request is not app launch");
+  check(AppNameMatcher.requestedLaunch("تحميل واتساب للأعمال",false).isEmpty(),"download is not launch");
+  check(AppNameMatcher.requestedLaunch("اطلع من التطبيق",false).isEmpty(),"exit is not launch");
+  check(AppNameMatcher.requestedLaunch("اكتب افتح فيسبوك",false).isEmpty(),"dictation cannot launch");
+  check(AppNameMatcher.requestedLaunch("افتح فيسبوك. افتح تلغرام.",false).equals("فيسبوك. افتح تلغرام"),"combined speech is not an exact installed app query");
+  check(!AppNameMatcher.literalLaunchMatch("فيسبوك. افتح تلغرام","","Telegram","org.telegram.messenger"),"combined speech does not resolve to Telegram");
+  check(AppNameMatcher.requestedLaunch("افتح واتساب وبعدين اكتب مرحبا",true).equals("واتساب"),"explicit first launch");
+  check(AppNameMatcher.requestedLaunch("اكتب مرحبا وبعدين افتح واتساب",true).isEmpty(),"V3 cannot reorder launch");
+  check(AppNameMatcher.orderedLaunch("اضبط الصوت ثم افتح Telegram").equals("Telegram"),"explicit last launch");
+  check(AppNameMatcher.orderedLaunch("افتح فيسبوك ثم افتح Telegram").isEmpty(),"two app launches are ambiguous in ordered plan");
+  check(AppNameMatcher.orderedLaunch("اضبط الصوت ثم لا تفتح Telegram").isEmpty(),"negated launch");
   System.out.println("V3TypedLaunchTest passed");
  }
 }
