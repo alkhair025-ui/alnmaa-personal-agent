@@ -36,7 +36,14 @@ public final class V3AudioMetricsTest {
   check(m.report().contains("dialogue_hold_release_max_ms=350"),m.report());
   check(m.report().contains("dialogue_hold_discarded_count=1"),m.report());
   check(m.report().contains("dialogue_hold_discard_wait_ms=80"),m.report());
-  m.reset();check(m.report().contains("audio_stream_pause_ends=0"),m.report());
+  m.generationCompleted();m.generationReleased();m.generationToTurn(420);m.generationToTurn(-1);m.generationToTurn(900);
+  check(m.report().contains("generation_complete_events=1"),m.report());
+  check(m.report().contains("dialogue_generation_releases=1"),m.report());
+  check(m.report().contains("generation_to_turn_count=2"),m.report());
+  check(m.report().contains("generation_to_turn_total_ms=1320"),m.report());
+  check(m.report().contains("generation_to_turn_max_ms=900"),m.report());
+  m.reset();check(m.report().contains("generation_complete_events=0")&&m.report().contains("dialogue_generation_releases=0"),"generation reset");
+  check(m.report().contains("audio_stream_pause_ends=0"),m.report());
   check(m.report().contains("dialogue_hold_released_count=0"),m.report());
   V3AudioMetrics.Jitter j=new V3AudioMetrics.Jitter();
   check(j.targetMs()==240,"initial");

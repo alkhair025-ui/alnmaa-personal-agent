@@ -19,6 +19,19 @@ public final class V3DialogueReleaseTest {
   check(!V3DialogueRelease.trialReply(true,"","افتح واتساب",false,true,false),"action-like request held");
   check(!V3DialogueRelease.trialReply(true,"","مرحبا",false,false,true),"unverified completion claim");
   check(!V3DialogueRelease.trialReply(true,"","مرحبا",true,false,false),"truncated speech held");
+  check(V3DialogueRelease.generatedReply(true,false,"","مرحبا شلونك",true,false,false,false,true,true,false),"generated dialogue");
+  check(V3DialogueRelease.generatedReply(true,false,"كيفك","",true,false,false,false,true,true,false),"typed dialogue");
+  check(!V3DialogueRelease.generatedReply(false,false,"","مرحبا",true,false,false,false,true,true,false),"still generating");
+  check(!V3DialogueRelease.generatedReply(true,true,"","مرحبا",true,false,false,false,true,true,false),"interrupted");
+  check(!V3DialogueRelease.generatedReply(true,false,"","كيف",false,false,false,false,true,true,false),"partial");
+  check(!V3DialogueRelease.generatedReply(true,false,"","مرحبا",true,true,false,false,true,true,false),"truncated");
+  check(!V3DialogueRelease.generatedReply(true,false,"مرحبا","مرحبا",true,false,false,false,true,true,false),"mixed");
+  check(!V3DialogueRelease.generatedReply(true,false,"","",true,false,false,false,true,true,false),"missing input");
+  check(!V3DialogueRelease.generatedReply(true,false,"","افتح التطبيق",true,false,true,false,true,true,false),"action");
+  check(!V3DialogueRelease.generatedReply(true,false,"","مرحبا",true,false,false,true,true,true,false),"pending action");
+  check(!V3DialogueRelease.generatedReply(true,false,"","مرحبا",true,false,false,false,false,true,false),"no transcript");
+  check(!V3DialogueRelease.generatedReply(true,false,"","مرحبا",true,false,false,false,true,false,false),"no audio");
+  check(!V3DialogueRelease.generatedReply(true,false,"","مرحبا",true,false,false,false,true,true,true),"unverified claim");
   System.out.println("V3DialogueReleaseTest passed");
  }
 }

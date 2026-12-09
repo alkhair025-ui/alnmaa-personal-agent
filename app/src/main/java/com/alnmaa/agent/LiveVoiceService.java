@@ -191,6 +191,7 @@ public final class LiveVoiceService extends Service {
  private final StringBuilder heldReplyText=new StringBuilder();
  private int heldReplyBytes=0;
  private long heldReplySince=-1;
+ private long generationCompletedAt=-1;
  private boolean conversationalReply=false,inputClosed=false;
  private final LiveInputEvidence inputEvidence=new LiveInputEvidence();
  private final V3StaleToolGuard staleTools=new V3StaleToolGuard();
@@ -242,7 +243,7 @@ public final class LiveVoiceService extends Service {
   quietActionTurn=true;discardHeldReply();
   if(speakerChunkPending||playback.sizeBytes()>0||speakerPlaybackEnd>SystemClock.elapsedRealtime())interruptPlayback();
  }
- private void resetQuiet(){quietActionTurn=false;quietText.setLength(0);conversationalReply=false;inputClosed=false;inputEvidence.reset();typedTurnInput="";lastTranscriptAt=0;deferredCalls=null;discardHeldReply();}
+ private void resetQuiet(){quietActionTurn=false;quietText.setLength(0);conversationalReply=false;inputClosed=false;inputEvidence.reset();typedTurnInput="";lastTranscriptAt=0;generationCompletedAt=-1;deferredCalls=null;discardHeldReply();}
  private long lastTranscriptAt=0;
  private volatile long lastForwardedVoiceAt=0;
  private volatile boolean utteranceActive=false;
@@ -919,7 +920,21 @@ public final class LiveVoiceService extends Service {
     }
    }
    JSONObject call=msg.optJSONObject("toolCall");if(call!=null&&ready){if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());dispatchOrDeferCalls(e,ws,call.optJSONArray("functionCalls"));}
+   // Playback-only optimization. Generation complete is NOT a closed user
+   // transcript, a completed action or authority to execute.
+   if(server!=null&&server.optBoolean("generationComplete")&&!server.optBoolean("interrupted")&&!textOnly&&generationCompletedAt<0){
+    generationCompletedAt=SystemClock.elapsedRealtime();audioMetrics.generationCompleted();
+    String raw=currentUtterance();
+    boolean pending=quietActionTurn||conversationalReply||turnActionAttempted||localSendHandled||
+      call!=null||deferredCalls!=null||pendingSequence!=null||pendingAppGoal!=null||pendingFastNavigation!=null||observationReplies>0;
+    if(!server.optBoolean("turnComplete")&&V3DialogueRelease.generatedReply(true,false,typedTurnInput,transcript.toString(),currentInputReady(),
+       transcriptTruncated,LiveCommandIntent.actionLike(raw)||LiveSemanticRouting.politeActionQuestion(raw),pending,
+       heldReplyText.length()>0,heldReplyBytes>0,LiveFastCommand.completionClaim(heldReplyText.toString()))){
+     audioMetrics.generationReleased();authorizeConversation();
+    }
+   }
    if(server!=null&&server.optBoolean("turnComplete")){
+    if(generationCompletedAt>=0&&!server.optBoolean("interrupted"))audioMetrics.generationToTurn(SystemClock.elapsedRealtime()-generationCompletedAt);
      if(deferredCalls!=null){DeferredCalls batch=deferredCalls;deferredCalls=null;handleCalls(e,ws,batch.calls);}
     if(quietActionTurn&&!turnActionAttempted&&!localSendHandled){qaTrace.note("command_not_executed");publish("لم يتم تنفيذ أمر واضح — راجع النص الذي تم سماعه.");}
     if(!quietActionTurn&&!conversationalReply&&!textOnly){
@@ -1644,9 +1659,12 @@ public final class LiveVoiceService extends Service {
   finally{if(current(e)&&socket==ws)observationReplies=Math.max(0,observationReplies-1);}
  }
  private JSONObject executionContext()throws JSONException{
-  JSONObject context=new JSONObject().put("screen","unavailable").put("current_chat_verified",false);
+  JSONObject context=new JSONObject().put("screen","unavailable").put("current_chat_verified",false)
+    .put("foreground_observation","unavailable").put("screen_share_active",screenSharing())
+    .put("screen_content_verified_by_context",false);
   ScreenLabService lab=ScreenLabService.active;
   if(textOnly||navigationSessionId().isEmpty()||lab==null||!LiveControlPreferences.enabled(this))return context;
+  String observedBefore=lab.foregroundNavigationPackage();
   context.put("screen",lab.executionScreen());
   String pkg=lab.v3WhatsAppPackage();
   if(V3LegacyPlan.whatsapp(pkg))context.put("current_whatsapp_account",V3LegacyPlan.destination(pkg));
@@ -1660,6 +1678,13 @@ public final class LiveVoiceService extends Service {
   if(!remembered.isEmpty()&&LiveControlPreferences.allowed(this,V3LegacyPlan.BUSINESS))context.put("last_verified_business_chat",remembered);
   if(!personal.isEmpty()&&LiveControlPreferences.allowed(this,V3LegacyPlan.PERSONAL))context.put("last_verified_personal_chat",personal);
   if(V3LegacyPlan.whatsapp(pkg)){String current=memoryFor(pkg).lastVerifiedChat();context.put("current_chat_verified",!current.isEmpty()&&lab.sequenceScreenVerified(pkg,"chat",current));}
+  String observed=V4ContextEvidence.stablePackage(observedBefore,lab.foregroundNavigationPackage(),context.optString("screen","unavailable"));
+  if(observed.isEmpty()||(!pkg.isEmpty()&&!pkg.equals(observed))||!LiveControlPreferences.allowed(this,observed)){
+   context.put("screen","unavailable").put("current_chat_verified",false);
+   context.remove("current_whatsapp_account");context.remove("mentioned_chat_visibility");context.remove("mentioned_chat_title");
+  }else{
+   context.put("foreground_app_package",observed).put("foreground_observation",V4ContextEvidence.scope(observed));
+  }
   return context;
  }
  private void sendActionReplies(int e,WebSocket ws,JSONArray replies)throws JSONException{

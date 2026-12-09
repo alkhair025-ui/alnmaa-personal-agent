@@ -48,3 +48,8 @@ Run Q1, Q2/Q3, Q4/Q5, Q7, Q8/Q9 and Q10 before the app-to-page tests above. Comp
 
 ## Future Stage 6A fast-path regression (not in 4.0.1)
 Compare exact positive tab, back, home and vertical-scroll requests in voice and typed Live. Check the actual screen and `v4_fast_navigation` receipt; a simple explicit command should not require a model tool round trip. Compare the end-to-dispatch timing to 4.0.1 rather than assuming speedup. Questions, bare tab names, compound instructions and text-only mode must not gain local navigation. Test interruption during a pending tab transition. Do not use the conversation-only speaker AEC trial for action tests.
+
+## Common-layer regression
+- Normal Live: compare conversational greeting/question latency and new generation_complete_events, dialogue_generation_releases and generation_to_turn counters. Missing provider signal must retain prior behavior. Test interrupted, partial, action-like and mixed input.
+- Compare two different authorized foreground apps; context must distinguish app identity from proof of a visible item or completed action. Excluded or inconsistent foreground is unavailable.
+- Retest acoustic capture separately: overlap guard and optional conversation-only AEC trial are unchanged.

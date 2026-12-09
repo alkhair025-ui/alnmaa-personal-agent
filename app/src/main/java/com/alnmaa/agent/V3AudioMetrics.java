@@ -5,8 +5,9 @@ package com.alnmaa.agent;
  * High energy during a block may be echo/noise, not identified speech. */
 final class V3AudioMetrics {
  private long replyReleaseCount,replyReleaseWaitMs,replyReleaseMaxMs,replyDiscardCount,replyDiscardWaitMs;
+ private long generationEvents,generationReleases,generationToTurnCount,generationToTurnMs,generationToTurnMaxMs;
  private long blockedBytes,blockedEnergyBytes,capturedBytes,forwardedBytes,bufferWaitMs,bufferStarts,taskOnlyBytes,playbackOnlyBytes,bothBytes,transitionBytes,pauseEnds,pauseSkips;
- synchronized void reset(){blockedBytes=blockedEnergyBytes=capturedBytes=forwardedBytes=bufferWaitMs=bufferStarts=taskOnlyBytes=playbackOnlyBytes=bothBytes=transitionBytes=pauseEnds=pauseSkips=0;replyReleaseCount=replyReleaseWaitMs=replyReleaseMaxMs=replyDiscardCount=replyDiscardWaitMs=0;}
+ synchronized void reset(){blockedBytes=blockedEnergyBytes=capturedBytes=forwardedBytes=bufferWaitMs=bufferStarts=taskOnlyBytes=playbackOnlyBytes=bothBytes=transitionBytes=pauseEnds=pauseSkips=0;replyReleaseCount=replyReleaseWaitMs=replyReleaseMaxMs=replyDiscardCount=replyDiscardWaitMs=0;generationEvents=generationReleases=generationToTurnCount=generationToTurnMs=generationToTurnMaxMs=0;}
  synchronized void captured(int bytes,boolean blocked,int rms){captured(bytes,blocked,rms,false,false);}
  synchronized void captured(int bytes,boolean blocked,int rms,boolean task,boolean playback){
   if(bytes<=0||(bytes&1)!=0)return;
@@ -25,9 +26,16 @@ final class V3AudioMetrics {
   if(released){replyReleaseCount++;replyReleaseWaitMs+=ms;replyReleaseMaxMs=Math.max(replyReleaseMaxMs,ms);}
   else {replyDiscardCount++;replyDiscardWaitMs+=ms;}
  }
+ synchronized void generationCompleted(){generationEvents++;}
+ synchronized void generationReleased(){generationReleases++;}
+ synchronized void generationToTurn(long ms){
+  if(ms<0)return;generationToTurnCount++;generationToTurnMs+=ms;generationToTurnMaxMs=Math.max(generationToTurnMaxMs,ms);
+ }
  synchronized String report(){return "capture_ms="+capturedBytes/32+" | forwarded_ms="+forwardedBytes/32+" | blocked_ms="+blockedBytes/32+
   " | blocked_high_energy_ms="+blockedEnergyBytes/32+" | blocked_task_only_ms="+taskOnlyBytes/32+" | blocked_playback_only_ms="+playbackOnlyBytes/32+" | blocked_task_and_playback_ms="+bothBytes/32+" | blocked_transition_ms="+transitionBytes/32+" | playback_buffer_wait_ms="+bufferWaitMs+" | playback_buffer_starts="+bufferStarts+
-  " | audio_stream_pause_ends="+pauseEnds+" | audio_stream_pause_skipped_tool_busy="+pauseSkips+" | dialogue_hold_released_count="+replyReleaseCount+" | dialogue_hold_release_wait_ms="+replyReleaseWaitMs+" | dialogue_hold_release_max_ms="+replyReleaseMaxMs+" | dialogue_hold_discarded_count="+replyDiscardCount+" | dialogue_hold_discard_wait_ms="+replyDiscardWaitMs+" | high energy may be echo/noise, not identified speech";}
+  " | audio_stream_pause_ends="+pauseEnds+" | audio_stream_pause_skipped_tool_busy="+pauseSkips+" | dialogue_hold_released_count="+replyReleaseCount+" | dialogue_hold_release_wait_ms="+replyReleaseWaitMs+" | dialogue_hold_release_max_ms="+replyReleaseMaxMs+" | dialogue_hold_discarded_count="+replyDiscardCount+" | dialogue_hold_discard_wait_ms="+replyDiscardWaitMs+" | generation_complete_events="+generationEvents+" | dialogue_generation_releases="+generationReleases+
+  " | generation_to_turn_count="+generationToTurnCount+" | generation_to_turn_total_ms="+generationToTurnMs+
+  " | generation_to_turn_max_ms="+generationToTurnMaxMs+" | high energy may be echo/noise, not identified speech";}
  /** Tracks actual locally gated streaming pauses; no PCM retained. */
  static final class StreamPause {
   static final long MIN_PAUSE_MS=1000;

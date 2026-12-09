@@ -12,6 +12,13 @@ final class V3DialogueRelease {
  static boolean trialReply(boolean trial,String typed,String spoken,boolean truncated,boolean actionLike,boolean unverifiedCompletionClaim){
   return trial&&!present(typed)&&present(spoken)&&!truncated&&!actionLike&&!unverifiedCompletionClaim;
  }
+ /** Generation completion is only a playback boundary, never action authorization. */
+ static boolean generatedReply(boolean generated,boolean interrupted,String typed,String spoken,boolean inputReady,
+      boolean truncated,boolean actionLike,boolean actionPending,boolean hasOutputText,boolean hasAudio,
+      boolean unverifiedCompletionClaim){
+  return generated&&!interrupted&&inputReady&&!truncated&&present(typed)!=present(spoken)&&
+    !actionLike&&!actionPending&&hasOutputText&&hasAudio&&!unverifiedCompletionClaim;
+ }
  static boolean completedReply(String typed,String spoken,boolean unverifiedCompletionClaim){
   return !unverifiedCompletionClaim&&(present(typed)||present(spoken));
  }
