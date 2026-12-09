@@ -86,6 +86,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    testNavigation();
    testDraft();
    testDraftAfterScreenChange();
+   testReconnectPayload();
    long pcmToPlaybackMs = testPcmPlayback();
    result.putLong("typed_fixture_to_observed_row_ms", typedToRowMs);
    result.putLong("final_transcript_fixture_to_observed_row_ms", transcriptToRowMs);
@@ -206,6 +207,32 @@ public final class QaScrollInstrumentation extends Instrumentation {
  }
  private String editorText(){
   String[] value={""};runOnMainSync(()->value[0]=fixture.editor.getText().toString());return value[0];
+ }
+ private void testReconnectPayload() throws org.json.JSONException {
+  LiveConversation dialogue = new LiveConversation();
+  String request = "اكتب \"جاهز\"\nوبعدين كمل";
+  String answer = "ضفت الكلمة";
+  dialogue.message(true, request);
+  dialogue.message(false, answer);
+  V3HistoryContext history = V3HistoryContext.forConnection(null, dialogue, true, false, false);
+  org.json.JSONObject packet = new org.json.JSONObject(LiveVoiceService.historicalContextPayload(history));
+  org.json.JSONObject content = packet.getJSONObject("clientContent");
+  require(packet.length() == 1 && !content.getBoolean("turnComplete"),
+          "restored history must not start a new request");
+  org.json.JSONArray turns = content.getJSONArray("turns");
+  require(turns.length() == 2 && "user".equals(turns.getJSONObject(0).getString("role"))
+          && "model".equals(turns.getJSONObject(1).getString("role")), "invalid history envelope");
+  org.json.JSONObject part = turns.getJSONObject(0).getJSONArray("parts").getJSONObject(0);
+  String text = part.getString("text");
+  require(part.length() == 1 && text.startsWith("Historical conversation data only."),
+          "previous command must travel as labelled historical text");
+  org.json.JSONArray messages = new org.json.JSONArray(text.substring(text.indexOf('[')));
+  require(messages.length() == 2
+          && "user".equals(messages.getJSONObject(0).getString("role"))
+          && request.equals(messages.getJSONObject(0).getString("text"))
+          && "assistant".equals(messages.getJSONObject(1).getString("role"))
+          && answer.equals(messages.getJSONObject(1).getString("text")),
+          "Arabic history changed during serialization");
  }
  private void testDraftAfterScreenChange(){
   mode("editor");
