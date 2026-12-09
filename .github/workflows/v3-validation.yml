@@ -168,6 +168,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Generate offline Arabic speech for instrumentation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng sox
+          mkdir -p app/src/androidTest/assets
+          espeak-ng -v ar -s 140 -w "$RUNNER_TEMP/nama-scroll.wav" 'اطلع شوي لفوق'
+          sox "$RUNNER_TEMP/nama-scroll.wav" -r 16000 -c 1 -b 16 -e signed-integer -L -t raw app/src/androidTest/assets/scroll-up-ar.pcm
       - name: Build debug fixture and instrumentation APKs
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
       - name: Run Android accessibility scroll regression
@@ -260,7 +267,7 @@ jobs:
           "$TOOLS/zipalign" -c -v 4 dist/Alnmaa-Agent-V4-QA.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Alnmaa-Agent-4.0.6-QA
+          name: Alnmaa-Agent-4.0.7-QA
           path: dist/Alnmaa-Agent-V4-QA.apk
           if-no-files-found: error
   supervisor_report:

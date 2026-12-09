@@ -25,5 +25,12 @@ final class V3HistoryContext {
   Collections.reverse(out);
   messages=Collections.unmodifiableList(out);
  }
+ static V3HistoryContext forConnection(V3HistoryContext selected, LiveConversation conversation,
+     boolean reconnecting, boolean hasResumeHandle, boolean recoveringToolLoop){
+  if(hasResumeHandle || recoveringToolLoop) return null;
+  if(!reconnecting) return selected;
+  String archiveId = selected == null ? "" : selected.archiveId;
+  return new V3HistoryContext(archiveId, conversation.snapshot());
+ }
  boolean empty(){return messages.isEmpty();}
 }

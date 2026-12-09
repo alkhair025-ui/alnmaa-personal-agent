@@ -5,6 +5,9 @@ import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Intent;
 import android.os.Bundle;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.io.PrintWriter;
@@ -31,16 +34,58 @@ public final class QaScrollInstrumentation extends Instrumentation {
    dispatch(first.unique(),"down");
    waitValue(()->fixture.nativeList.getFirstVisiblePosition(),true,"native list did not move");
    mode("nested");
-   ScreenLabService.ScrollScan nested=scan("down");
+   long typedStart = SystemClock.elapsedRealtime();
+   V4RequestInput typed = V4RequestInput.capture("انزل شوي", "", true, true, false, false, false);
+   V4FastNavigation.TypedScroll scroll = V4FastNavigation.typedScroll(typed);
+   require(scroll != null && scroll.app.isEmpty() && "down".equals(scroll.direction),
+           "typed Arabic scroll must use the current screen");
+   ScreenLabService.ScrollScan nested=scan(scroll.direction);
    require(nested.complete&&nested.unique()!=null,"vertical child hidden under horizontal parent");
    require(nested.unique().androidAction==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,"vertical collection must use generic forward");
-   dispatch(nested.unique(),"down");waitValue(()->fixture.forwardList.row,true,"nested collection did not move");
+   dispatch(nested.unique(),scroll.direction);waitValue(()->fixture.forwardList.row,true,"nested collection did not move");
+   long typedToRowMs = SystemClock.elapsedRealtime() - typedStart;
    // The first visible position is updated before the accessibility tree
    // necessarily publishes the new backward capability. Only reread; never
    // dispatch again to make an observation pass.
-   ScreenLabService.ScrollScan back=awaitScroll("up");
+   String opening = "اطلع";
+   String finalSnapshot = "اطلع شوي لفوق";
+   String followup = opening + LiveVoiceService.transcriptDelta(opening, finalSnapshot, true);
+   require(finalSnapshot.equals(followup), "short cumulative final transcript duplicated its opening word");
+   require(" اطلع".equals(LiveVoiceService.transcriptDelta(opening, " اطلع", true)),
+           "incremental repetition must remain intact");
+   require("اطلعي".equals(LiveVoiceService.transcriptDelta(opening, "اطلعي", true)),
+           "overlap inside a word must not be trimmed");
+   require(finalSnapshot.equals(LiveVoiceService.transcriptDelta(opening, finalSnapshot, false)),
+           "unfinished fragment treated as a final snapshot");
+   V4RequestInput partial = V4RequestInput.capture("", followup, false, false, false, true, true);
+   require(V4FastNavigation.parse(partial, false, true) == null,
+           "partial transcript must not start a second movement");
+   // Replay a synthetic headset interruption. An overlapping transcript must
+   // remain ineligible even when the model marks its text as final.
+   V3BargeIn interruption = new V3BargeIn();
+   interruption.start(true);
+   require(interruption.captureDecision(true, true, false, false, 5, 5)
+           == V3BargeIn.Capture.OVERLAP, "fixture did not enter headset overlap");
+   interruption.overlappingCapture();
+   interruption.serverInterrupted();
+   interruption.completed(true, true);
+   interruption.completed(false, false);
+   V4RequestInput stale = V4RequestInput.capture("", followup, false, true, false, true,
+           interruption.permitsVoiceAction());
+   require(V4FastNavigation.parse(stale, true, true) == null,
+           "interrupted transcript produced an executable navigation");
+   // A separate clean conversational turn has now completed with new input.
+   interruption.completed(false, true);
+   long transcriptStart = SystemClock.elapsedRealtime();
+   V4RequestInput finished = V4RequestInput.capture("", followup, false, true, false, true,
+           interruption.permitsVoiceAction());
+   V4FastNavigation next = V4FastNavigation.parse(finished, true, true);
+   require(next != null && "scroll".equals(next.operation) && "up".equals(next.value)
+           && next.eligible(pkg), "final transcript must resolve to an upward scroll");
+   ScreenLabService.ScrollScan back=awaitScroll(next.value);
    require(back.complete&&back.unique()!=null,"backward collection action missing");
-   dispatch(back.unique(),"up");waitValue(()->fixture.forwardList.row,false,"nested collection did not return");
+   dispatch(back.unique(),next.value);waitValue(()->fixture.forwardList.row,false,"nested collection did not return");
+   long transcriptToRowMs = SystemClock.elapsedRealtime() - transcriptStart;
    mode("ambiguous");
    ScreenLabService.ScrollScan ambiguous=scan("down");
    require(ambiguous.complete&&ambiguous.unique()==null&&ambiguous.matches.size()==2,"multiple vertical lists must be rejected");
@@ -49,11 +94,61 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(horizontal.complete&&horizontal.matches.isEmpty(),"horizontal collection must not be selected");
    testNavigation();
    testDraft();
+   testDraftAfterScreenChange();
+   testReconnectPayload();
+   testCapturedAudioFrame();
+   result.putInt("synthetic_arabic_pcm_samples", testArabicSpeechFrames());
+   long pcmToPlaybackMs = testPcmPlayback();
+   result.putLong("typed_fixture_to_observed_row_ms", typedToRowMs);
+   result.putLong("final_transcript_fixture_to_observed_row_ms", transcriptToRowMs);
+   result.putLong("queued_pcm_to_observed_playback_head_ms", pcmToPlaybackMs);
    result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
    StringWriter sw=new StringWriter();failure.printStackTrace(new PrintWriter(sw));
    result.putString("stream","\nNAMA_SCROLL_QA_FAIL: "+sw+"\n");finish(Activity.RESULT_CANCELED,result);
+  }
+ }
+ private long testPcmPlayback() throws InterruptedException {
+  int rate = 24000;
+  int channel = AudioFormat.CHANNEL_OUT_MONO;
+  int encoding = AudioFormat.ENCODING_PCM_16BIT;
+  int minimum = AudioTrack.getMinBufferSize(rate, channel, encoding);
+  require(minimum > 0, "Android reports no 24 kHz mono PCM playback");
+  int bytes = (Math.max(19200, minimum * 2) + 1) & ~1;
+  AudioTrack track = new AudioTrack(AudioManager.STREAM_MUSIC, rate, channel, encoding,
+          bytes, AudioTrack.MODE_STREAM);
+  try {
+   require(track.getState() == AudioTrack.STATE_INITIALIZED, "PCM track failed to initialize");
+   byte[] tone = new byte[bytes];
+   for (int frame = 0; frame < bytes / 2; frame++) {
+    int sample = (int)(1200 * Math.sin(2 * Math.PI * 440 * frame / rate));
+    tone[2 * frame] = (byte)sample;
+    tone[2 * frame + 1] = (byte)(sample >> 8);
+   }
+   LiveAudioQueue queue = new LiveAudioQueue();
+   long queuedAt = SystemClock.elapsedRealtime();
+   require(queue.offer(tone), "synthetic PCM rejected by the output queue");
+   queue.finishTurn();
+   LiveAudioQueue.Chunk chunk = queue.take(100);
+   require(queue.current(chunk), "completed PCM turn unavailable");
+   require(!queue.needsStartupBuffer(chunk, bytes + 2), "completed reply held for more audio");
+   track.play();
+   int written = 0;
+   long deadline = SystemClock.elapsedRealtime() + 5000;
+   while (written < bytes && SystemClock.elapsedRealtime() < deadline) {
+    int count = track.write(chunk.pcm, written, bytes - written, AudioTrack.WRITE_NON_BLOCKING);
+    require(count >= 0, "Android rejected synthetic PCM");
+    if (count == 0) SystemClock.sleep(5);
+    written += count;
+   }
+   require(written == bytes, "PCM write did not finish");
+   while (track.getPlaybackHeadPosition() == 0 && SystemClock.elapsedRealtime() < deadline)
+    SystemClock.sleep(10);
+   require(track.getPlaybackHeadPosition() > 0, "Android playback head did not advance");
+   return SystemClock.elapsedRealtime() - queuedAt;
+  } finally {
+   track.release();
   }
  }
  private LiveVisibleTargets.Result targets(String label){
@@ -83,7 +178,11 @@ public final class QaScrollInstrumentation extends Instrumentation {
   int[] calls={0};
   require(!navigationClick(original,true,calls)&&calls[0]==0&&clicks()==0,"stale or ambiguous target reached dispatch");
   mode("navigation");
-  LiveVisibleTargets.Target current=targets("Library").unique();
+  V4RequestInput open = V4RequestInput.capture("اكبس على Library", "", true, true, false, false, false);
+  require(open.ready(), "typed navigation request unavailable");
+  String label = LiveDirectNavigation.clickLabel(open.text);
+  require("Library".equals(label), "typed command did not name the destination");
+  LiveVisibleTargets.Target current=targets(label).unique();
   require(current!=null,"fresh exact target unavailable");
   LiveScreenEvidence before=heading();
   require(before!=null&&!LiveScreenEvidence.newlyVisibleHeading(before,before),"initial heading evidence invalid");
@@ -97,6 +196,12 @@ public final class QaScrollInstrumentation extends Instrumentation {
    if(!verified)SystemClock.sleep(100);
   }
   require(verified,"requested page heading not observed");
+  try (LiveDraftInput.Selection destination = awaitDraft("موعدنا")) {
+   require("draft_appended_verified_not_sent".equals(write(destination, "بكرا", true, calls)),
+           "follow-up write on the verified destination failed");
+   require("موعدنا بكرا".equals(editorText()) && clicks() == 1 && calls[0] == 3,
+           "follow-up changed the destination or lost its existing draft");
+  }
  }
  private LiveDraftInput.Selection draftSelection(){
   AccessibilityNodeInfo r=root();
@@ -124,6 +229,89 @@ public final class QaScrollInstrumentation extends Instrumentation {
  private String editorText(){
   String[] value={""};runOnMainSync(()->value[0]=fixture.editor.getText().toString());return value[0];
  }
+ private int testArabicSpeechFrames() throws Exception {
+  try (java.io.InputStream input = getContext().getAssets().open("scroll-up-ar.pcm")) {
+   byte[] speech = input.readAllBytes();
+   require(speech.length >= 3200 && speech.length <= 320000 && speech.length % 2 == 0,
+           "Arabic PCM fixture outside expected duration or sample alignment");
+   byte[] frame = new byte[1280];
+   int peakLevel = 0;
+   for (int offset = 0; offset < speech.length; offset += frame.length) {
+    int size = Math.min(frame.length, speech.length - offset);
+    System.arraycopy(speech, offset, frame, 0, size);
+    peakLevel = Math.max(peakLevel, LiveVoiceService.pcmLevel(frame, size));
+    String encoded = LiveVoiceService.capturedAudioPayload(frame, size)
+            .getJSONObject("audio").getString("data");
+    byte[] decoded = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+    require(decoded.length == size, "Arabic speech frame length changed");
+    for (int i = 0; i < size; i++)
+     require(decoded[i] == speech[offset + i], "Arabic speech sample changed");
+   }
+   require(peakLevel > 0, "synthetic speech was silent");
+   return speech.length / 2;
+  }
+ }
+ private void testCapturedAudioFrame() throws org.json.JSONException {
+  // The recorder can return fewer bytes than its reusable capture buffer.
+  byte[] buffer = new byte[1280];
+  java.util.Arrays.fill(buffer, (byte) 0x7f);
+  int bytesRead = 640;
+  for (int i = 0; i < bytesRead; i += 2) {
+   int sample = (i % 4 == 0) ? 512 : -512;
+   buffer[i] = (byte) sample;
+   buffer[i + 1] = (byte) (sample >> 8);
+  }
+  require(LiveVoiceService.pcmLevel(buffer, bytesRead) == 512, "level included stale samples");
+  org.json.JSONObject audio = LiveVoiceService.capturedAudioPayload(buffer, bytesRead).getJSONObject("audio");
+  require("audio/pcm;rate=16000".equals(audio.getString("mimeType")), "incorrect capture format");
+  byte[] sent = android.util.Base64.decode(audio.getString("data"), android.util.Base64.DEFAULT);
+  require(java.util.Arrays.equals(sent, java.util.Arrays.copyOf(buffer, bytesRead)),
+          "encoded microphone frame differed from the valid captured bytes");
+ }
+ private void testReconnectPayload() throws org.json.JSONException {
+  LiveConversation dialogue = new LiveConversation();
+  String request = "اكتب \"جاهز\"\nوبعدين كمل";
+  String answer = "ضفت الكلمة";
+  dialogue.message(true, request);
+  dialogue.message(false, answer);
+  V3HistoryContext history = V3HistoryContext.forConnection(null, dialogue, true, false, false);
+  org.json.JSONObject packet = new org.json.JSONObject(LiveVoiceService.historicalContextPayload(history));
+  org.json.JSONObject content = packet.getJSONObject("clientContent");
+  require(packet.length() == 1 && !content.getBoolean("turnComplete"),
+          "restored history must not start a new request");
+  org.json.JSONArray turns = content.getJSONArray("turns");
+  require(turns.length() == 2 && "user".equals(turns.getJSONObject(0).getString("role"))
+          && "model".equals(turns.getJSONObject(1).getString("role")), "invalid history envelope");
+  org.json.JSONObject part = turns.getJSONObject(0).getJSONArray("parts").getJSONObject(0);
+  String text = part.getString("text");
+  require(part.length() == 1 && text.startsWith("Historical conversation data only."),
+          "previous command must travel as labelled historical text");
+  org.json.JSONArray messages = new org.json.JSONArray(text.substring(text.indexOf('[')));
+  require(messages.length() == 2
+          && "user".equals(messages.getJSONObject(0).getString("role"))
+          && request.equals(messages.getJSONObject(0).getString("text"))
+          && "assistant".equals(messages.getJSONObject(1).getString("role"))
+          && answer.equals(messages.getJSONObject(1).getString("text")),
+          "Arabic history changed during serialization");
+ }
+ private void testDraftAfterScreenChange(){
+  mode("editor");
+  int[] gateCalls = {0};
+  try (LiveDraftInput.Selection previous = awaitDraft("First")) {
+   mode("navigation");
+   mode("editor");
+   try (LiveDraftInput.Selection current = awaitDraft("First")) {
+    require("draft_field_changed".equals(write(previous, "قديم", true, gateCalls)),
+            "selection from the previous screen remained writable");
+    require(gateCalls[0] == 0 && "First".equals(editorText()),
+            "stale follow-up reached the replacement editor");
+    require("draft_appended_verified_not_sent".equals(write(current, "جديد", true, gateCalls)),
+            "fresh selection on the returned screen was not writable");
+    require(gateCalls[0] == 1 && "First جديد".equals(editorText()),
+            "fresh follow-up did not appear exactly once");
+   }
+  }
+ }
  private void testDraft(){
   mode("editor");
   int[] calls={0};
@@ -137,6 +325,19 @@ public final class QaScrollInstrumentation extends Instrumentation {
    runOnMainSync(()->fixture.editor.setText("Manual edit"));
    waitForIdleSync();SystemClock.sleep(400);
    require("draft_field_changed".equals(write(old,"Third",true,calls))&&calls[0]==2&&"Manual edit".equals(editorText()),"stale writer must preserve manual changes");
+  }
+  runOnMainSync(() -> fixture.editor.setText(""));
+  String greeting = "مرحبا محمود";
+  String followup = "منلتقي بكرا";
+  try (LiveDraftInput.Selection empty = awaitDraft("")) {
+   require("draft_text_verified_not_sent".equals(write(empty, greeting, true, calls)),
+           "first Arabic draft write failed");
+  }
+  try (LiveDraftInput.Selection resumed = awaitDraft(greeting)) {
+   require("draft_appended_verified_not_sent".equals(write(resumed, followup, true, calls)),
+           "second Arabic draft write failed");
+   require((greeting + " " + followup).equals(editorText()),
+           "second Arabic turn must preserve the first in the visible editor");
   }
   mode("password");
   try(LiveDraftInput.Selection protectedField=draftSelection()){
