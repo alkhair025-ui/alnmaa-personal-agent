@@ -147,8 +147,45 @@ jobs:
           name: Alnmaa-Agent-3.0.8-audio-QA
           path: dist/Alnmaa-Agent-V3-QA.apk
           if-no-files-found: error
-  v4_qa_apk:
+  v4_device_qa:
     needs: contracts
+    if: github.ref == 'refs/heads/feature/v4-openphone-engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build debug fixture and instrumentation APKs
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+      - name: Run Android accessibility scroll regression
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash tests/run-v4-scroll-emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: V4-scroll-emulator-evidence
+          path: qa-scroll-results/
+          if-no-files-found: ignore
+  v4_qa_apk:
+    needs: [contracts, v4_device_qa]
     if: github.ref == 'refs/heads/feature/v4-openphone-engine' && github.event_name == 'push' && contains(github.event.head_commit.message, '[build-v4-qa]')
     runs-on: ubuntu-latest
     steps:
@@ -223,6 +260,6 @@ jobs:
           "$TOOLS/zipalign" -c -v 4 dist/Alnmaa-Agent-V4-QA.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Alnmaa-Agent-4.0.5-QA
+          name: Alnmaa-Agent-4.0.6-QA
           path: dist/Alnmaa-Agent-V4-QA.apk
           if-no-files-found: error

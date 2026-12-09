@@ -32,6 +32,19 @@ final class LiveNavigationPolicy {
  static boolean knownNavigation(String normalizedLabel){
   return normalizedLabel!=null&&NAV.contains(normalizedLabel);
  }
+ /** Action capability, not app identity. A generic forward/backward action
+  * is safe for vertical lists/scroll views or a one-column collection with
+  * multiple rows, but not for a horizontal container or unknown orientation. */
+ static int verticalScrollAction(String cls,boolean scrollable,boolean directional,
+                                 boolean generic,boolean horizontal,int rows,int columns){
+  if(!scrollable)return 0;
+  if(directional)return 1;
+  if(!generic||horizontal||cls==null)return 0;
+  String simple=cls.substring(cls.lastIndexOf('.')+1);
+  if(simple.contains("Horizontal")||simple.contains("Pager"))return 0;
+  boolean knownVertical=Arrays.asList("ScrollView","NestedScrollView","ListView","AbsListView","ExpandableListView").contains(simple);
+  return knownVertical||(rows>1&&columns==1)?2:0;
+ }
  static boolean scrollDirection(String direction){
   return "up".equals(direction)||"down".equals(direction);
  }

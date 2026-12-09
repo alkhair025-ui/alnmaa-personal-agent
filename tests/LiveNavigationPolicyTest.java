@@ -19,6 +19,16 @@ public final class LiveNavigationPolicyTest {
   check(LiveNavigationPolicy.scrollDirection("down"),"down supported");
   for(String d:new String[]{"left","right","any","DOWN","",null})
    check(!LiveNavigationPolicy.scrollDirection(d),"unsupported direction rejected");
+  check(LiveNavigationPolicy.verticalScrollAction("android.widget.ListView",true,false,true,false,-1,-1)==2,"native list generic action");
+  check(LiveNavigationPolicy.verticalScrollAction("androidx.recyclerview.widget.RecyclerView",true,false,true,false,100,1)==2,"vertical collection generic action");
+  check(LiveNavigationPolicy.verticalScrollAction("custom.Widget",true,true,false,false,-1,-1)==1,"explicit vertical action");
+  check(LiveNavigationPolicy.verticalScrollAction("android.widget.ScrollView",true,false,true,false,-1,-1)==2,"existing scroll view");
+  check(LiveNavigationPolicy.verticalScrollAction("android.widget.HorizontalScrollView",true,false,true,false,100,1)==0,"horizontal class rejected");
+  check(LiveNavigationPolicy.verticalScrollAction("androidx.recyclerview.widget.RecyclerView",true,false,true,true,100,1)==0,"horizontal action rejected");
+  check(LiveNavigationPolicy.verticalScrollAction("androidx.recyclerview.widget.RecyclerView",true,false,true,false,1,100)==0,"horizontal collection rejected");
+  check(LiveNavigationPolicy.verticalScrollAction("androidx.recyclerview.widget.RecyclerView",true,false,true,false,-1,-1)==0,"unknown orientation rejected");
+  check(LiveNavigationPolicy.verticalScrollAction("android.widget.ListView",false,true,true,false,100,1)==0,"non-scrollable rejected");
+  check(LiveNavigationPolicy.verticalScrollAction("android.widget.ListView",true,false,false,false,100,1)==0,"no matching action rejected");
   System.out.println("LiveNavigationPolicy tests passed");
  }
 }

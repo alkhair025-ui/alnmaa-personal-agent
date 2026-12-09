@@ -2210,43 +2210,52 @@ public class ScreenLabService extends AccessibilityService {
    return observeNavigation(pilot,before,pkg,scope,id);
   }catch(RuntimeException ex){pilot.cancel();return "navigation_control_changed";}
  }
- private static final class ScrollTarget {
+ static final class ScrollTarget {
   final V4ScreenIndex.Element element;final int androidAction;
   ScrollTarget(V4ScreenIndex.Element e,int action){element=e;androidAction=action;}
   boolean same(ScrollTarget b){return b!=null&&androidAction==b.androidAction&&element.same(b.element);}
  }
- private static final class ScrollScan {
+ static final class ScrollScan {
   final List<ScrollTarget> matches=new ArrayList<>();int visited;boolean complete=true;
   ScrollTarget unique(){return complete&&matches.size()==1?matches.get(0):null;}
  }
- private ScrollTarget scrollTarget(AccessibilityNodeInfo node,int[] path,int window,String pkg,String direction){
+ private static ScrollTarget scrollTarget(AccessibilityNodeInfo node,int[] path,int window,String pkg,String direction){
   if(node==null||node.getWindowId()!=window||node.getPackageName()==null||!pkg.contentEquals(node.getPackageName())||
-     blocked(node)||!node.isVisibleToUser()||!node.isEnabled()||!node.isScrollable())return null;
+     scrollProtected(node)||!node.isVisibleToUser()||!node.isEnabled()||!node.isScrollable())return null;
   boolean down="down".equals(direction);
   int actual=down?AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId():AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.getId();
   int fallback=down?AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
   String cls=String.valueOf(node.getClassName());
-  boolean verticalFallback=cls.endsWith("ScrollView")&&!cls.endsWith("HorizontalScrollView");
-  boolean found=false,foundFallback=false;
+  boolean found=false,foundFallback=false,horizontal=false;
   for(AccessibilityNodeInfo.AccessibilityAction action:node.getActionList()){
    if(action.getId()==actual)found=true;
    if(action.getId()==fallback)foundFallback=true;
+   if(action.getId()==AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.getId()||
+      action.getId()==AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.getId())horizontal=true;
   }
-  if(!found){if(!verticalFallback||!foundFallback)return null;actual=fallback;}
+  AccessibilityNodeInfo.CollectionInfo collection=node.getCollectionInfo();
+  int choice=LiveNavigationPolicy.verticalScrollAction(cls,node.isScrollable(),found,foundFallback,horizontal,
+    collection==null?-1:collection.getRowCount(),collection==null?-1:collection.getColumnCount());
+  if(choice==0)return null;
+  if(choice==2)actual=fallback;
   android.graphics.Rect b=new android.graphics.Rect();node.getBoundsInScreen(b);
   if(b.isEmpty())return null;
   return new ScrollTarget(new V4ScreenIndex.Element(path,window,V4NavigationPilot.SCROLL,node.getViewIdResourceName(),cls,
    b.left,b.top,b.right,b.bottom,down?V4ScreenIndex.SCROLL_FORWARD:V4ScreenIndex.SCROLL_BACKWARD),actual);
  }
- private void collectVerticalScroll(AccessibilityNodeInfo node,int[] path,int window,String pkg,String direction,ScrollScan scan){
+ private static boolean scrollProtected(AccessibilityNodeInfo node){
+  return node.isPassword()||node.isEditable()||(Build.VERSION.SDK_INT>=34&&node.isAccessibilityDataSensitive());
+ }
+ private static void collectVerticalScroll(AccessibilityNodeInfo node,int[] path,int window,String pkg,String direction,ScrollScan scan){
   if(!scan.complete||scan.matches.size()>1)return;
   if(++scan.visited>MAX_NODES||path.length>16){scan.complete=false;return;}
-  if(blocked(node)||!node.isVisibleToUser())return;
+  if(scrollProtected(node)||!node.isVisibleToUser()||!node.isEnabled())return;
   if(node.getWindowId()!=window||node.getPackageName()==null||!pkg.contentEquals(node.getPackageName())){scan.complete=false;return;}
   if(node.isScrollable()){
    ScrollTarget t=scrollTarget(node,path,window,pkg,direction);
-   if(t!=null)scan.matches.add(t);
-   return;
+   // A valid outer container owns its scroll; an unsupported outer container
+   // must not hide a nested, uniquely eligible vertical list.
+   if(t!=null){scan.matches.add(t);return;}
   }
   for(int i=0;i<node.getChildCount()&&scan.complete&&scan.matches.size()<=1;i++){
    AccessibilityNodeInfo child=node.getChild(i);if(child==null){scan.complete=false;break;}
@@ -2254,7 +2263,7 @@ public class ScreenLabService extends AccessibilityService {
    try{collectVerticalScroll(child,next,window,pkg,direction,scan);}finally{child.recycle();}
   }
  }
- private ScrollScan scrollScan(AccessibilityNodeInfo tree,String pkg,String direction){
+ static ScrollScan scrollScan(AccessibilityNodeInfo tree,String pkg,String direction){
   ScrollScan scan=new ScrollScan();
   if(tree==null){scan.complete=false;return scan;}
   collectVerticalScroll(tree,new int[0],tree.getWindowId(),pkg,direction,scan);
