@@ -43,6 +43,8 @@ final class V4GoalRunner {
  String code(){return terminal.isEmpty()?loop.code():terminal;}
  int attempts(){return loop.attempts();}
  boolean waiting(){return state()==V4PlanningLoop.State.WAITING_RECEIPT&&pending!=null;}
+ V4PlanningLoop.Ticket pendingTicket(){return waiting()?pending:null;}
+ boolean waitingFor(V4PlanningLoop.Ticket ticket){return ticket!=null&&waiting()&&pending==ticket;}
  boolean needsStep(){return terminal.isEmpty()&&state()==V4PlanningLoop.State.NEED_SCREEN;}
  boolean completed(){return state()==V4PlanningLoop.State.COMPLETED;}
  /** Capture a new observation, then allow asynchronous model selection.
@@ -88,9 +90,12 @@ final class V4GoalRunner {
   choose(offer,choice);
  }
  /** The trusted device, not the planner, reports an observed effect. */
- boolean receipt(V4PlanningLoop.Outcome outcome){
-  if(!waiting()||(outcome!=V4PlanningLoop.Outcome.VERIFIED_STEP&&outcome!=V4PlanningLoop.Outcome.UNKNOWN&&outcome!=V4PlanningLoop.Outcome.FAILED))return false;
-  V4PlanningLoop.Ticket ticket=pending;pending=null;
+ // Synchronous callers may consume their current ticket immediately.
+ boolean receipt(V4PlanningLoop.Outcome outcome){return receipt(pendingTicket(),outcome);}
+ // Delayed observations must carry their original ticket, never the latest one.
+ boolean receipt(V4PlanningLoop.Ticket ticket,V4PlanningLoop.Outcome outcome){
+  if(!waitingFor(ticket)||(outcome!=V4PlanningLoop.Outcome.VERIFIED_STEP&&outcome!=V4PlanningLoop.Outcome.UNKNOWN&&outcome!=V4PlanningLoop.Outcome.FAILED))return false;
+  pending=null;
   if(!loop.receipt(ticket,outcome,clock.getAsLong()))return false;
   if(state()==V4PlanningLoop.State.VERIFY_GOAL)loop.checkGoal(clock.getAsLong());
   return true;

@@ -68,6 +68,21 @@ public final class V4GoalRunnerTest {
   f=new Fake("example.app");run=runner(f,4);offered=run.offerStep();f.now+=31000;
   run.choose(offered,new V4GoalRunner.Choice(1,V4ScreenIndex.SCROLL_FORWARD));
   check(f.dispatches==0&&!run.waiting(),"late beyond task deadline");
+  f=new Fake("example.app");run=runner(f,4);
+  run.step();V4PlanningLoop.Ticket firstTicket=run.pendingTicket();
+  check(firstTicket!=null&&run.waitingFor(firstTicket),"first receipt identity");
+  f.page++;check(run.receipt(firstTicket,V4PlanningLoop.Outcome.VERIFIED_STEP),"first verified action");
+  run.step();V4PlanningLoop.Ticket secondTicket=run.pendingTicket();
+  check(secondTicket!=null&&secondTicket!=firstTicket,"new receipt identity");
+  check(!run.receipt(firstTicket,V4PlanningLoop.Outcome.VERIFIED_STEP),"late duplicate cannot complete second action");
+  check(!run.receipt(firstTicket,V4PlanningLoop.Outcome.UNKNOWN),"late unknown cannot stop second action");
+  check(run.waitingFor(secondTicket)&&f.dispatches==2,"current action still awaits its own evidence");
+  f.goal=true;
+  check(run.receipt(secondTicket,V4PlanningLoop.Outcome.VERIFIED_STEP)&&run.completed(),"only current evidence completes goal");
+  check(!run.receipt(secondTicket,V4PlanningLoop.Outcome.VERIFIED_STEP),"terminal receipt single use");
+  f=new Fake("example.app");run=runner(f,4);run.step();
+  V4PlanningLoop.Ticket cancelledTicket=run.pendingTicket();run.cancel();
+  check(!run.receipt(cancelledTicket,V4PlanningLoop.Outcome.VERIFIED_STEP),"late receipt after cancellation ignored");
   // The same runner handles a local editor without exposing its contents.
   final long[] draftClock={100};
   final int[] writes={0};

@@ -91,7 +91,7 @@ public class ScreenLabService extends AccessibilityService {
   if(pendingV4Tab!=null){pendingV4Tab.cancel();pendingV4Tab=null;}
   if(pendingV4Chat!=null){pendingV4Chat.cancel();pendingV4Chat=null;}
   if(pendingV4Navigation!=null){pendingV4Navigation.cancel();pendingV4Navigation=null;}
-  if(pendingOpenGoal!=null){OpenGoal task=pendingOpenGoal;pendingOpenGoal=null;task.close();}
+  if(pendingOpenGoal!=null)pendingOpenGoal.finish("v4_goal_cancelled");
   fastNavigationId="";
   Arrays.fill(indexedDraftKey,(byte)0);
   forgetDraft();
@@ -1928,6 +1928,9 @@ public class ScreenLabService extends AccessibilityService {
   * app search and no sending, typing or destructive action. The planner picks
   * click if the unique target is visible, otherwise a unique vertical scroll.
   * It re-observes after verified movement, not after a mere accepted request. */
+ boolean hasPendingOpenGoal(String scope){
+  return scope!=null&&!scope.isEmpty()&&pendingOpenGoal!=null&&scope.equals(pendingOpenGoal.scope);
+ }
  void cancelOpenGoal(String id){
   OpenGoal task=pendingOpenGoal;
   if(task!=null&&(id==null||id.equals(task.id)))task.finish("v4_goal_cancelled");
@@ -2115,12 +2118,12 @@ public class ScreenLabService extends AccessibilityService {
     }
    }
    if(pendingOpenGoal!=this)return;
-   if(runner.waiting()){h.postDelayed(()->verify(),200);return;}
+   if(runner.waiting()){V4PlanningLoop.Ticket ticket=runner.pendingTicket();h.postDelayed(()->verify(ticket),200);return;}
    if(runner.needsStep()){h.postDelayed(()->tick(),120);return;}
    finish(runner.completed()?"v4_goal_verified":"v4_goal_stopped_"+runner.code());
   }
-  void verify(){
-   if(pendingOpenGoal!=this)return;
+  void verify(V4PlanningLoop.Ticket ticket){
+   if(pendingOpenGoal!=this||!runner.waitingFor(ticket))return;
    if(!active()){finish("v4_goal_cancelled");return;}
    AccessibilityNodeInfo tree=root();boolean verified=false;
    if(tree!=null)try{
@@ -2136,10 +2139,10 @@ public class ScreenLabService extends AccessibilityService {
      }
     }else verified=tree.getWindowId()==window&&scrollObserved&&SystemClock.uptimeMillis()-lastScrollAt>=150;
    }catch(RuntimeException ignored){}finally{tree.recycle();}
-   if(pendingOpenGoal!=this)return;
-   if(!verified&&++checks<7){h.postDelayed(()->verify(),200);return;}
+   if(pendingOpenGoal!=this||!runner.waitingFor(ticket))return;
+   if(!verified&&++checks<7){h.postDelayed(()->verify(ticket),200);return;}
    clearScroll();waitingAction=0;waitingKind="";waitingLabel="";beforeClick=null;
-   runner.receipt(verified?V4PlanningLoop.Outcome.VERIFIED_STEP:V4PlanningLoop.Outcome.UNKNOWN);
+   runner.receipt(ticket,verified?V4PlanningLoop.Outcome.VERIFIED_STEP:V4PlanningLoop.Outcome.UNKNOWN);
    tick();
   }
   void finish(String result){

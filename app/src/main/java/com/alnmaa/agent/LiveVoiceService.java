@@ -404,14 +404,14 @@ public final class LiveVoiceService extends Service {
   if(!ready||socket==null){publish("الاتصال غير جاهز. حاول مجدداً بعد الاتصال.");return false;}
   synchronized(inputLock){
   if(textOnly&&textAwaiting)return false;
-  if(pendingSequence!=null){publish("هناك مهمة قيد التحقق؛ يمكنك إيقاف الجلسة لإلغائها.");return false;}
+  if(pendingSequence!=null||navigationTaskPending()){publish("هناك مهمة قيد التحقق؛ لم يبدأ الأمر الجديد. أعد الطلب بعد انتهاء المهمة.");return false;}
   if(!textOnly&&(speakerGuardActive()||!turnGate.canAcceptTyped(
      !transcript.toString().trim().isEmpty()||inputClosed||turnActionAttempted||localSendHandled,
      deferredCalls!=null||observationReplies>0||replyDepth>0))){
    publish("الدور السابق لم ينتهِ؛ لم يُرسل النص الجديد. أعد الإرسال عند جاهزية الاستماع.");return false;
   }
   try{
-   cancelAppGoal();cancelFastNavigation();ScreenLabService goalLab=ScreenLabService.active;if(goalLab!=null)goalLab.cancelOpenGoal(null);
+   // The preceding task must reach a terminal receipt before a new mutation.
    qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
    // Explicit, uniquely resolved typed app launches need no remote plan.
     if(tryExplicitAppLaunch(V4RequestInput.capture(text,"",textOnly,true,false,false,false),true))return true;
@@ -888,7 +888,8 @@ public final class LiveVoiceService extends Service {
      if(!t.isEmpty()){inputTranscriptions++;if(!t.trim().isEmpty()){staleTools.freshInput();lastTranscriptAt=SystemClock.elapsedRealtime();}}
      String previous=transcript.toString(),delta=t;
      if(in.optBoolean("finished")&&previous.length()>=12&&t.length()>=previous.length()&&t.startsWith(previous))delta=t.substring(previous.length());
-     if(typedTurnInput.isEmpty()&&!delta.trim().isEmpty()){cancelAppGoal();cancelFastNavigation();if(ScreenLabService.active!=null)ScreenLabService.active.cancelOpenGoal(null);}
+     // Transcription fragments are not new action authority or cancellation.
+     // Keep the existing goal alive while ordinary speech is recognized.
      if(transcript.length()+delta.length()<=1200){transcript.append(delta);lastUserText=transcript.toString();if(!delta.isEmpty())conversation.append(true,delta);}else transcriptTruncated=true;
       // Partial text must not silence a normal conversation.
       boolean finalInput=in.optBoolean("finished");if(finalInput)inputClosed=true;
@@ -964,7 +965,7 @@ public final class LiveVoiceService extends Service {
    if(server!=null&&server.optBoolean("turnComplete")){
     if(generationCompletedAt>=0&&!server.optBoolean("interrupted"))audioMetrics.generationToTurn(SystemClock.elapsedRealtime()-generationCompletedAt);
      if(deferredCalls!=null){DeferredCalls batch=deferredCalls;deferredCalls=null;handleCalls(e,ws,batch.calls);}
-    if(quietActionTurn&&!turnActionAttempted&&!localSendHandled){qaTrace.note("command_not_executed");publish("لم يتم تنفيذ أمر واضح — راجع النص الذي تم سماعه.");}
+    if(quietActionTurn&&!turnActionAttempted&&!localSendHandled&&!navigationTaskPending()){qaTrace.note("command_not_executed");publish("لم يتم تنفيذ أمر واضح — راجع النص الذي تم سماعه.");}
     if(!quietActionTurn&&!conversationalReply&&!textOnly){
      if(V3DialogueRelease.completedReply(typedTurnInput,transcript.toString(),LiveFastCommand.completionClaim(heldReplyText.toString())))authorizeConversation();
      else {discardHeldReply();turnGate.completeQuiet(SystemClock.elapsedRealtime());}
@@ -1118,6 +1119,10 @@ public final class LiveVoiceService extends Service {
  }
  private boolean applyDraftCommand(String original,boolean typed){
   if(textOnly||!unlocked())return false;
+  if(navigationTaskPending()){
+   quietAction();qaTrace.note("execution_goal_busy");
+   publish("المهمة السابقة قيد التحقق؛ لم يبدأ الأمر الجديد.");return true;
+  }
   String raw=NamaAddress.command(original);
   LiveFastCommand fast=LiveFastCommand.parse(raw);
   if(fast!=null&&runFastCommand(fast,original,typed))return true;
@@ -1447,6 +1452,15 @@ public final class LiveVoiceService extends Service {
     continue;
    }
    if(!readOnly&&LiveCommandIntent.noSpeechForTool(name))quietAction();
+   if(!readOnly&&navigationTaskPending()){
+    String blocked="execution_goal_busy";
+    actionHistory.finish(id,blocked);qaTrace.note(blocked);
+    publish("المهمة السابقة قيد التحقق؛ لم يبدأ الأمر الجديد.");
+    replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject()
+     .put("result",blocked).put("terminal",true).put("requires_new_user_request",true)
+     .put("next_action","An earlier navigation goal is still active. No new action was dispatched. Do not retry or queue this request.")));
+    continue;
+   }
    boolean locallyRecognized=currentInputReady()&&isLocalCandidate(utterance);
    if((!readOnly||"inspect_current_screen".equals(name))&&(localSendHandled||(locallyRecognized&&!"send_current_draft".equals(name)))){
     String deferred="local_command_no_spoken_reply";
@@ -1458,7 +1472,7 @@ public final class LiveVoiceService extends Service {
     String skipped="explicit_command_required";actionHistory.finish(id,skipped);
     replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result",skipped).put("silent_action",true)));continue;
    }
-   if((handled||turnActionAttempted||pendingSequence!=null||pendingAppGoal!=null||pendingFastNavigation!=null)&&!readOnly){
+   if((handled||turnActionAttempted||pendingSequence!=null||navigationTaskPending())&&!readOnly){
     String skipped="not_executed_parallel_step";
     actionHistory.finish(id,skipped);
     replies.put(new JSONObject().put("id",id).put("name",name).put("response",new JSONObject().put("result",skipped)));
@@ -1689,7 +1703,8 @@ public final class LiveVoiceService extends Service {
  private JSONObject executionContext()throws JSONException{
   JSONObject context=new JSONObject().put("screen","unavailable").put("current_chat_verified",false)
     .put("foreground_observation","unavailable").put("screen_share_active",screenSharing())
-    .put("screen_content_verified_by_context",false);
+    .put("screen_content_verified_by_context",false)
+    .put("navigation_task_pending",navigationTaskPending());
   LiveActionHistory.ContextReceipt last=actionHistory.latestExecutionContext();
   context.put("last_action",new JSONObject().put("type",last.action).put("evidence",last.evidence)
     .put("scope","historical_receipt_only").put("authorizes_action",false));
@@ -1753,8 +1768,14 @@ public final class LiveVoiceService extends Service {
  /** Shared explicit single-app launch, no remote plan or broad text-mode
   * accessibility grant. Voice is eligible only on a closed, unquarantined
   * current transcript; the remaining semantic commands still use Gemini. */
+ /** Main-handler-only ownership check, including the handoff to the screen service. */
+ private boolean navigationTaskPending(){
+  ScreenLabService lab=ScreenLabService.active;
+  return pendingAppGoal!=null||pendingFastNavigation!=null||
+    (lab!=null&&lab.hasPendingOpenGoal(navigationSessionId()));
+ }
  private boolean tryExplicitAppLaunch(V4RequestInput request,boolean closed){
-  if(request==null||!request.ready()||turnActionAttempted||localSendHandled||pendingSequence!=null||pendingFastNavigation!=null||pendingAppGoal!=null)return false;
+  if(request==null||!request.ready()||turnActionAttempted||localSendHandled||pendingSequence!=null||navigationTaskPending())return false;
   boolean typed=request.source==V4RequestInput.Source.TYPED;
   if(!typed&&request.source!=V4RequestInput.Source.VOICE)return false;
   if(typed&&!textOnly&&(!currentUtterance().trim().isEmpty()||deferredCalls!=null||utteranceActive))return false;
