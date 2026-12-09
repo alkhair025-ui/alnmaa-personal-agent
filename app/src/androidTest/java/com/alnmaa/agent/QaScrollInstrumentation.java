@@ -102,6 +102,20 @@ public final class QaScrollInstrumentation extends Instrumentation {
   AccessibilityNodeInfo r=root();
   try{return LiveDraftInput.select(r,pkg);}finally{r.recycle();}
  }
+ // Android may publish a fresh active-window snapshot after the edited
+ // node itself confirms the write. Wait for the exact observed value only.
+ // Never perform another write or weaken the assertion.
+ private LiveDraftInput.Selection awaitDraft(String expected){
+  String status="not observed";
+  for(int i=0;i<30;i++){
+   LiveDraftInput.Selection selected=draftSelection();
+   if(selected.node!=null&&expected.equals(selected.existing))return selected;
+   status=selected.status+"; value matched="+expected.equals(selected.existing);
+   selected.close();
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("updated editor unavailable: "+status);
+ }
  private String write(LiveDraftInput.Selection selection,String text,boolean allow,int[] gateCalls){
   AccessibilityNodeInfo r=root();
   try{return LiveDraftInput.write(r,pkg,selection,text,(current,combined)->{gateCalls[0]++;return allow;});}
@@ -118,7 +132,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require("draft_field_changed".equals(write(selection,"Second",false,calls))&&calls[0]==1&&"First".equals(editorText()),"denied write altered the editor");
    require("draft_appended_verified_not_sent".equals(write(selection,"Second",true,calls))&&calls[0]==2&&"First Second".equals(editorText()),"append must preserve prior text");
   }
-  try(LiveDraftInput.Selection old=draftSelection()){
+  try(LiveDraftInput.Selection old=awaitDraft("First Second")){
    require(old.node!=null&&"First Second".equals(old.existing),"updated editor unavailable");
    runOnMainSync(()->fixture.editor.setText("Manual edit"));
    waitForIdleSync();SystemClock.sleep(400);

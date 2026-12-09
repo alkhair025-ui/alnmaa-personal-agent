@@ -1,7 +1,7 @@
 name: V3 independent validation
 on:
   push:
-    branches: [feature/v3-agent-core, feature/v3-audio-refactor, feature/v4-openphone-engine]
+    branches: [feature/v3-agent-core, feature/v3-audio-refactor, feature/v4-openphone-engine, fix/nama-v4-draft-freshness]
   workflow_dispatch:
 permissions:
   contents: read
@@ -149,7 +149,7 @@ jobs:
           if-no-files-found: error
   v4_device_qa:
     needs: contracts
-    if: github.ref == 'refs/heads/feature/v4-openphone-engine'
+    if: github.ref == 'refs/heads/feature/v4-openphone-engine' || github.ref == 'refs/heads/fix/nama-v4-draft-freshness'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -263,3 +263,28 @@ jobs:
           name: Alnmaa-Agent-4.0.6-QA
           path: dist/Alnmaa-Agent-V4-QA.apk
           if-no-files-found: error
+  supervisor_report:
+    needs: [contracts, v4_device_qa, v4_qa_apk]
+    if: ${{ always() && (github.ref == 'refs/heads/feature/v4-openphone-engine' || github.ref == 'refs/heads/fix/nama-v4-draft-freshness') }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test supervisor reporting
+        run: python3 -m unittest discover -s supervisor -p 'test_ci_report.py'
+      - name: Report completed upstream stages
+        env:
+          NAMA_CI_NEEDS_JSON: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 supervisor/ci_report.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nama-supervisor-ci-report
+          path: supervisor-ci-report.json
+          if-no-files-found: error
+          retention-days: 7
