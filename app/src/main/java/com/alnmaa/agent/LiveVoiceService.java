@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.*;
 import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.NoiseSuppressor;
 import android.os.*;
 import android.util.Base64;
 import org.json.*;
@@ -89,9 +90,12 @@ public final class LiveVoiceService extends Service {
   sessionHistory=pendingContinuation;pendingContinuation=null;
   if(sessionHistory!=null)conversation.restoreHistory(sessionHistory.messages);
   SharedPreferences audioOptions=getSharedPreferences(AUDIO_PREFS,MODE_PRIVATE);
-  speakerAecRequested=audioOptions.getBoolean(SPEAKER_AEC_TEST,false);
-  stableVoice=!speakerAecRequested&&!audioOptions.getBoolean(HEADSET_BARGE_IN,false);
-  bargeIn.start(!stableVoice,speakerAecRequested);
+  captureProfile=V4CaptureProfile.select(audioOptions.getBoolean(SPEAKER_AEC_TEST,false),
+    audioOptions.getBoolean(HEADSET_BARGE_IN,false),audioOptions.getBoolean(ENHANCED_COMMAND_CAPTURE,false));
+  speakerAecRequested=captureProfile.conversationOnly();
+  stableVoice=!captureProfile.overlapOptIn();
+  bargeIn.start(captureProfile.overlapOptIn(),captureProfile.conversationOnly());
+  captureProcessing="not_started";
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;sentTurns=0;sentAudioFrames=0;blockedFrames=0;recordedFrames=0;micLevel=0;peakMicLevel=0;inputTranscriptions=0;receivedAudioBytes=0;playedAudioBytes=0;micSilenced=false;invalidServerMessages=0;
   qaTrace.clear();audioMetrics.reset();chatReference.clear();lastForwardedVoiceAt=0;staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();personalExecutionMemory.clear();
   archive=V3ChatArchive.begin(this,sessionNonce,textOnly?"typed":"voice");
@@ -162,6 +166,8 @@ public final class LiveVoiceService extends Service {
  static volatile boolean running=false;
  static final String AUDIO_PREFS="live_audio_options",STABLE_VOICE="stable_voice";
  private volatile boolean stableVoice=true,speakerAecRequested=false;
+ private volatile V4CaptureProfile captureProfile=V4CaptureProfile.STANDARD;
+ private volatile String captureProcessing="not_started";
  private volatile long speakerPlaybackEnd=0;
  private volatile boolean speakerChunkPending=false;
  private volatile long audioGeneration=0;
@@ -184,6 +190,7 @@ public final class LiveVoiceService extends Service {
  }
  private final V3BargeIn bargeIn=new V3BargeIn();
  static final String HEADSET_BARGE_IN="v3_headset_barge_in",SPEAKER_AEC_TEST="v3_speaker_aec_test";
+ static final String ENHANCED_COMMAND_CAPTURE="v4_enhanced_command_capture";
  private volatile int playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;
  private boolean localSendHandled=false,quietActionTurn=false;
  private final StringBuilder quietText=new StringBuilder();
@@ -325,17 +332,26 @@ public final class LiveVoiceService extends Service {
   if(service.captureGuardActive())return service.overlapAllowed()?(service.speakerAecRequested?"تجربة إلغاء الصدى — محادثة فقط":"تجربة المقاطعة عبر سماعات الرأس — للمحادثة فقط أثناء التداخل"):"جاري الرد — انتظر حتى يعود الاستماع";
   return "الميكروفون يستمع | المستوى: "+service.micLevel+" | المرسل: "+service.sentAudioFrames;
  }
+ private String captureProfileStatus(){
+  boolean echoOn=false,noiseOn=false;
+  synchronized(outputLock){
+   try{echoOn=aec!=null&&aec.getEnabled();}catch(RuntimeException ignored){}
+   try{noiseOn=noiseSuppressor!=null&&noiseSuppressor.getEnabled();}catch(RuntimeException ignored){}
+  }
+  return "capture_profile="+captureProfile.name()+" | processing="+captureProcessing+
+    " | capture_aec_active="+echoOn+" | capture_ns_active="+noiseOn;
+ }
  static String voiceStatus(){
   LiveVoiceService service=instance;
   if(service==null||!service.active)return "";
   if(!service.ready)return "الاتصال غير جاهز بعد — "+service.lastDisconnect;
-  if(service.textOnly)return (service.textAwaiting?"محادثة كتابية — عم جهّز الرد":"محادثة كتابية — الميكروفون متوقف")+"\nإعادات الاتصال: "+service.reconnectCount+(service.recordedFrames>0?"\nآخر قياسات الصوت قبل الانتقال للكتابة:\n"+service.audioMetrics.report()+" | source="+service.micSource+" | tool_loop_recoveries="+service.staleTools.recoveries()+"\n"+service.qaTrace.report():"");
+  if(service.textOnly)return (service.textAwaiting?"محادثة كتابية — عم جهّز الرد":"محادثة كتابية — الميكروفون متوقف")+"\nإعادات الاتصال: "+service.reconnectCount+(service.recordedFrames>0?"\nآخر قياسات الصوت قبل الانتقال للكتابة:\n"+service.audioMetrics.report()+" | source="+service.micSource+" | "+service.captureProfileStatus()+" | tool_loop_recoveries="+service.staleTools.recoveries()+"\n"+service.qaTrace.report():"");
   return (service.stableVoice?(service.captureGuardActive()?"المساعد يرد — انتظر نهاية الرد ثم احكِ":"الميكروفون يرسل صوتك — الوضع المستقر"):(service.speakerAecRequested?(service.speakerAecEnabled()?"تجربة إلغاء الصدى — المحادثة الصوتية فقط":"إلغاء الصدى غير متاح — رجعنا لحجب التداخل"):"المقاطعة الصوتية مفعّلة"))
     +"\nالميكروفون: "+(service.audioRunning?"نشط":"غير نشط")+" | المصدر: "+service.micSource+(service.micSilenced?" | محجوب من Android":"")
     +"\nمستوى الصوت: "+service.micLevel+" | أعلى مستوى: "+service.peakMicLevel+" | قراءات: "+service.recordedFrames
     +"\nدفعات أرسلت: "+service.sentAudioFrames+" | محجوبة: "+service.blockedFrames+" | تفريغ الكلام: "+service.inputTranscriptions
     +"\nصوت مستلم: "+service.receivedAudioBytes+" بايت | للتشغيل: "+service.playedAudioBytes+" بايت | أخطاء رسائل: "+service.invalidServerMessages
-    +"\n"+service.bargeIn.report()+" | headset_playback="+service.headsetPlayback()+" | speaker_aec_requested="+service.speakerAecRequested+" | speaker_aec_enabled="+service.speakerAecEnabled()
+    +"\n"+service.bargeIn.report()+" | headset_playback="+service.headsetPlayback()+" | speaker_aec_requested="+service.speakerAecRequested+" | speaker_aec_enabled="+service.speakerAecEnabled()+" | "+service.captureProfileStatus()
     +"\n"+service.audioMetrics.report()+" | target_ms="+service.playbackTargetMs+" | capture_gate=hardware_playback_or_active_task | echo_tail_ms="+LiveTurnGate.ECHO_TAIL_MS+" | tool_loop_recoveries="+service.staleTools.recoveries()
     +"\n"+service.audioRouteStatus()
     +"\nالردود المكتملة: "+service.completedTurns+" | المقاطعات من Gemini: "+service.serverInterruptions
@@ -548,6 +564,7 @@ public final class LiveVoiceService extends Service {
  private AudioRecord recorder;
  private AudioTrack player;
  private AcousticEchoCanceler aec;
+ private NoiseSuppressor noiseSuppressor;
  private Thread captureThread,playThread;
  private volatile boolean audioRunning=false;
  private final LiveAudioQueue playback=new LiveAudioQueue();
@@ -1913,28 +1930,54 @@ public final class LiveVoiceService extends Service {
  }
  /** Try a voice-communication capture session with Android's AEC. No global
   * audio mode, forced output device or volume change. Fall back on any failure. */
- private boolean startEchoCancellationCapture(int min){
-  if(!speakerAecRequested)return false;
-  AudioRecord candidate=null;AcousticEchoCanceler effect=null;
+ private AcousticEchoCanceler tryCaptureAec(int sessionId){
+  AcousticEchoCanceler effect=null;
+  try{
+   if(!AcousticEchoCanceler.isAvailable())return null;
+   effect=AcousticEchoCanceler.create(sessionId);
+   if(effect!=null){if(!effect.getEnabled())effect.setEnabled(true);if(effect.getEnabled())return effect;}
+  }catch(RuntimeException ignored){}
+  if(effect!=null)try{effect.release();}catch(RuntimeException ignored){}
+  return null;
+ }
+ private NoiseSuppressor tryCaptureNoise(int sessionId){
+  NoiseSuppressor effect=null;
+  try{
+   if(!NoiseSuppressor.isAvailable())return null;
+   effect=NoiseSuppressor.create(sessionId);
+   if(effect!=null){if(!effect.getEnabled())effect.setEnabled(true);if(effect.getEnabled())return effect;}
+  }catch(RuntimeException ignored){}
+  if(effect!=null)try{effect.release();}catch(RuntimeException ignored){}
+  return null;
+ }
+ private boolean startProcessedCapture(int min){
+  V4CaptureProfile profile=captureProfile;
+  if(!profile.processed())return false;
+  AudioRecord candidate=null;AcousticEchoCanceler effect=null;NoiseSuppressor noise=null;
   boolean accepted=false;
   try{
-   if(!AcousticEchoCanceler.isAvailable())return false;
    candidate=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,12800));
    if(candidate.getState()!=AudioRecord.STATE_INITIALIZED)return false;
-   effect=AcousticEchoCanceler.create(candidate.getAudioSessionId());
-   if(effect==null)return false;
-   if(!effect.getEnabled())effect.setEnabled(true);
-   if(!effect.getEnabled())return false;
+   effect=tryCaptureAec(candidate.getAudioSessionId());
+   // Keep the old conversation-only trial unchanged; the command profile
+   // independently tries noise suppression on the same recorder session.
+   if(profile==V4CaptureProfile.ENHANCED_COMMANDS)noise=tryCaptureNoise(candidate.getAudioSessionId());
+   if(!profile.acceptProcessing(effect!=null,noise!=null))return false;
    candidate.startRecording();
-   if(candidate.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING||!effect.getEnabled())return false;
-   synchronized(outputLock){aec=effect;recorder=candidate;}
-   micSource="VOICE_COMMUNICATION_AEC";accepted=true;return true;
+   boolean echoOn=effect!=null&&effect.getEnabled(),noiseOn=noise!=null&&noise.getEnabled();
+   if(candidate.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING||!profile.acceptProcessing(echoOn,noiseOn))return false;
+   if(effect!=null&&!echoOn){effect.release();effect=null;}
+   if(noise!=null&&!noiseOn){noise.release();noise=null;}
+   synchronized(outputLock){aec=effect;noiseSuppressor=noise;recorder=candidate;}
+   micSource=profile.source(echoOn,noiseOn);captureProcessing="enabled_at_start";accepted=true;return true;
   }catch(RuntimeException ignored){return false;}
   finally{
    if(!accepted){
     if(candidate!=null)try{candidate.stop();}catch(RuntimeException ignored){}
     if(effect!=null)try{effect.release();}catch(RuntimeException ignored){}
+    if(noise!=null)try{noise.release();}catch(RuntimeException ignored){}
     if(candidate!=null)try{candidate.release();}catch(RuntimeException ignored){}
+    captureProcessing="fallback_no_usable_processing";
    }
   }
  }
@@ -1945,8 +1988,9 @@ public final class LiveVoiceService extends Service {
    int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
    int outMin=AudioTrack.getMinBufferSize(24000,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT);
    if(min<=0||outMin<=0){stopAudio();return false;}
-   // Opt-in echo-cancellation trial, otherwise retain the original capture route.
-   boolean communicationCapture=startEchoCancellationCapture(min);
+   // Optional processed capture does not change the overlap/action policy.
+   captureProcessing=captureProfile.processed()?"attempting":"not_requested";
+   boolean communicationCapture=startProcessedCapture(min);
    if(!communicationCapture)for(int source:new int[]{MediaRecorder.AudioSource.VOICE_RECOGNITION,MediaRecorder.AudioSource.MIC}){
     AudioRecord candidate=null;
     try{
@@ -2084,7 +2128,10 @@ public final class LiveVoiceService extends Service {
   synchronized(outputLock){playback.reset();speakerPlaybackEnd=0;}
   if(recorder!=null)try{recorder.stop();}catch(Exception ignored){}
   if(captureThread!=null)captureThread.interrupt();if(playThread!=null)playThread.interrupt();
-  synchronized(outputLock){if(aec!=null){try{aec.release();}catch(Exception ignored){}aec=null;}}
+  synchronized(outputLock){
+   if(aec!=null){try{aec.release();}catch(Exception ignored){}aec=null;}
+   if(noiseSuppressor!=null){try{noiseSuppressor.release();}catch(Exception ignored){}noiseSuppressor=null;}
+  }
   if(recorder!=null){try{recorder.release();}catch(Exception ignored){}recorder=null;}
   synchronized(outputLock){
    if(player!=null){try{player.pause();player.flush();player.release();}catch(Exception ignored){}player=null;}

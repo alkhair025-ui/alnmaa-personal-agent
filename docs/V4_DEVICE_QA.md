@@ -53,3 +53,7 @@ Compare exact positive tab, back, home and vertical-scroll requests in voice and
 - Normal Live: compare conversational greeting/question latency and new generation_complete_events, dialogue_generation_releases and generation_to_turn counters. Missing provider signal must retain prior behavior. Test interrupted, partial, action-like and mixed input.
 - Compare two different authorized foreground apps; context must distinguish app identity from proof of a visible item or completed action. Excluded or inconsistent foreground is unavailable.
 - Retest acoustic capture separately: overlap guard and optional conversation-only AEC trial are unchanged.
+
+## Enhanced command audio A/B (after a build containing 6C)
+- Compare normal capture against the new optional enhanced command capture. Disable the two interruption trials for this comparison, start a new session for each setting, and test identical greetings, app names, numbers, and non-destructive navigation commands in quiet and ordinary background noise. Record actual transcriptions, verified outcomes, and profile/source/processing flags. No extra raw audio logging.
+- Check voice output route/volume usability, effects available/unavailable, fallback, and repeated start/stop. The enhanced profile must keep the original playback echo gate and permit only normally authorized clean-turn commands. The existing speaker trial remains conversation only; no claim of hands-free interruption.
