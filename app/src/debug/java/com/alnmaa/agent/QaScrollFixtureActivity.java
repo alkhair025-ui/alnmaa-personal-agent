@@ -107,7 +107,12 @@ public final class QaScrollFixtureActivity extends Activity {
    if(action==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD&&row<99)row++;
    else if(action==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD&&row>0)row--;
    else return super.performAccessibilityAction(action,args);
-   setText("Synthetic collection row "+row);sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);return true;
+   setText("Synthetic collection row "+row);
+   // The synthetic widget's advertised actions change when row moves away
+   // from zero. Invalidate the Android accessibility cache, not just its text.
+   sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+   sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED);
+   return true;
   }
  }
 }

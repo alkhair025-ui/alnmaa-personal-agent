@@ -35,7 +35,10 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(nested.complete&&nested.unique()!=null,"vertical child hidden under horizontal parent");
    require(nested.unique().androidAction==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,"vertical collection must use generic forward");
    dispatch(nested.unique(),"down");waitValue(()->fixture.forwardList.row,true,"nested collection did not move");
-   ScreenLabService.ScrollScan back=scan("up");
+   // The first visible position is updated before the accessibility tree
+   // necessarily publishes the new backward capability. Only reread; never
+   // dispatch again to make an observation pass.
+   ScreenLabService.ScrollScan back=awaitScroll("up");
    require(back.complete&&back.unique()!=null,"backward collection action missing");
    dispatch(back.unique(),"up");waitValue(()->fixture.forwardList.row,false,"nested collection did not return");
    mode("ambiguous");
@@ -137,6 +140,15 @@ public final class QaScrollInstrumentation extends Instrumentation {
  }
  private ScreenLabService.ScrollScan scan(String direction){
   AccessibilityNodeInfo r=root();try{return ScreenLabService.scrollScan(r,pkg,direction);}finally{r.recycle();}
+ }
+ private ScreenLabService.ScrollScan awaitScroll(String direction){
+  ScreenLabService.ScrollScan last=null;
+  for(int i=0;i<30;i++){
+   last=scan(direction);
+   if(last.complete&&last.unique()!=null)return last;
+   SystemClock.sleep(100);
+  }
+  return last;
  }
  private void dispatch(ScreenLabService.ScrollTarget target,String direction){
   AccessibilityNodeInfo r=root(),node=null;
