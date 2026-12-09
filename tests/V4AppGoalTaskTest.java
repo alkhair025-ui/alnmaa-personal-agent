@@ -19,6 +19,21 @@ public final class V4AppGoalTaskTest {
   check(request!=null&&request.goal.equals("Library"),"English");
   for(String invalid:new String[]{"كيف افتح يوتيوب وروح على المكتبة","افتح يوتيوب؟ وروح على المكتبة","افتح يوتيوب","افتح يوتيوب وروح على المكتبة وبعدين ابعت رسالة","لا تفتح يوتيوب وروح على المكتبة","open Reader and then open Library and send"})
    check(V4AppGoalRequest.parse(invalid)==null,"reject question, incomplete or extra task");
+  String[][] pages={{"افتح صفحة المكتبة","المكتبة"},{"روح على قسم المواعيد","المواعيد"},{"يا نما، فوت ع تبويب فريق العمل","فريق العمل"},{"open page Library 2","Library 2"},{"go to section Reports","Reports"},{"افتح صفحة إيرادات","إيرادات"}};
+  for(String[] page:pages){
+   V4RequestInput typed=V4RequestInput.capture(page[0],"",false,true,false,false,false);
+   V4RequestInput voice=V4RequestInput.capture("",page[0],false,true,false,true,true);
+   check(page[1].equals(V4AppGoalRequest.foregroundPage(typed,true,true)),"literal typed page: "+page[0]);
+   check(page[1].equals(V4AppGoalRequest.foregroundPage(voice,true,true)),"same literal voice page: "+page[0]);
+   check(V4AppGoalRequest.foregroundPage(typed,false,true).isEmpty(),"partial input not routed");
+   check(V4AppGoalRequest.foregroundPage(typed,true,false).isEmpty(),"no new standalone typed scope");
+  }
+  for(String invalid:new String[]{"افتح تلغرام","افتح محادثة فريق العمل","كيف افتح صفحة المكتبة","افتح صفحة المكتبة؟","لا تفتح صفحة المكتبة","افتح صفحة المكتبة وبعدين ابعت رسالة","افتح قسم المواعيد واضغط ارسال","افتح صفحة هاي","افتح صفحة","open page Library and send","go to page it","اكتب افتح صفحة المكتبة"}){
+   V4RequestInput typed=V4RequestInput.capture(invalid,"",false,true,false,false,false);
+   check(V4AppGoalRequest.foregroundPage(typed,true,true).isEmpty(),"not a single explicit page: "+invalid);
+  }
+  check(V4AppGoalRequest.foregroundPage(V4RequestInput.capture("افتح صفحة المكتبة","افتح صفحة المكتبة",false,true,false,true,true),true,true).isEmpty(),"mixed sources refused");
+  check(V4AppGoalRequest.foregroundPage(V4RequestInput.capture("","افتح صفحة المكتبة",false,true,true,true,true),true,true).isEmpty(),"truncated voice refused");
   Fake f=new Fake();V4AppGoalTask t=new V4AppGoalTask("one",f);
   t.start(100);check(t.waiting()&&f.launches==1&&f.goals==0,"await actual destination");
   t.start(101);t.poll(250);check(f.launches==1&&f.goals==0,"no duplicate or early goal");

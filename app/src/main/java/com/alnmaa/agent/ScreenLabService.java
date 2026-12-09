@@ -1957,7 +1957,8 @@ public class ScreenLabService extends AccessibilityService {
   return LiveControlPreferences.allowed(this,pkg)&&genericNavigationAllowed(pkg)&&!calculatorPackage(pkg);
  }
  String tryOpenGoal(String label,String scope,String id){return tryOpenGoal(label,scope,id,null);}
- String tryOpenGoal(String label,String scope,String id,String expectedPkg){
+ String tryOpenGoal(String label,String scope,String id,String expectedPkg){return tryOpenGoal(label,scope,id,expectedPkg,false);}
+ String tryOpenGoal(String label,String scope,String id,String expectedPkg,boolean localOnly){
   if(label==null||!LiveVisibleTargets.permittedLabel(label))return null;
   if(expectedPkg!=null&&(!eligibleOpenGoalPackage(expectedPkg)||!v3ForegroundPackage(expectedPkg)))return "foreground_app_unavailable";
   String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
@@ -1965,7 +1966,7 @@ public class ScreenLabService extends AccessibilityService {
   if(!genericNavigationAllowed()||calculator())return null;
   String pkg=target;
   if(!navigationPilotAllowed(scope,pkg)||pendingOpenGoal!=null)return "screen_lab_busy";
-  OpenGoal task=new OpenGoal(pkg,label,scope,id);
+  OpenGoal task=new OpenGoal(pkg,label,scope,id,localOnly);
   pendingOpenGoal=task;planBusy=true;
   if(!task.subscribe()){pendingOpenGoal=null;planBusy=false;task.close();return null;}
   task.runner=new V4GoalRunner(id,pkg,V4ScreenIndex.CLICK|V4ScreenIndex.SCROLL_FORWARD,4,task,
@@ -1976,6 +1977,7 @@ public class ScreenLabService extends AccessibilityService {
  }
  private final class OpenGoal implements V4GoalRunner.Device {
   final String pkg,label,scope,id;
+  final boolean localOnly;
   V4GoalRunner runner;
   V4GoalChoiceClient choiceClient;
   final Set<String> visitedMenus=new HashSet<>();
@@ -1985,7 +1987,7 @@ public class ScreenLabService extends AccessibilityService {
   long dispatchedAt,lastScrollAt;
   boolean goal,scrollObserved;
   LiveScreenEvidence beforeClick;
-  OpenGoal(String pkg,String label,String scope,String id){this.pkg=pkg;this.label=label;this.scope=scope;this.id=id;}
+  OpenGoal(String pkg,String label,String scope,String id,boolean localOnly){this.pkg=pkg;this.label=label;this.scope=scope;this.id=id;this.localOnly=localOnly;}
   boolean subscribe(){
    try{
     android.accessibilityservice.AccessibilityServiceInfo info=getServiceInfo();
@@ -2130,6 +2132,7 @@ public class ScreenLabService extends AccessibilityService {
      else{
       V4GoalRunner.Choice direct=options.direct();
       if(direct!=null)runner.choose(observed,direct);
+      else if(localOnly)runner.choose(observed,options.legacyFallback());
       else{
        choiceClient=new V4GoalChoiceClient(ScreenLabService.this,h,label,options,choice->{
         choiceClient=null;

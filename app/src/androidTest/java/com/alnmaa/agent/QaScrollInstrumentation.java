@@ -96,6 +96,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    testNestedTabLabel();
    testNamedConversationRow();
    testNavigationRetryContext();
+   testExplicitPageGoal();
    for (int trial = 1; trial <= 4; trial++) {
     boolean inspectBeforeClick = trial % 2 == 0;
     try {
@@ -300,6 +301,38 @@ public final class QaScrollInstrumentation extends Instrumentation {
   require(!LiveScreenEvidence.sameNavigationContext(original,retryContext()),
           "different fixed heading must prevent a retry across pages");
   require(clicks()==0,"context observation must not click");
+ }
+ private void testExplicitPageGoal(){
+  mode("navigation");
+  String command="روح على قسم المواعيد";
+  String typed=V4AppGoalRequest.foregroundPage(V4RequestInput.capture(command,"",false,true,false,false,false),true,true);
+  String spoken=V4AppGoalRequest.foregroundPage(V4RequestInput.capture("",command,false,true,false,true,true),true,true);
+  require("المواعيد".equals(typed)&&typed.equals(spoken),"same page from complete typed and transcribed commands");
+  LiveVisibleTargets.Target target=targets(typed).unique();
+  require(target!=null,"literal named page must resolve to an exact visible target");
+  AccessibilityNodeInfo tree=root();
+  LiveScreenEvidence before;
+  int[] calls={0};
+  try{
+   before=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(typed));
+   V4NavigationPilot pilot=new V4NavigationPilot("explicit-page",pkg,V4ScreenIndex.CLICK,()->true,SystemClock.elapsedRealtime());
+   require(pilot.offer(ScreenLabService.navigationProjection(target),SystemClock.elapsedRealtime()),"page target offer rejected");
+   require(LiveVisibleTargets.attemptV4Navigation(tree,pkg,typed,target,fresh->{
+    boolean allowed=pilot.dispatch(ScreenLabService.navigationProjection(fresh),SystemClock.elapsedRealtime());
+    if(allowed)calls[0]++;
+    return allowed;
+   })==LiveVisibleTargets.NavigationAttempt.REQUESTED,"page target not dispatched");
+   require(calls[0]==1&&!pilot.retryFreshClick(SystemClock.elapsedRealtime()),"page action must not replay");
+  }finally{tree.recycle();}
+  waitValue(()->fixture.navigationClicks,true,"explicit page did not open");
+  boolean verified=false;
+  for(int i=0;i<30&&!verified;i++){
+   AccessibilityNodeInfo after=root();
+   try{verified=LiveScreenEvidence.newlyVisibleHeading(before,LiveScreenEvidence.capture(after,LiveVisibleTargets.normalize(typed)));}
+   finally{after.recycle();}
+   if(!verified)SystemClock.sleep(100);
+  }
+  require(verified&&clicks()==1,"exact page heading must be independently observed after one click");
  }
  private void testNestedTabLabel(){
   mode("navigation");

@@ -109,6 +109,7 @@ final class LiveActionHistory {
    case "propose_screen_button":return "اختيار زر للتنفيذ";
    case "live_navigate":return "التنقّل داخل التطبيق";
    case "v4_app_goal":return "فتح تطبيق والوصول للهدف";
+   case "v4_foreground_goal":return "الوصول للصفحة المطلوبة";
    case "v4_fast_navigation":return "تنقّل محلي مباشر";
    case "send_current_draft":case "send_written_draft":return "إرسال المسودة الحالية";
    case "attachment_open":case "prepare_attachment":return "فتح المرفقات";

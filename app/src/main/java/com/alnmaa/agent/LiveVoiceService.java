@@ -609,7 +609,7 @@ public final class LiveVoiceService extends Service {
   if(scope==null||!scope.equals(navigationSessionId())||callId==null)return;
   LiveActionHistory.Receipt old=actionHistory.find(callId);
   if(old==null)return;
-  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name)||"v4_app_goal".equals(old.name)||"v4_fast_navigation".equals(old.name))&&
+  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name)||"v4_app_goal".equals(old.name)||"v4_foreground_goal".equals(old.name)||"v4_fast_navigation".equals(old.name))&&
     Arrays.asList("v4_goal_pending",V4NavigationPilot.PENDING,"visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified",V4ChatPilot.PENDING,"navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
   boolean draft="live_write_draft".equals(old.name)&&"draft_hint_review_required".equals(old.result);
   boolean sent=("send_written_draft".equals(old.name)||"send_current_draft".equals(old.name))&&Arrays.asList("send_requested_not_verified","send_button_waiting").contains(old.result);
@@ -1809,6 +1809,10 @@ public final class LiveVoiceService extends Service {
    if(goal!=null)return tryAppGoal(request,goal,typed);
    V4FastNavigation navigation=V4FastNavigation.parse(request,closed,true);
    if(navigation!=null&&tryFastNavigation(request,navigation,typed))return true;
+   String page=V4AppGoalRequest.foregroundPage(request,closed,true);
+   // A page is not an app name. If the existing goal adapter cannot handle
+   // this foreground, leave the request with the semantic planner.
+   if(!page.isEmpty())return tryForegroundPage(request,page,typed);
   }
   String query=request.launchQuery(closed);
   if(query.isEmpty())return false;
@@ -1992,6 +1996,25 @@ public final class LiveVoiceService extends Service {
   pendingFastNavigation=null;
   run.lab.cancelFastNavigation(run.scope,run.id);
   actionHistory.finish(run.id,"v4_goal_cancelled");qaTrace.result(run.id,"v4_goal_cancelled");
+ }
+ /** Reuse the shared goal runner for one explicit named foreground page.
+  * This local-only route needs neither a new remote planner call nor an
+  * app launch. The existing app/private-scope restrictions remain intact. */
+ private boolean tryForegroundPage(V4RequestInput request,String page,boolean typed){
+  ScreenLabService lab=ScreenLabService.active;String scope=navigationSessionId();
+  if(lab==null||scope.isEmpty()||lab.hasAttachment(scope)||!LiveVisibleTargets.permittedLabel(page))return false;
+  String pkg=lab.foregroundNavigationPackage();
+  if(pkg.isEmpty()||!lab.eligibleOpenGoalPackage(pkg))return false;
+  String id=UUID.randomUUID().toString();
+  if(!actionHistory.reserve(id,"v4_foreground_goal"))return false;
+  if(typed){lastUserText=request.text;lastAssistantText="";conversation.message(true,request.text);}
+  else{quietAction();localSendHandled=true;turnActionAttempted=true;}
+  qaTrace.start(id,"v4_foreground_goal",SystemClock.elapsedRealtime());
+  String result;
+  try{result=lab.tryOpenGoal(page,scope,id,pkg,true);}
+  catch(RuntimeException ex){result="outcome_unknown_do_not_retry";}
+  finishAppGoal(id,result==null?"v4_goal_stopped_page_not_eligible":result);
+  return true;
  }
  private V4AppGoalTask pendingAppGoal;
  /** Explicit compound request: resolve both literal names and the destination
