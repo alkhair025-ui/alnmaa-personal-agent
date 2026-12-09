@@ -33,6 +33,43 @@ final class LiveActionHistory {
    while(recent.size()>MAX_RECENT)recent.removeFirst();
   }
  }
+ /** Historical status for the latest requested action, ordered by reservation,
+  * not asynchronous completion. This is not a current screen or action grant. */
+ static final class ContextReceipt {
+  final String action,evidence;
+  ContextReceipt(String action,String evidence){this.action=action;this.evidence=evidence;}
+ }
+ synchronized ContextReceipt latestExecutionContext(){
+  Receipt latest=null;
+  for(Receipt r:calls.values()){
+   if(actionLabel(r.name).isEmpty()||"get_media_volume".equals(r.name)||"get_battery_status".equals(r.name))continue;
+   if(Arrays.asList("local_command_no_spoken_reply","not_executed_parallel_step","conversation_not_action").contains(r.result))continue;
+   latest=r;
+  }
+  return latest==null?new ContextReceipt("","no_receipt"):new ContextReceipt(latest.name,evidence(latest.result));
+ }
+ private static String evidence(String result){
+  if(result==null)return "unverified";
+  switch(result){
+   case "outcome_unknown_do_not_retry":return "receipt_not_yet_available";
+   case "v4_goal_pending":case "v4_goal_app_launch_pending":
+   case "v3_task_pending":case "sequence_whatsapp_pending":
+   case "chat_switch_pending":case "tab_switch_pending":
+   case "v4_navigation_requested_not_verified":return "pending";
+   case "v4_goal_verified":return "goal_verified";
+   case "app_foreground_verified":case "app_already_foreground":return "foreground_verified";
+   case "chat_header_verified":case "tab_verified":case "v3_chat_list_verified":return "navigation_verified";
+   case "draft_text_verified_not_sent":case "draft_appended_verified_not_sent":case "draft_already_written":return "editor_verified_not_sent";
+   case "send_composer_cleared_not_delivery_verified":return "composer_cleared_delivery_unverified";
+   case "v4_goal_cancelled":case "sequence_whatsapp_cancelled":return "cancelled";
+   case "v4_navigation_layout_changed_not_verified":return "layout_changed_goal_unverified";
+   default:
+    if(result.startsWith("v3_cancelled:"))return "cancelled";
+    if(result.startsWith("v4_goal_stopped_")||result.startsWith("v3_stopped:"))return "stopped_unverified";
+    if(result.startsWith("v3_completed:"))return result.contains("send_composer_cleared_not_delivery_verified")?"composer_cleared_delivery_unverified":"steps_verified_only";
+    return "unverified";
+  }
+ }
  synchronized void clear(){calls.clear();recent.clear();}
  synchronized String summarize(){
   if(recent.isEmpty())return "no_action_receipts_in_current_session";

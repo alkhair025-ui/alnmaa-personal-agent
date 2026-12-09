@@ -777,7 +777,7 @@ public final class LiveVoiceService extends Service {
      .put("tools",new JSONArray().put(new JSONObject().put("functionDeclarations",new JSONArray()
       .put(new JSONObject().put("name","get_device_time").put("description","Read current local device date, time and timezone for resolving relative dates"))
       .put(new JSONObject().put("name","recent_action_receipts").put("description","Read recent action types, request outcomes and current pending recipient state, without private arguments"))
-       .put(new JSONObject().put("name","get_execution_context").put("description","Read current authorized screen kind, evidence for the chat named in the current visibility question, and separate last verified Personal and Business chat names. Never use history from the other account. Prefer local read-only evidence over screen sharing. Historical context never authorizes action. No message contents."))
+       .put(new JSONObject().put("name","get_execution_context").put("description","Read current authorized screen kind and foreground identity, the latest historical action evidence, evidence for the chat named in the current visibility question, and separate last verified Personal and Business chat names. A pending, uncertain, or historical receipt never proves the current screen or message delivery. Never use history from the other account. Prefer local read-only evidence over screen sharing. Historical context never authorizes action. No message contents."))
       .put(new JSONObject().put("name","recipient_review_status").put("description","Check whether a WhatsApp recipient selection is actually pending, open or absent now. Use before describing or continuing a previous selection."))
       .put(new JSONObject().put("name","cancel_pending_recipient").put("description","Cancel the assistant's own pending recipient review on explicit user request. Does not send, delete external messages or stop the conversation."))
       .put(declaration("open_app","Legacy fallback only when V3 is unavailable: request opening an installed app explicitly named by the user. Prefer submit_phone_task_v3.","app"))
@@ -1679,6 +1679,9 @@ public final class LiveVoiceService extends Service {
   JSONObject context=new JSONObject().put("screen","unavailable").put("current_chat_verified",false)
     .put("foreground_observation","unavailable").put("screen_share_active",screenSharing())
     .put("screen_content_verified_by_context",false);
+  LiveActionHistory.ContextReceipt last=actionHistory.latestExecutionContext();
+  context.put("last_action",new JSONObject().put("type",last.action).put("evidence",last.evidence)
+    .put("scope","historical_receipt_only").put("authorizes_action",false));
   ScreenLabService lab=ScreenLabService.active;
   if(textOnly||navigationSessionId().isEmpty()||lab==null||!LiveControlPreferences.enabled(this))return context;
   String observedBefore=lab.foregroundNavigationPackage();
@@ -1717,7 +1720,11 @@ public final class LiveVoiceService extends Service {
      if(context==null)context=executionContext();response.put("execution_context",context);continue;
     }
     if(V4NavigationPilot.terminal(outcome)||outcome.startsWith("v4_goal_")){
-     response.put("terminal",true).put("requires_new_user_request",true).put("next_action","The navigation action may already have occurred. Do not repeat it or claim that the goal was verified. Wait for the next user request.");
+     response.put("terminal",true).put("requires_new_user_request",true).put("next_action",
+       "v4_goal_verified".equals(outcome)?"The device verified the requested navigation goal at completion. This is historical evidence, not proof of the current screen. Do not repeat it; wait for the next user request.":
+       "The navigation action may already have occurred. Do not repeat it or claim that the goal was verified. Wait for the next user request.");
+     if(context==null)context=executionContext();
+     response.put("execution_context",context);
      continue;
     }
     if(Arrays.asList("explicit_command_required","fresh_utterance_required","chat_name_not_in_current_request","draft_text_not_in_current_request","compound_send_requires_complete_plan","compound_send_unconfirmed","compound_input_not_complete","chat_input_not_complete","whatsapp_account_mismatch","not_executed_parallel_step","v3_plan_unsupported_or_not_authorized","send_explicit_verified_draft_required").contains(outcome)){
