@@ -44,11 +44,86 @@ public final class QaScrollInstrumentation extends Instrumentation {
    mode("horizontal");
    ScreenLabService.ScrollScan horizontal=scan("down");
    require(horizontal.complete&&horizontal.matches.isEmpty(),"horizontal collection must not be selected");
-   result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\n");
+   testNavigation();
+   testDraft();
+   result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
    StringWriter sw=new StringWriter();failure.printStackTrace(new PrintWriter(sw));
    result.putString("stream","\nNAMA_SCROLL_QA_FAIL: "+sw+"\n");finish(Activity.RESULT_CANCELED,result);
+  }
+ }
+ private LiveVisibleTargets.Result targets(String label){
+  AccessibilityNodeInfo r=root();
+  try{return LiveVisibleTargets.findExact(r,pkg,label,false);}finally{r.recycle();}
+ }
+ private boolean navigationClick(LiveVisibleTargets.Target target,boolean allow,int[] gateCalls){
+  AccessibilityNodeInfo r=root();
+  try{return LiveVisibleTargets.clickV4Navigation(r,pkg,"Library",target,fresh->{gateCalls[0]++;return allow;});}
+  finally{r.recycle();}
+ }
+ private LiveScreenEvidence heading(){
+  AccessibilityNodeInfo r=root();
+  try{return LiveScreenEvidence.capture(r,"library");}finally{r.recycle();}
+ }
+ private int clicks(){
+  int[] value={-1};runOnMainSync(()->value[0]=fixture.navigationClicks);return value[0];
+ }
+ private void testNavigation(){
+  mode("navigation");
+  LiveVisibleTargets.Target original=targets("Library").unique();
+  require(original!=null,"ordinary exact navigation target unavailable");
+  require(targets("Delete").unique()==null,"blocked navigation label unexpectedly available");
+  mode("duplicate");
+  LiveVisibleTargets.Result duplicate=targets("Library");
+  require(!duplicate.incomplete&&duplicate.matches.size()==2&&duplicate.unique()==null,"duplicate navigation controls must not be selected");
+  int[] calls={0};
+  require(!navigationClick(original,true,calls)&&calls[0]==0&&clicks()==0,"stale or ambiguous target reached dispatch");
+  mode("navigation");
+  LiveVisibleTargets.Target current=targets("Library").unique();
+  require(current!=null,"fresh exact target unavailable");
+  LiveScreenEvidence before=heading();
+  require(before!=null&&!LiveScreenEvidence.newlyVisibleHeading(before,before),"initial heading evidence invalid");
+  require(!navigationClick(current,false,calls)&&calls[0]==1&&clicks()==0,"denied gate dispatched a click");
+  require(navigationClick(current,true,calls)&&calls[0]==2,"authorized exact target was not clicked");
+  waitValue(()->fixture.navigationClicks,true,"exact navigation control did not respond");
+  require(clicks()==1,"more than one navigation click");
+  boolean verified=false;
+  for(int i=0;i<30&&!verified;i++){
+   verified=LiveScreenEvidence.newlyVisibleHeading(before,heading());
+   if(!verified)SystemClock.sleep(100);
+  }
+  require(verified,"requested page heading not observed");
+ }
+ private LiveDraftInput.Selection draftSelection(){
+  AccessibilityNodeInfo r=root();
+  try{return LiveDraftInput.select(r,pkg);}finally{r.recycle();}
+ }
+ private String write(LiveDraftInput.Selection selection,String text,boolean allow,int[] gateCalls){
+  AccessibilityNodeInfo r=root();
+  try{return LiveDraftInput.write(r,pkg,selection,text,(current,combined)->{gateCalls[0]++;return allow;});}
+  finally{r.recycle();}
+ }
+ private String editorText(){
+  String[] value={""};runOnMainSync(()->value[0]=fixture.editor.getText().toString());return value[0];
+ }
+ private void testDraft(){
+  mode("editor");
+  int[] calls={0};
+  try(LiveDraftInput.Selection selection=draftSelection()){
+   require(selection.node!=null&&"First".equals(selection.existing),"ordinary draft field unavailable");
+   require("draft_field_changed".equals(write(selection,"Second",false,calls))&&calls[0]==1&&"First".equals(editorText()),"denied write altered the editor");
+   require("draft_appended_verified_not_sent".equals(write(selection,"Second",true,calls))&&calls[0]==2&&"First Second".equals(editorText()),"append must preserve prior text");
+  }
+  try(LiveDraftInput.Selection old=draftSelection()){
+   require(old.node!=null&&"First Second".equals(old.existing),"updated editor unavailable");
+   runOnMainSync(()->fixture.editor.setText("Manual edit"));
+   waitForIdleSync();SystemClock.sleep(400);
+   require("draft_field_changed".equals(write(old,"Third",true,calls))&&calls[0]==2&&"Manual edit".equals(editorText()),"stale writer must preserve manual changes");
+  }
+  mode("password");
+  try(LiveDraftInput.Selection protectedField=draftSelection()){
+   require(protectedField.node==null,"protected editor must not be selected");
   }
  }
  private void mode(String mode){runOnMainSync(()->fixture.showMode(mode));waitForIdleSync();SystemClock.sleep(400);}

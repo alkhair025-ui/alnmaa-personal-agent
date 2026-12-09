@@ -7,6 +7,9 @@ import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.text.InputType;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -17,9 +20,11 @@ import java.util.ArrayList;
 public final class QaScrollFixtureActivity extends Activity {
  ListView nativeList;
  ForwardList forwardList;
+ EditText editor;
+ int navigationClicks;
  @Override public void onCreate(Bundle b){super.onCreate(b);showMode("native");}
  void showMode(String mode){
-  nativeList=null;forwardList=null;
+  nativeList=null;forwardList=null;editor=null;navigationClicks=0;
   FrameLayout root=new FrameLayout(this);
   root.setBackgroundColor(Color.WHITE);
   if("native".equals(mode)){
@@ -28,6 +33,33 @@ public final class QaScrollFixtureActivity extends Activity {
    for(int i=0;i<100;i++)rows.add("Synthetic row "+i);
    nativeList.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows));
    root.addView(nativeList,new FrameLayout.LayoutParams(-1,-1));
+  }else if("navigation".equals(mode)||"duplicate".equals(mode)){
+   LinearLayout column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);
+   Button library=new Button(this);library.setText("Library");
+   library.setOnClickListener(v->{
+    navigationClicks++;
+    column.removeAllViews();
+    TextView heading=new TextView(this);heading.setText("Library");heading.setTextSize(24);
+    heading.setAccessibilityHeading(true);
+    column.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+   });
+   column.addView(library,new LinearLayout.LayoutParams(-1,-2));
+   if("duplicate".equals(mode)){
+    Button duplicate=new Button(this);duplicate.setText("Library");
+    duplicate.setOnClickListener(v->navigationClicks++);
+    column.addView(duplicate,new LinearLayout.LayoutParams(-1,-2));
+   }
+   Button restricted=new Button(this);restricted.setText("Delete");
+   restricted.setOnClickListener(v->navigationClicks++);
+   column.addView(restricted,new LinearLayout.LayoutParams(-1,-2));
+   root.addView(column,new FrameLayout.LayoutParams(-1,-1));
+  }else if("editor".equals(mode)||"password".equals(mode)){
+   editor=new EditText(this);
+   editor.setInputType(InputType.TYPE_CLASS_TEXT|("password".equals(mode)?
+     InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_MULTI_LINE));
+   editor.setShowSoftInputOnFocus(false);
+   editor.setText("First");
+   root.addView(editor,new FrameLayout.LayoutParams(-1,-2));
   }else if("nested".equals(mode)){
    HorizontalParent outer=new HorizontalParent();
    forwardList=new ForwardList(true);
@@ -43,6 +75,7 @@ public final class QaScrollFixtureActivity extends Activity {
    root.addView(forwardList,new FrameLayout.LayoutParams(-1,-1));
   }
   setContentView(root);
+  if(editor!=null)editor.requestFocus();
  }
  final class HorizontalParent extends FrameLayout {
   HorizontalParent(){super(QaScrollFixtureActivity.this);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);}
