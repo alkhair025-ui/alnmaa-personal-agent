@@ -1988,7 +1988,7 @@ public class ScreenLabService extends AccessibilityService {
    return e==null?null:new V4ScreenIndex.Element(e.path(),e.window,kind,e.resource,e.cls,e.left,e.top,e.right,e.bottom,e.actions);
   }
   private String[] aliases(String kind){
-   return V4GoalOptions.MENU.equals(kind)?new String[]{"Menu","Open menu","Navigation menu","Open navigation drawer","القائمة","فتح القائمة","فتح قائمة التنقل"}:
+   return V4GoalOptions.MENU.equals(kind)?new String[]{"Menu","Open menu","Navigation menu","Open navigation drawer","Navigation drawer","Open side menu","القائمة","فتح القائمة","فتح قائمة التنقل","قائمة التنقل","القائمة الجانبية","فتح القائمة الجانبية"}:
     new String[]{"Categories","All categories","الفئات","الأقسام"};
   }
   /** Only fixed common navigation controls; never expose arbitrary observed
@@ -2208,13 +2208,14 @@ public class ScreenLabService extends AccessibilityService {
   int actual=down?AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId():AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.getId();
   int fallback=down?AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
   String cls=String.valueOf(node.getClassName());
-  boolean verticalFallback=cls.endsWith("ScrollView")&&!cls.endsWith("HorizontalScrollView");
   boolean found=false,foundFallback=false;
   for(AccessibilityNodeInfo.AccessibilityAction action:node.getActionList()){
    if(action.getId()==actual)found=true;
    if(action.getId()==fallback)foundFallback=true;
   }
-  if(!found){if(!verticalFallback||!foundFallback)return null;actual=fallback;}
+  V4NavigationPilot.ScrollCapability capability=V4NavigationPilot.scrollCapability(cls,found,foundFallback);
+  if(capability==V4NavigationPilot.ScrollCapability.NONE)return null;
+  if(capability==V4NavigationPilot.ScrollCapability.VERTICAL_SEQUENTIAL)actual=fallback;
   android.graphics.Rect b=new android.graphics.Rect();node.getBoundsInScreen(b);
   if(b.isEmpty())return null;
   return new ScrollTarget(new V4ScreenIndex.Element(path,window,V4NavigationPilot.SCROLL,node.getViewIdResourceName(),cls,
@@ -2225,10 +2226,14 @@ public class ScreenLabService extends AccessibilityService {
   if(++scan.visited>MAX_NODES||path.length>16){scan.complete=false;return;}
   if(blocked(node)||!node.isVisibleToUser())return;
   if(node.getWindowId()!=window||node.getPackageName()==null||!pkg.contentEquals(node.getPackageName())){scan.complete=false;return;}
+  if(!node.isEnabled())return;
   if(node.isScrollable()){
    ScrollTarget t=scrollTarget(node,path,window,pkg,direction);
-   if(t!=null)scan.matches.add(t);
-   return;
+   if(t!=null){scan.matches.add(t);return;}
+   // A horizontal or otherwise unsupported outer container may wrap
+   // the real vertical scroller. Inspect descendants with the same
+   // package, window, visibility, protected-node and scan limits.
+   // Never dispatch the unsupported parent's sequential action.
   }
   for(int i=0;i<node.getChildCount()&&scan.complete&&scan.matches.size()<=1;i++){
    AccessibilityNodeInfo child=node.getChild(i);if(child==null){scan.complete=false;break;}

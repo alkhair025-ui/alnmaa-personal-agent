@@ -7,9 +7,9 @@ import java.util.Set;
 /** Explicit navigation only. Unknown controls require review, never automatic clicks. */
 final class LiveNavigationPolicy {
  private static final Set<String> NAV=new HashSet<>(Arrays.asList(
-  "menu","open menu","navigation menu","open navigation drawer","main menu",
+  "menu","open menu","navigation menu","open navigation drawer","navigation drawer","open side menu","main menu",
   "more options","search","home","back","navigate up","categories","all categories",
-  "القائمه","فتح القائمه","القائمه الرئيسيه","خيارات اضافيه","المزيد من الخيارات",
+  "القائمه","فتح القائمه","القائمه الرئيسيه","فتح قايمه التنقل","قايمه التنقل","فتح قائمه التنقل","قائمه التنقل","القائمه الجانبيه","فتح القائمه الجانبيه","خيارات اضافيه","المزيد من الخيارات",
   "بحث","البحث","الرئيسيه","الصفحه الرئيسيه","رجوع","الرجوع","الفئات","الاقسام"));
  static String alternateLabel(String label){
   switch(label){

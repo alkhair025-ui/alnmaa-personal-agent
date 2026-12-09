@@ -19,6 +19,10 @@ public final class LiveNavigationPolicyTest {
   check(LiveNavigationPolicy.scrollDirection("down"),"down supported");
   for(String d:new String[]{"left","right","any","DOWN","",null})
    check(!LiveNavigationPolicy.scrollDirection(d),"unsupported direction rejected");
+  check(LiveNavigationPolicy.knownNavigation("navigation drawer"));
+  check(LiveNavigationPolicy.knownNavigation("open side menu"));
+  check(LiveNavigationPolicy.knownNavigation("القائمه الجانبيه"));
+  check(!LiveNavigationPolicy.knownNavigation("delete"));
   System.out.println("LiveNavigationPolicy tests passed");
  }
 }

@@ -227,6 +227,6 @@ jobs:
           "$TOOLS/zipalign" -c -v 4 dist/Alnmaa-Agent-V4-QA.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Alnmaa-Agent-4.0.2-QA
+          name: Alnmaa-Agent-4.0.3-QA
           path: dist/Alnmaa-Agent-V4-QA.apk
           if-no-files-found: error
