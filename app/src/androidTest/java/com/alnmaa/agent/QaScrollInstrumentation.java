@@ -5,6 +5,9 @@ import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Intent;
 import android.os.Bundle;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.io.PrintWriter;
@@ -62,11 +65,52 @@ public final class QaScrollInstrumentation extends Instrumentation {
    testNavigation();
    testDraft();
    testDraftAfterScreenChange();
+   testPcmPlayback();
    result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
    StringWriter sw=new StringWriter();failure.printStackTrace(new PrintWriter(sw));
    result.putString("stream","\nNAMA_SCROLL_QA_FAIL: "+sw+"\n");finish(Activity.RESULT_CANCELED,result);
+  }
+ }
+ private void testPcmPlayback() throws InterruptedException {
+  int rate = 24000;
+  int channel = AudioFormat.CHANNEL_OUT_MONO;
+  int encoding = AudioFormat.ENCODING_PCM_16BIT;
+  int minimum = AudioTrack.getMinBufferSize(rate, channel, encoding);
+  require(minimum > 0, "Android reports no 24 kHz mono PCM playback");
+  int bytes = (Math.max(19200, minimum * 2) + 1) & ~1;
+  AudioTrack track = new AudioTrack(AudioManager.STREAM_MUSIC, rate, channel, encoding,
+          bytes, AudioTrack.MODE_STREAM);
+  try {
+   require(track.getState() == AudioTrack.STATE_INITIALIZED, "PCM track failed to initialize");
+   byte[] tone = new byte[bytes];
+   for (int frame = 0; frame < bytes / 2; frame++) {
+    int sample = (int)(1200 * Math.sin(2 * Math.PI * 440 * frame / rate));
+    tone[2 * frame] = (byte)sample;
+    tone[2 * frame + 1] = (byte)(sample >> 8);
+   }
+   LiveAudioQueue queue = new LiveAudioQueue();
+   require(queue.offer(tone), "synthetic PCM rejected by the output queue");
+   queue.finishTurn();
+   LiveAudioQueue.Chunk chunk = queue.take(100);
+   require(queue.current(chunk), "completed PCM turn unavailable");
+   require(!queue.needsStartupBuffer(chunk, bytes + 2), "completed reply held for more audio");
+   track.play();
+   int written = 0;
+   long deadline = SystemClock.elapsedRealtime() + 5000;
+   while (written < bytes && SystemClock.elapsedRealtime() < deadline) {
+    int count = track.write(chunk.pcm, written, bytes - written, AudioTrack.WRITE_NON_BLOCKING);
+    require(count >= 0, "Android rejected synthetic PCM");
+    if (count == 0) SystemClock.sleep(5);
+    written += count;
+   }
+   require(written == bytes, "PCM write did not finish");
+   while (track.getPlaybackHeadPosition() == 0 && SystemClock.elapsedRealtime() < deadline)
+    SystemClock.sleep(10);
+   require(track.getPlaybackHeadPosition() > 0, "Android playback head did not advance");
+  } finally {
+   track.release();
   }
  }
  private LiveVisibleTargets.Result targets(String label){
