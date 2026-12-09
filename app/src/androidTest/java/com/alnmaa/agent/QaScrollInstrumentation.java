@@ -34,6 +34,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    dispatch(first.unique(),"down");
    waitValue(()->fixture.nativeList.getFirstVisiblePosition(),true,"native list did not move");
    mode("nested");
+   long typedStart = SystemClock.elapsedRealtime();
    V4RequestInput typed = V4RequestInput.capture("انزل شوي", "", true, true, false, false, false);
    V4FastNavigation.TypedScroll scroll = V4FastNavigation.typedScroll(typed);
    require(scroll != null && scroll.app.isEmpty() && "down".equals(scroll.direction),
@@ -42,6 +43,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(nested.complete&&nested.unique()!=null,"vertical child hidden under horizontal parent");
    require(nested.unique().androidAction==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,"vertical collection must use generic forward");
    dispatch(nested.unique(),scroll.direction);waitValue(()->fixture.forwardList.row,true,"nested collection did not move");
+   long typedToRowMs = SystemClock.elapsedRealtime() - typedStart;
    // The first visible position is updated before the accessibility tree
    // necessarily publishes the new backward capability. Only reread; never
    // dispatch again to make an observation pass.
@@ -49,6 +51,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    V4RequestInput partial = V4RequestInput.capture("", followup, false, false, false, true, true);
    require(V4FastNavigation.parse(partial, false, true) == null,
            "partial transcript must not start a second movement");
+   long transcriptStart = SystemClock.elapsedRealtime();
    V4RequestInput finished = V4RequestInput.capture("", followup, false, true, false, true, true);
    V4FastNavigation next = V4FastNavigation.parse(finished, true, true);
    require(next != null && "scroll".equals(next.operation) && "up".equals(next.value)
@@ -56,6 +59,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    ScreenLabService.ScrollScan back=awaitScroll(next.value);
    require(back.complete&&back.unique()!=null,"backward collection action missing");
    dispatch(back.unique(),next.value);waitValue(()->fixture.forwardList.row,false,"nested collection did not return");
+   long transcriptToRowMs = SystemClock.elapsedRealtime() - transcriptStart;
    mode("ambiguous");
    ScreenLabService.ScrollScan ambiguous=scan("down");
    require(ambiguous.complete&&ambiguous.unique()==null&&ambiguous.matches.size()==2,"multiple vertical lists must be rejected");
@@ -65,7 +69,10 @@ public final class QaScrollInstrumentation extends Instrumentation {
    testNavigation();
    testDraft();
    testDraftAfterScreenChange();
-   testPcmPlayback();
+   long pcmToPlaybackMs = testPcmPlayback();
+   result.putLong("typed_fixture_to_observed_row_ms", typedToRowMs);
+   result.putLong("final_transcript_fixture_to_observed_row_ms", transcriptToRowMs);
+   result.putLong("queued_pcm_to_observed_playback_head_ms", pcmToPlaybackMs);
    result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
@@ -73,7 +80,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    result.putString("stream","\nNAMA_SCROLL_QA_FAIL: "+sw+"\n");finish(Activity.RESULT_CANCELED,result);
   }
  }
- private void testPcmPlayback() throws InterruptedException {
+ private long testPcmPlayback() throws InterruptedException {
   int rate = 24000;
   int channel = AudioFormat.CHANNEL_OUT_MONO;
   int encoding = AudioFormat.ENCODING_PCM_16BIT;
@@ -91,6 +98,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
     tone[2 * frame + 1] = (byte)(sample >> 8);
    }
    LiveAudioQueue queue = new LiveAudioQueue();
+   long queuedAt = SystemClock.elapsedRealtime();
    require(queue.offer(tone), "synthetic PCM rejected by the output queue");
    queue.finishTurn();
    LiveAudioQueue.Chunk chunk = queue.take(100);
@@ -109,6 +117,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    while (track.getPlaybackHeadPosition() == 0 && SystemClock.elapsedRealtime() < deadline)
     SystemClock.sleep(10);
    require(track.getPlaybackHeadPosition() > 0, "Android playback head did not advance");
+   return SystemClock.elapsedRealtime() - queuedAt;
   } finally {
    track.release();
   }
