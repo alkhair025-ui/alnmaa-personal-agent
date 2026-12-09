@@ -22,17 +22,77 @@ public final class QaScrollFixtureActivity extends Activity {
  ForwardList forwardList;
  EditText editor;
  int navigationClicks;
+ private int modeGeneration;
+ String fixturePaneTitle;
  @Override public void onCreate(Bundle b){super.onCreate(b);showMode("native");}
  void showMode(String mode){
   nativeList=null;forwardList=null;editor=null;navigationClicks=0;
   FrameLayout root=new FrameLayout(this);
   root.setBackgroundColor(Color.WHITE);
+  // Independent identity for the newly installed fixture tree. Do not put
+  // the expected scroll capability or result in the marker. Pane titles
+  // are separate from visible labels and headings used by the adapters.
+  fixturePaneTitle="NAMA QA fixture generation "+(++modeGeneration);
+  root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+  root.setAccessibilityPaneTitle(fixturePaneTitle);
   if("native".equals(mode)){
    nativeList=new ListView(this);
    ArrayList<String> rows=new ArrayList<>();
    for(int i=0;i<100;i++)rows.add("Synthetic row "+i);
    nativeList.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows));
    root.addView(nativeList,new FrameLayout.LayoutParams(-1,-1));
+  }else if("hiddenConversation".equals(mode)){
+   nativeList = new ListView(this);
+   String[] titles = {"المكتب", "مشاريع", "زيارات", "فريق العمل", "مواعيد", "المخزن"};
+   nativeList.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, titles) {
+    @Override public View getView(int position, View recycled, android.view.ViewGroup parent) {
+     TextView row = (TextView) super.getView(position, recycled, parent);
+     String title = getItem(position);
+     row.setMinHeight(120);
+     row.setOnClickListener(v -> {
+      navigationClicks++;
+      root.removeAllViews();
+      TextView heading = new TextView(QaScrollFixtureActivity.this);
+      heading.setText(title);
+      heading.setAccessibilityHeading(true);
+      root.addView(heading);
+     });
+     return row;
+    }
+   });
+   root.addView(nativeList, new FrameLayout.LayoutParams(-1, 200));
+  }else if("retryContextA".equals(mode)||"retryContextB".equals(mode)||"retryContextMoved".equals(mode)){
+   LinearLayout column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);
+   TextView heading=new TextView(this);
+   heading.setText("retryContextB".equals(mode)?"Different page":"Original page");
+   heading.setAccessibilityHeading(true);column.addView(heading);
+   if("retryContextMoved".equals(mode)){
+    TextView spacer=new TextView(this);spacer.setText("Other row");spacer.setMinHeight(90);column.addView(spacer);
+   }
+   Button item=new Button(this);item.setText("Library");
+   item.setOnClickListener(v->navigationClicks++);column.addView(item);
+   root.addView(column,new FrameLayout.LayoutParams(-1,-1));
+  }else if("conversationRows".equals(mode)){
+   LinearLayout list = new LinearLayout(this);
+   list.setOrientation(LinearLayout.VERTICAL);
+   root.addView(list);
+   String[] names = {"فريق المكتب", "فريق العمل"};
+   String[] previews = {"فريق العمل", "موعدنا بكرا"};
+   for (int index = 0; index < names.length; index++) {
+    String name = names[index];
+    TextView row = new TextView(this);
+    row.setText(name);
+    row.setContentDescription(name + "\n" + previews[index]);
+    row.setOnClickListener(view -> {
+     navigationClicks++;
+     list.removeAllViews();
+     TextView heading = new TextView(this);
+     heading.setText(name);
+     heading.setAccessibilityHeading(true);
+     list.addView(heading);
+    });
+    list.addView(row);
+   }
   }else if("navigation".equals(mode)||"duplicate".equals(mode)){
    LinearLayout column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);
    Button library=new Button(this);library.setText("Library");
@@ -55,6 +115,19 @@ public final class QaScrollFixtureActivity extends Activity {
     duplicate.setOnClickListener(v->navigationClicks++);
     column.addView(duplicate,new LinearLayout.LayoutParams(-1,-2));
    }
+   LinearLayout appointments = new LinearLayout(this);
+   TextView caption = new TextView(this);
+   caption.setText("المواعيد");
+   appointments.addView(caption);
+   appointments.setOnClickListener(v -> {
+    navigationClicks++;
+    column.removeAllViews();
+    TextView heading = new TextView(this);
+    heading.setText("المواعيد");
+    heading.setAccessibilityHeading(true);
+    column.addView(heading);
+   });
+   column.addView(appointments, new LinearLayout.LayoutParams(-1, -2));
    Button restricted=new Button(this);restricted.setText("Delete");
    restricted.setOnClickListener(v->navigationClicks++);
    column.addView(restricted,new LinearLayout.LayoutParams(-1,-2));

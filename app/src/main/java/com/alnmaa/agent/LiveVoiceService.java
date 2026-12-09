@@ -97,7 +97,7 @@ public final class LiveVoiceService extends Service {
   bargeIn.start(captureProfile.overlapOptIn(),captureProfile.conversationOnly());
   captureProcessing="not_started";
   serverInterruptions=0;completedTurns=0;speakerPlaybackEnd=0;playbackOverflows=0;outputUnderruns=0;sentTurns=0;sentAudioFrames=0;blockedFrames=0;recordedFrames=0;micLevel=0;peakMicLevel=0;inputTranscriptions=0;receivedAudioBytes=0;playedAudioBytes=0;micSilenced=false;invalidServerMessages=0;
-  qaTrace.clear();audioMetrics.reset();chatReference.clear();lastForwardedVoiceAt=0;staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();personalExecutionMemory.clear();
+  qaTrace.clear();audioMetrics.reset();chatReference.clear();lastForwardedVoiceAt=0;staleTools.reset();recoveringToolLoop=false;playbackTargetMs=V3AudioMetrics.Jitter.MIN_MS;localSendHandled=false;resetQuiet();active=true;running=true;clearTask();failures=0;reconnectBudget.reset();reconnectCount=0;lastDisconnect="";resumeFallbackUsed=false;resumeHandle="";actionHistory.clear();executionMemory.clear();personalExecutionMemory.clear();
   archive=V3ChatArchive.begin(this,sessionNonce,textOnly?"typed":"voice");
   if(archive!=null&&sessionHistory!=null)archive.record("continued_from",sessionHistory.archiveId+"; prior conversation is historical, not a new command");
   V3ChatArchive journal=archive;
@@ -199,6 +199,7 @@ public final class LiveVoiceService extends Service {
  private int heldReplyBytes=0;
  private long heldReplySince=-1;
  private long generationCompletedAt=-1;
+ private final V3DialogueRelease.GenerationBoundary dialogueGeneration=new V3DialogueRelease.GenerationBoundary();
  private boolean conversationalReply=false,inputClosed=false;
  private final LiveInputEvidence inputEvidence=new LiveInputEvidence();
  private final V3StaleToolGuard staleTools=new V3StaleToolGuard();
@@ -250,7 +251,7 @@ public final class LiveVoiceService extends Service {
   quietActionTurn=true;discardHeldReply();
   if(speakerChunkPending||playback.sizeBytes()>0||speakerPlaybackEnd>SystemClock.elapsedRealtime())interruptPlayback();
  }
- private void resetQuiet(){turnGate.releaseTyped();quietActionTurn=false;quietText.setLength(0);conversationalReply=false;inputClosed=false;inputEvidence.reset();typedTurnInput="";lastTranscriptAt=0;generationCompletedAt=-1;deferredCalls=null;discardHeldReply();}
+ private void resetQuiet(){turnGate.releaseTyped();quietActionTurn=false;quietText.setLength(0);conversationalReply=false;inputClosed=false;inputEvidence.reset();typedTurnInput="";lastTranscriptAt=0;generationCompletedAt=-1;dialogueGeneration.reset();deferredCalls=null;discardHeldReply();}
  private long lastTranscriptAt=0;
  private volatile long lastForwardedVoiceAt=0;
  private volatile boolean utteranceActive=false;
@@ -583,6 +584,7 @@ public final class LiveVoiceService extends Service {
  private volatile boolean active=false,ready=false;
  private volatile int epoch=0;
  private int failures=0;
+ private final LiveReconnectBudget reconnectBudget=new LiveReconnectBudget();
  private int reconnectCount=0;
  private String lastDisconnect="";
  private boolean resumeFallbackUsed=false;
@@ -609,7 +611,7 @@ public final class LiveVoiceService extends Service {
   if(scope==null||!scope.equals(navigationSessionId())||callId==null)return;
   LiveActionHistory.Receipt old=actionHistory.find(callId);
   if(old==null)return;
-  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name)||"v4_app_goal".equals(old.name)||"v4_fast_navigation".equals(old.name))&&
+  boolean navigation=("live_navigate".equals(old.name)||"open_contact".equals(old.name)||"propose_screen_button".equals(old.name)||"v4_app_goal".equals(old.name)||"v4_foreground_goal".equals(old.name)||"v4_fast_navigation".equals(old.name))&&
     Arrays.asList("v4_goal_pending",V4NavigationPilot.PENDING,"visible_target_review_required","visible_chat_choices","visible_chat_one_choice","visible_target_click_requested_not_verified",V4ChatPilot.PENDING,"navigation_menu_opening","chat_switch_pending","tab_switch_pending","tab_click_requested_not_verified").contains(old.result);
   boolean draft="live_write_draft".equals(old.name)&&"draft_hint_review_required".equals(old.result);
   boolean sent=("send_written_draft".equals(old.name)||"send_current_draft".equals(old.name))&&Arrays.asList("send_requested_not_verified","send_button_waiting").contains(old.result);
@@ -974,16 +976,28 @@ public final class LiveVoiceService extends Service {
    }
    JSONObject call=msg.optJSONObject("toolCall");if(call!=null&&ready){if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());dispatchOrDeferCalls(e,ws,call.optJSONArray("functionCalls"));}
    // Playback-only optimization. Generation complete is NOT a closed user
-   // transcript, a completed action or authority to execute.
-   if(server!=null&&server.optBoolean("generationComplete")&&!server.optBoolean("interrupted")&&!textOnly&&generationCompletedAt<0){
-    generationCompletedAt=SystemClock.elapsedRealtime();audioMetrics.generationCompleted();
-    String raw=currentUtterance();
-    boolean pending=quietActionTurn||conversationalReply||turnActionAttempted||localSendHandled||
-      call!=null||deferredCalls!=null||pendingSequence!=null||pendingAppGoal!=null||pendingFastNavigation!=null||observationReplies>0;
-    if(!server.optBoolean("turnComplete")&&V3DialogueRelease.generatedReply(true,false,typedTurnInput,transcript.toString(),currentInputReady(),
-       transcriptTruncated,LiveCommandIntent.actionLike(raw)||LiveSemanticRouting.politeActionQuestion(raw),pending,
+   // transcript, a completed action or authority to execute. Output may
+   // arrive on later messages, so check again when the missing evidence
+   // arrives. A new input or tool activity invalidates that opportunity.
+   if(!textOnly){
+    boolean interrupted=server!=null&&server.optBoolean("interrupted");
+    boolean generated=server!=null&&server.optBoolean("generationComplete")&&!interrupted;
+    boolean completed=server!=null&&server.optBoolean("turnComplete");
+    boolean newInput=server!=null&&server.optJSONObject("inputTranscription")!=null;
+    dialogueGeneration.observe(generated,newInput,call!=null||cancelledCall!=null,interrupted);
+    if(generated&&generationCompletedAt<0){
+     generationCompletedAt=SystemClock.elapsedRealtime();audioMetrics.generationCompleted();
+    }
+    // Keep this opportunity confined to the exact ordinary dialogue turn.
+    if(server!=null&&!completed&&!interrupted&&!conversationalReply&&!quietActionTurn){
+     String raw=currentUtterance();
+     boolean pending=turnActionAttempted||localSendHandled||call!=null||deferredCalls!=null||
+       pendingSequence!=null||navigationTaskPending()||observationReplies>0||replyDepth>0;
+     if(dialogueGeneration.take(currentInputReady(),transcriptTruncated,typedTurnInput,transcript.toString(),
+       LiveCommandIntent.actionLike(raw)||LiveSemanticRouting.politeActionQuestion(raw),pending,
        heldReplyText.length()>0,heldReplyBytes>0,LiveFastCommand.completionClaim(heldReplyText.toString()))){
-     audioMetrics.generationReleased();authorizeConversation();
+      audioMetrics.generationReleased();authorizeConversation();
+     }
     }
    }
    if(server!=null&&server.optBoolean("turnComplete")){
@@ -1809,6 +1823,10 @@ public final class LiveVoiceService extends Service {
    if(goal!=null)return tryAppGoal(request,goal,typed);
    V4FastNavigation navigation=V4FastNavigation.parse(request,closed,true);
    if(navigation!=null&&tryFastNavigation(request,navigation,typed))return true;
+   String page=V4AppGoalRequest.foregroundPage(request,closed,true);
+   // A page is not an app name. If the existing goal adapter cannot handle
+   // this foreground, leave the request with the semantic planner.
+   if(!page.isEmpty())return tryForegroundPage(request,page,typed);
   }
   String query=request.launchQuery(closed);
   if(query.isEmpty())return false;
@@ -1992,6 +2010,25 @@ public final class LiveVoiceService extends Service {
   pendingFastNavigation=null;
   run.lab.cancelFastNavigation(run.scope,run.id);
   actionHistory.finish(run.id,"v4_goal_cancelled");qaTrace.result(run.id,"v4_goal_cancelled");
+ }
+ /** Reuse the shared goal runner for one explicit named foreground page.
+  * This local-only route needs neither a new remote planner call nor an
+  * app launch. The existing app/private-scope restrictions remain intact. */
+ private boolean tryForegroundPage(V4RequestInput request,String page,boolean typed){
+  ScreenLabService lab=ScreenLabService.active;String scope=navigationSessionId();
+  if(lab==null||scope.isEmpty()||lab.hasAttachment(scope)||!LiveVisibleTargets.permittedLabel(page))return false;
+  String pkg=lab.foregroundNavigationPackage();
+  if(pkg.isEmpty()||!lab.eligibleOpenGoalPackage(pkg))return false;
+  String id=UUID.randomUUID().toString();
+  if(!actionHistory.reserve(id,"v4_foreground_goal"))return false;
+  if(typed){lastUserText=request.text;lastAssistantText="";conversation.message(true,request.text);}
+  else{quietAction();localSendHandled=true;turnActionAttempted=true;}
+  qaTrace.start(id,"v4_foreground_goal",SystemClock.elapsedRealtime());
+  String result;
+  try{result=lab.tryOpenGoal(page,scope,id,pkg,true);}
+  catch(RuntimeException ex){result="outcome_unknown_do_not_retry";}
+  finishAppGoal(id,result==null?"v4_goal_stopped_page_not_eligible":result);
+  return true;
  }
  private V4AppGoalTask pendingAppGoal;
  /** Explicit compound request: resolve both literal names and the destination
@@ -2305,7 +2342,22 @@ public final class LiveVoiceService extends Service {
   }
   if(++failures>5){end(message+(textOnly?" توقفت المحادثة الكتابية.":" توقف الاستماع."),true);return;}
   publish(message+" إعادة الاتصال "+failures+"/5"+(screenSharing()?" — إرسال الشاشة متوقف مؤقتاً":""));
-  final int attempt=epoch;main.postDelayed(()->{if(current(attempt))connect();},Math.min(16000,1000L<<Math.min(failures,4)));
+  final int attempt=epoch;main.postDelayed(()->reconnectWhenBudgetAllows(attempt),Math.min(16000,1000L<<Math.min(failures,4)));
+ }
+ /** Keep the normal five consecutive-failure limit and session lifetime.
+  * A stable setup can clear that counter, but not the rolling churn budget.
+  * Delay only the next connection; never replay a request or audio packet. */
+ private void reconnectWhenBudgetAllows(int attempt){
+  if(!current(attempt)||ready)return;
+  long delay=reconnectBudget.reserveOrWait(SystemClock.elapsedRealtime());
+  if(delay>0){
+   if(archive!=null)archive.record("connection_cooldown","rolling reconnect limit; retry deferred "+delay+" ms; no request replay");
+   publish("الاتصال غير مستقر — ستتم إعادة الاتصال تلقائياً بعد مهلة تهدئة ("+
+     ((delay+999)/1000)+" ثانية)."+(screenSharing()?" — إرسال الشاشة متوقف مؤقتاً":""));
+   main.postDelayed(()->reconnectWhenBudgetAllows(attempt),delay);
+   return;
+  }
+  connect();
  }
  private void end(String message,boolean error){
   cancelSequence();

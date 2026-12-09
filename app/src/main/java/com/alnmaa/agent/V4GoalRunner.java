@@ -17,6 +17,8 @@ final class V4GoalRunner {
   // Optional read-only recovery, not authority to execute. The device must
   // independently prove the same eligible foreground scope.
   default boolean canRefreshObservation(){return false;}
+  // Only navigation adapters with independent local page-context checks opt in.
+  default boolean pinStaleNavigationTarget(){return false;}
   Dispatch dispatch(V4PlanningLoop.Ticket ticket,FreshGate gate);
   boolean goalVerified();
  }
@@ -32,6 +34,8 @@ final class V4GoalRunner {
  private long generation;
  private V4PlanningLoop.Ticket pending;
  private V4PlanningLoop.Offer awaiting;
+ private V4ScreenIndex.Element retryTarget;
+ private int retryAction;
  private String terminal="";
  V4GoalRunner(String turn,String deviceScope,int allowed,int budget,Device device,Planner planner,LongSupplier clock){
   this.device=Objects.requireNonNull(device);this.planner=Objects.requireNonNull(planner);this.clock=Objects.requireNonNull(clock);
@@ -66,8 +70,30 @@ final class V4GoalRunner {
  boolean awaiting(V4PlanningLoop.Offer offer){
   return offer!=null&&awaiting==offer&&state()==V4PlanningLoop.State.NEED_PROPOSAL;
  }
+ /** Resolve the same pinned local control on a newly authorized offer.
+  * Never ask a planner to guess its replacement. A different index is fine
+  * only when exactly one candidate retains the original semantic identity.
+  * An absent or ambiguous candidate cannot supply a retry action. */
+ boolean retrying(){return retryTarget!=null;}
+ Choice retryChoice(V4PlanningLoop.Offer offer){
+  if(!retrying()||!awaiting(offer))return null;
+  Choice found=null;
+  for(int i=1;i<=offer.screen.size();i++){
+   V4ScreenIndex.Element next=offer.screen.element(i);
+   if(next==null||!Objects.equals(next.label,retryTarget.label))continue;
+   if(found!=null||!sameRetryTarget(next,retryAction))return null;
+   found=new Choice(i,retryAction);
+  }
+  return found;
+ }
  void choose(V4PlanningLoop.Offer offer,Choice choice){
   if(!awaiting(offer))return;
+  if(retrying()){
+   Choice pinned=retryChoice(offer);
+   if(pinned==null||choice==null||pinned.number!=choice.number||pinned.action!=choice.action){
+    awaiting=null;terminal="goal_target_changed_before_dispatch";loop.cancel();return;
+   }
+  }
   awaiting=null;
   if(choice==null){terminal="goal_no_authorized_step";loop.cancel();return;}
   try{
@@ -83,16 +109,29 @@ final class V4GoalRunner {
    if(result==Dispatch.REQUESTED&&consumed[0])return;
    V4PlanningLoop.Outcome outcome=result==Dispatch.STALE&&!consumed[0]?V4PlanningLoop.Outcome.NOT_DISPATCHED_STALE:
      result==Dispatch.FAILED&&!consumed[0]?V4PlanningLoop.Outcome.FAILED:V4PlanningLoop.Outcome.UNKNOWN;
-   pending=null;loop.receipt(ticket,outcome,clock.getAsLong());
+   pending=null;
+   if(loop.receipt(ticket,outcome,clock.getAsLong())&&loop.state()==V4PlanningLoop.State.NEED_SCREEN&&
+      outcome==V4PlanningLoop.Outcome.NOT_DISPATCHED_STALE&&device.pinStaleNavigationTarget()&&
+      ticket.action!=V4ScreenIndex.APPEND_TEXT){
+    retryTarget=ticket.screen.element(ticket.number);retryAction=ticket.action;
+   }
   }catch(RuntimeException ex){
    if(pending!=null){V4PlanningLoop.Ticket ticket=pending;pending=null;loop.receipt(ticket,V4PlanningLoop.Outcome.UNKNOWN,clock.getAsLong());}
    else{terminal="goal_observation_unavailable";loop.cancel();}
   }
  }
+ /** A fresh geometry may be offered, but never a different local action or
+  * control role as a substitute for a proven non-dispatched navigation step.
+  * The host still verifies exact labels and page context independently. */
+ private boolean sameRetryTarget(V4ScreenIndex.Element next,int action){
+  return next!=null&&action==retryAction&&next.window==retryTarget.window&&
+   next.actions==retryTarget.actions&&Objects.equals(next.label,retryTarget.label)&&
+   Objects.equals(next.resource,retryTarget.resource)&&Objects.equals(next.cls,retryTarget.cls);
+ }
  /** Synchronous compatibility for local deterministic planners. */
  void step(){
   V4PlanningLoop.Offer offer=offerStep();if(offer==null)return;
-  Choice choice=null;try{choice=planner.choose(offer.screen);}catch(RuntimeException ignored){}
+  Choice choice=null;try{choice=retrying()?retryChoice(offer):planner.choose(offer.screen);}catch(RuntimeException ignored){}
   choose(offer,choice);
  }
  /** The trusted device, not the planner, reports an observed effect. */
@@ -103,8 +142,10 @@ final class V4GoalRunner {
   if(!waitingFor(ticket)||(outcome!=V4PlanningLoop.Outcome.VERIFIED_STEP&&outcome!=V4PlanningLoop.Outcome.UNKNOWN&&outcome!=V4PlanningLoop.Outcome.FAILED))return false;
   pending=null;
   if(!loop.receipt(ticket,outcome,clock.getAsLong()))return false;
-  if(state()==V4PlanningLoop.State.VERIFY_GOAL)loop.checkGoal(clock.getAsLong());
+  if(state()==V4PlanningLoop.State.VERIFY_GOAL){
+   retryTarget=null;retryAction=0;loop.checkGoal(clock.getAsLong());
+  }
   return true;
  }
- void cancel(){awaiting=null;pending=null;loop.cancel();}
+ void cancel(){awaiting=null;pending=null;retryTarget=null;retryAction=0;loop.cancel();}
 }

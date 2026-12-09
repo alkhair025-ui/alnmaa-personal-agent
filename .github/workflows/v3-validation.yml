@@ -39,6 +39,8 @@ jobs:
           java -cp /tmp/v3-contracts com.alnmaa.agent.NamaAddressTest
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3TypedLaunchTest
           java -cp /tmp/v3-contracts com.alnmaa.agent.V3SpokenChatTest
+          javac -encoding UTF-8 -d /tmp/v3-contracts app/src/main/java/com/alnmaa/agent/LiveReconnectBudget.java tests/LiveReconnectBudgetTest.java
+          java -cp /tmp/v3-contracts com.alnmaa.agent.LiveReconnectBudgetTest
       - name: Test V4 indexed screen and mark geometry
         run: |
           mkdir -p /tmp/v4-contracts
@@ -267,7 +269,7 @@ jobs:
           "$TOOLS/zipalign" -c -v 4 dist/Alnmaa-Agent-V4-QA.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Alnmaa-Agent-4.0.8-QA
+          name: Alnmaa-Agent-4.0.9-QA
           path: dist/Alnmaa-Agent-V4-QA.apk
           if-no-files-found: error
   supervisor_report:

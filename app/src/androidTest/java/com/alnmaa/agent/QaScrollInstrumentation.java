@@ -19,7 +19,7 @@ import java.util.function.IntSupplier;
 public final class QaScrollInstrumentation extends Instrumentation {
  private UiAutomation ui;
  private QaScrollFixtureActivity fixture;
- private String pkg;
+ private String pkg,expectedPane;
  @Override public void onCreate(Bundle arguments){super.onCreate(arguments);start();}
  private static void require(boolean value,String reason){if(!value)throw new AssertionError(reason);}
  @Override public void onStart(){
@@ -41,7 +41,9 @@ public final class QaScrollInstrumentation extends Instrumentation {
            "typed Arabic scroll must use the current screen");
    ScreenLabService.ScrollScan nested=scan(scroll.direction);
    require(nested.complete&&nested.unique()!=null,"vertical child hidden under horizontal parent");
-   require(nested.unique().androidAction==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,"vertical collection must use generic forward");
+   require(nested.unique().androidAction==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+           "vertical collection must use generic forward; observed class="+nested.unique().element.cls+
+           ", action="+nested.unique().androidAction);
    dispatch(nested.unique(),scroll.direction);waitValue(()->fixture.forwardList.row,true,"nested collection did not move");
    long typedToRowMs = SystemClock.elapsedRealtime() - typedStart;
    // The first visible position is updated before the accessibility tree
@@ -93,6 +95,19 @@ public final class QaScrollInstrumentation extends Instrumentation {
    ScreenLabService.ScrollScan horizontal=scan("down");
    require(horizontal.complete&&horizontal.matches.isEmpty(),"horizontal collection must not be selected");
    testNavigation();
+   testNestedTabLabel();
+   testNamedConversationRow();
+   testNavigationRetryContext();
+   testExplicitPageGoal();
+   for (int trial = 1; trial <= 4; trial++) {
+    boolean inspectBeforeClick = trial % 2 == 0;
+    try {
+     testOffscreenConversation(inspectBeforeClick);
+    } catch (AssertionError failure) {
+     throw new AssertionError("offscreen trial " + trial + ", extra scan=" + inspectBeforeClick, failure);
+    }
+   }
+   result.putInt("offscreen_conversation_trials_passed", 4);
    testDraft();
    testDraftAfterScreenChange();
    testReconnectPayload();
@@ -167,6 +182,292 @@ public final class QaScrollInstrumentation extends Instrumentation {
  private int clicks(){
   int[] value={-1};runOnMainSync(()->value[0]=fixture.navigationClicks);return value[0];
  }
+ /** Test-only independent view evidence. Each scroll must actually move the
+  * list and settle before another action. Neither the requested title nor an
+  * expected scroll capability is used to decide whether a read is fresh. */
+ private static final class ListViewport {
+  final int first,last,top,bottom;
+  final boolean canDown;
+  final java.util.Set<String> visibleRows;
+  ListViewport(int first,int last,int top,int bottom,boolean canDown,java.util.Set<String> visibleRows){
+   this.first=first;this.last=last;this.top=top;this.bottom=bottom;this.canDown=canDown;this.visibleRows=visibleRows;
+  }
+  boolean samePosition(ListViewport other){
+   return other!=null&&first==other.first&&last==other.last&&top==other.top&&bottom==other.bottom;
+  }
+  boolean sameObservation(ListViewport other){
+   return samePosition(other)&&canDown==other.canDown&&visibleRows.equals(other.visibleRows);
+  }
+  String describe(){return "first="+first+", last="+last+", top="+top+", bottom="+bottom+
+    ", rows="+visibleRows.size()+", canDown="+canDown;}
+ }
+ private ListViewport listViewport(){
+  ListViewport[] observed={null};
+  runOnMainSync(()->{
+   android.widget.ListView list=fixture.nativeList;
+   if(list==null||list.getChildCount()==0||list.isLayoutRequested())return;
+   int count=list.getChildCount();
+   android.graphics.Rect viewport=new android.graphics.Rect();
+   if(!list.getGlobalVisibleRect(viewport))return;
+   java.util.Set<String> labels=new java.util.HashSet<>();
+   for(int i=0;i<count;i++){
+    android.view.View child=list.getChildAt(i);
+    android.graphics.Rect bounds=new android.graphics.Rect();
+    if(child instanceof android.widget.TextView&&child.getGlobalVisibleRect(bounds)&&
+       android.graphics.Rect.intersects(viewport,bounds)){
+     labels.add(((android.widget.TextView)child).getText().toString());
+    }
+   }
+   observed[0]=new ListViewport(list.getFirstVisiblePosition(),list.getLastVisiblePosition(),
+      list.getChildAt(0).getTop(),list.getChildAt(count-1).getBottom(),list.canScrollVertically(1),labels);
+  });
+  return observed[0];
+ }
+ private static final class FixtureListRows {
+  final java.util.Set<String> labels=new java.util.HashSet<>();
+  int lists,visited;
+  boolean complete=true;
+ }
+ private void collectFixtureListRows(AccessibilityNodeInfo node,boolean inList,int depth,FixtureListRows found){
+  if(!found.complete)return;
+  if(depth>16||++found.visited>500){found.complete=false;return;}
+  if(!node.isVisibleToUser())return;
+  if(!pkg.contentEquals(String.valueOf(node.getPackageName()))){found.complete=false;return;}
+  boolean list="android.widget.ListView".equals(String.valueOf(node.getClassName()));
+  if(list)found.lists++;
+  boolean within=inList||list;
+  if(within&&!list&&node.getText()!=null&&node.getText().length()>0)found.labels.add(node.getText().toString());
+  for(int i=0;i<node.getChildCount();i++){
+   AccessibilityNodeInfo child=node.getChild(i);
+   if(child==null){found.complete=false;break;}
+   try{collectFixtureListRows(child,within,depth+1,found);}finally{child.recycle();}
+  }
+ }
+ private static final class OffscreenObservation {
+  final ListViewport viewport;
+  final ScreenLabService.ScrollScan scroll;
+  final LiveVisibleTargets.Result target;
+  OffscreenObservation(ListViewport viewport,ScreenLabService.ScrollScan scroll,LiveVisibleTargets.Result target){
+   this.viewport=viewport;this.scroll=scroll;this.target=target;
+  }
+ }
+ private OffscreenObservation awaitOffscreenObservation(String title,ListViewport previous){
+  long deadline=SystemClock.elapsedRealtime()+5000;
+  ListViewport last=null;
+  int stable=0,visibleCount=-1;
+  boolean moved=previous==null;
+  while(SystemClock.elapsedRealtime()<deadline){
+   ListViewport now=listViewport();
+   if(now!=null&&!now.visibleRows.isEmpty()){
+    if(previous==null||!previous.samePosition(now))moved=true;
+    stable=now.sameObservation(last)?stable+1:1;
+    last=now;
+    if(moved&&(previous==null||!previous.samePosition(now))&&stable>=4){
+     AccessibilityNodeInfo tree=root();
+     try{
+      FixtureListRows rows=new FixtureListRows();
+      collectFixtureListRows(tree,false,0,rows);
+      visibleCount=rows.labels.size();
+      // Synchronize on every visible synthetic row, independently of the
+      // destination. A stale cache cannot justify another scroll.
+      if(rows.complete&&rows.lists==1&&now.visibleRows.equals(rows.labels)){
+       ScreenLabService.ScrollScan scroll=ScreenLabService.scrollScan(tree,pkg,"down");
+       LiveVisibleTargets.Result target=LiveVisibleTargets.findExact(tree,pkg,title,false);
+       if(now.sameObservation(listViewport()))return new OffscreenObservation(now,scroll,target);
+      }
+     }finally{tree.recycle();}
+    }
+   }else{last=null;stable=0;}
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("list movement or fresh settled observation unavailable: moved="+moved+
+       ", viewport="+(last==null?"unavailable":last.describe())+", accessibilityRows="+visibleCount);
+ }
+ private void testOffscreenConversation(boolean inspectBeforeClick) throws java.util.concurrent.TimeoutException {
+  mode("hiddenConversation");
+  String title = "فريق العمل";
+  OffscreenObservation viewportScan=awaitOffscreenObservation(title,null);
+  require(!viewportScan.target.incomplete&&viewportScan.target.matches.isEmpty(), "requested row must start off screen");
+  LiveVisibleTargets.Target row = null;
+  for (int page = 0; page < 5 && row == null; page++) {
+   ScreenLabService.ScrollScan visibleList=viewportScan.scroll;
+   require(viewportScan.viewport.canDown&&visibleList.complete&&visibleList.unique()!=null,
+           "list cannot advance safely: page="+page+", "+viewportScan.viewport.describe()+
+           ", complete="+visibleList.complete+", scrollMatches="+visibleList.matches.size());
+   dispatch(visibleList.unique(), "down");
+   viewportScan=awaitOffscreenObservation(title,viewportScan.viewport);
+   require(!viewportScan.target.incomplete&&viewportScan.target.matches.size()<=1,
+           "post-scroll target scan incomplete or ambiguous");
+   row=viewportScan.target.unique();
+  }
+  require(row != null, "named row was never resolved after scrolling; "+viewportScan.viewport.describe());
+  final int window=row.window;
+  V4NavigationPilot pilot=new V4NavigationPilot("offscreen-"+SystemClock.elapsedRealtime(),pkg,
+      V4ScreenIndex.CLICK,()->true,SystemClock.elapsedRealtime());
+  LiveScreenEvidence before=null;
+  boolean clicked=false;
+  int[] authorizedClicks={0};
+  for(int attempt=0;attempt<=V4PlanningLoop.MAX_REPLANS&&!clicked;attempt++){
+   if(attempt>0){
+    SystemClock.sleep(120);
+    LiveVisibleTargets.Result scan=targets(title);
+    require(!scan.incomplete&&scan.unique()!=null,"offscreen fresh exact row unavailable");
+    row=scan.unique();
+   }
+   require(row.window==window&&pilot.offer(ScreenLabService.navigationProjection(row),SystemClock.elapsedRealtime()),
+           "offscreen offer not eligible in original window");
+   AccessibilityNodeInfo tree=root();
+   LiveVisibleTargets.NavigationAttempt outcome;
+   try{
+    require(tree.getWindowId()==window,"offscreen window changed");
+    before=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(title));
+    if(inspectBeforeClick){
+     LiveVisibleTargets.Result observed=LiveVisibleTargets.findExact(tree,pkg,title,false);
+     require(!observed.incomplete&&observed.unique()!=null,"offscreen exact scan unavailable");
+     if(!row.same(observed.unique())){
+      // The list can move between reads even after waitForIdle. The old
+      // ticket must reject the new identity; do not bypass that assertion.
+      require(!pilot.dispatch(ScreenLabService.navigationProjection(observed.unique()),SystemClock.elapsedRealtime()),
+              "moved row authorized against stale ticket");
+      require(authorizedClicks[0]==0&&clicks()==0,"stale offer caused an action");
+     }
+    }
+    outcome=LiveVisibleTargets.attemptV4Navigation(tree,pkg,title,row,fresh->{
+     boolean allowed=pilot.dispatch(ScreenLabService.navigationProjection(fresh),SystemClock.elapsedRealtime());
+     if(allowed)authorizedClicks[0]++;
+     return allowed;
+    });
+   }finally{tree.recycle();}
+   if(outcome==LiveVisibleTargets.NavigationAttempt.REQUESTED){
+    clicked=true;
+   }else{
+    require(outcome.refreshable(),"offscreen row: "+outcome+", authorized clicks="+authorizedClicks[0]);
+    require(authorizedClicks[0]==0&&clicks()==0,"non-dispatch replan must have no click");
+    require(pilot.retryFreshClick(SystemClock.elapsedRealtime()),"offscreen replan budget exhausted: "+outcome);
+   }
+  }
+  require(clicked&&authorizedClicks[0]==1,"offscreen must dispatch exactly once on a fresh ticket");
+  require(!pilot.retryFreshClick(SystemClock.elapsedRealtime()),"offscreen dispatched click cannot replan");
+  waitValue(() -> fixture.navigationClicks, true, "newly visible row did not open");
+  for (int i = 0; i < 30; i++) {
+   AccessibilityNodeInfo after = root();
+   try {
+    if (LiveScreenEvidence.newlyVisibleHeading(before, LiveScreenEvidence.capture(after, LiveVisibleTargets.normalize(title)))) {
+     require(clicks() == 1, "discovery clicked more than once");
+     return;
+    }
+   } finally { after.recycle(); }
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("wrong destination after scroll and click");
+ }
+ private void testNamedConversationRow(){
+  mode("conversationRows");
+  LiveFastCommand command = LiveFastCommand.parse("فوت على محادثة فريق العمل");
+  require(command != null && command.kind == LiveFastCommand.Kind.CHAT
+          && "فريق العمل".equals(command.value), "named conversation command lost its title");
+  String title = command.value;
+  LiveVisibleTargets.Target row = targets(title).unique();
+  require(row != null, "conversation title must resolve once despite a matching preview");
+  require(targets("موعدنا بكرا").unique() == null, "message preview became a navigation target");
+  AccessibilityNodeInfo tree = root();
+  LiveScreenEvidence before;
+  try {
+   before = LiveScreenEvidence.capture(tree, title);
+   require(LiveVisibleTargets.clickV4Navigation(tree, pkg, title, row, fresh -> true),
+           "could not click the resolved conversation row");
+  } finally { tree.recycle(); }
+  waitValue(() -> fixture.navigationClicks, true, "conversation row did not open");
+  for (int i = 0; i < 30; i++) {
+   AccessibilityNodeInfo after = root();
+   try {
+    if (LiveScreenEvidence.newlyVisibleHeading(before, LiveScreenEvidence.capture(after, title))) {
+     require(clicks() == 1, "conversation row received more than one click");
+     return;
+    }
+   } finally { after.recycle(); }
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("requested conversation heading did not appear");
+ }
+ private LiveScreenEvidence retryContext(){
+  AccessibilityNodeInfo tree=root();
+  try{return LiveScreenEvidence.capture(tree,"");}finally{tree.recycle();}
+ }
+ private void testNavigationRetryContext(){
+  mode("retryContextA");
+  LiveScreenEvidence original=retryContext();
+  LiveVisibleTargets.Target first=targets("Library").unique();
+  require(original!=null&&first!=null,"initial retry context unavailable");
+  mode("retryContextMoved");
+  LiveVisibleTargets.Target moved=targets("Library").unique();
+  require(moved!=null&&!first.same(moved),"fixture must move the identically named item");
+  require(LiveScreenEvidence.sameNavigationContext(original,retryContext()),
+          "moving a row must not invalidate an unchanged fixed heading");
+  mode("retryContextB");
+  require(targets("Library").unique()!=null,"same label must exist on different page");
+  require(!LiveScreenEvidence.sameNavigationContext(original,retryContext()),
+          "different fixed heading must prevent a retry across pages");
+  require(clicks()==0,"context observation must not click");
+ }
+ private void testExplicitPageGoal(){
+  mode("navigation");
+  String command="روح على قسم المواعيد";
+  String typed=V4AppGoalRequest.foregroundPage(V4RequestInput.capture(command,"",false,true,false,false,false),true,true);
+  String spoken=V4AppGoalRequest.foregroundPage(V4RequestInput.capture("",command,false,true,false,true,true),true,true);
+  require("المواعيد".equals(typed)&&typed.equals(spoken),"same page from complete typed and transcribed commands");
+  LiveVisibleTargets.Target target=targets(typed).unique();
+  require(target!=null,"literal named page must resolve to an exact visible target");
+  AccessibilityNodeInfo tree=root();
+  LiveScreenEvidence before;
+  int[] calls={0};
+  try{
+   before=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(typed));
+   V4NavigationPilot pilot=new V4NavigationPilot("explicit-page",pkg,V4ScreenIndex.CLICK,()->true,SystemClock.elapsedRealtime());
+   require(pilot.offer(ScreenLabService.navigationProjection(target),SystemClock.elapsedRealtime()),"page target offer rejected");
+   require(LiveVisibleTargets.attemptV4Navigation(tree,pkg,typed,target,fresh->{
+    boolean allowed=pilot.dispatch(ScreenLabService.navigationProjection(fresh),SystemClock.elapsedRealtime());
+    if(allowed)calls[0]++;
+    return allowed;
+   })==LiveVisibleTargets.NavigationAttempt.REQUESTED,"page target not dispatched");
+   require(calls[0]==1&&!pilot.retryFreshClick(SystemClock.elapsedRealtime()),"page action must not replay");
+  }finally{tree.recycle();}
+  waitValue(()->fixture.navigationClicks,true,"explicit page did not open");
+  boolean verified=false;
+  for(int i=0;i<30&&!verified;i++){
+   AccessibilityNodeInfo after=root();
+   try{verified=LiveScreenEvidence.newlyVisibleHeading(before,LiveScreenEvidence.capture(after,LiveVisibleTargets.normalize(typed)));}
+   finally{after.recycle();}
+   if(!verified)SystemClock.sleep(100);
+  }
+  require(verified&&clicks()==1,"exact page heading must be independently observed after one click");
+ }
+ private void testNestedTabLabel(){
+  mode("navigation");
+  String label = LiveDirectNavigation.clickLabel("اكبس على المواعيد");
+  require("المواعيد".equals(label), "Arabic tab command lost its target label");
+  LiveVisibleTargets.Target tab = targets(label).unique();
+  require(tab != null, "nested Arabic tab label did not resolve to one clickable container");
+  AccessibilityNodeInfo tree = root();
+  LiveScreenEvidence before;
+  try {
+   before = LiveScreenEvidence.capture(tree, label);
+   require(LiveVisibleTargets.clickV4Navigation(tree, pkg, label, tab, fresh -> true),
+           "fresh tab container did not receive the click");
+  } finally { tree.recycle(); }
+  waitValue(() -> fixture.navigationClicks, true, "tab did not respond");
+  for (int i = 0; i < 30; i++) {
+   AccessibilityNodeInfo after = root();
+   try {
+    if (LiveScreenEvidence.newlyVisibleHeading(before, LiveScreenEvidence.capture(after, label))) {
+     require(clicks() == 1, "tab was clicked more than once");
+     return;
+    }
+   } finally { after.recycle(); }
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("Arabic destination heading did not appear");
+ }
  private void testNavigation(){
   mode("navigation");
   LiveVisibleTargets.Target original=targets("Library").unique();
@@ -177,6 +478,11 @@ public final class QaScrollInstrumentation extends Instrumentation {
   require(!duplicate.incomplete&&duplicate.matches.size()==2&&duplicate.unique()==null,"duplicate navigation controls must not be selected");
   int[] calls={0};
   require(!navigationClick(original,true,calls)&&calls[0]==0&&clicks()==0,"stale or ambiguous target reached dispatch");
+  AccessibilityNodeInfo ambiguousTree=root();
+  try{
+   require(LiveVisibleTargets.attemptV4Navigation(ambiguousTree,pkg,"Library",original,fresh->{calls[0]++;return true;})==
+           LiveVisibleTargets.NavigationAttempt.AMBIGUOUS&&calls[0]==0&&clicks()==0,"ambiguity must not reach a dispatch gate");
+  }finally{ambiguousTree.recycle();}
   mode("navigation");
   V4RequestInput open = V4RequestInput.capture("اكبس على Library", "", true, true, false, false, false);
   require(open.ready(), "typed navigation request unavailable");
@@ -186,7 +492,11 @@ public final class QaScrollInstrumentation extends Instrumentation {
   require(current!=null,"fresh exact target unavailable");
   LiveScreenEvidence before=heading();
   require(before!=null&&!LiveScreenEvidence.newlyVisibleHeading(before,before),"initial heading evidence invalid");
-  require(!navigationClick(current,false,calls)&&calls[0]==1&&clicks()==0,"denied gate dispatched a click");
+  AccessibilityNodeInfo deniedTree=root();
+  try{
+   require(LiveVisibleTargets.attemptV4Navigation(deniedTree,pkg,label,current,fresh->{calls[0]++;return false;})==
+           LiveVisibleTargets.NavigationAttempt.GATE_DENIED&&calls[0]==1&&clicks()==0,"denied gate dispatched a click");
+  }finally{deniedTree.recycle();}
   require(navigationClick(current,true,calls)&&calls[0]==2,"authorized exact target was not clicked");
   waitValue(()->fixture.navigationClicks,true,"exact navigation control did not respond");
   require(clicks()==1,"more than one navigation click");
@@ -349,14 +659,36 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(protectedField.node==null,"protected editor must not be selected");
   }
  }
- private void mode(String mode){runOnMainSync(()->fixture.showMode(mode));waitForIdleSync();SystemClock.sleep(400);}
+ private void mode(String mode){
+  runOnMainSync(()->{fixture.showMode(mode);expectedPane=fixture.fixturePaneTitle;});
+  waitForIdleSync();SystemClock.sleep(400);
+  // Synchronize only on the independent fixture generation, not the
+  // desired target, action, number of matches or assertion outcome.
+  AccessibilityNodeInfo r=root();r.recycle();
+ }
+ private boolean fixtureGenerationVisible(AccessibilityNodeInfo node,int depth,int[] visited){
+  if(node==null||depth>16||++visited[0]>500)return false;
+  if(!pkg.contentEquals(String.valueOf(node.getPackageName()))||!node.isVisibleToUser())return false;
+  CharSequence pane=node.getPaneTitle();
+  if(pane!=null&&expectedPane.contentEquals(pane))return true;
+  for(int i=0;i<node.getChildCount();i++){
+   AccessibilityNodeInfo child=node.getChild(i);
+   if(child!=null)try{if(fixtureGenerationVisible(child,depth+1,visited))return true;}
+   finally{child.recycle();}
+  }
+  return false;
+ }
  private AccessibilityNodeInfo root(){
   for(int i=0;i<30;i++){
    AccessibilityNodeInfo r=ui.getRootInActiveWindow();
-   if(r!=null){if(pkg.contentEquals(String.valueOf(r.getPackageName())))return r;r.recycle();}
+   if(r!=null){
+    if(pkg.contentEquals(String.valueOf(r.getPackageName()))&&expectedPane!=null&&
+       fixtureGenerationVisible(r,0,new int[]{0}))return r;
+    r.recycle();
+   }
    SystemClock.sleep(100);
   }
-  throw new AssertionError("fixture not foreground");
+  throw new AssertionError("fresh fixture generation not observed: "+expectedPane);
  }
  private ScreenLabService.ScrollScan scan(String direction){
   AccessibilityNodeInfo r=root();try{return ScreenLabService.scrollScan(r,pkg,direction);}finally{r.recycle();}

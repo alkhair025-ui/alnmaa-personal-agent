@@ -272,39 +272,74 @@ final class LiveVisibleTargets {
  }
  /** Preserve unique exact local label resolution and bind the fresh
   * resolved node to a V4 ticket. No generic index exposed to the model. */
+ enum NavigationAttempt {
+  REQUESTED, INVALID, AMBIGUOUS, STALE_SCAN, STALE_PATH, STALE_NODE,
+  STALE_FINAL_SCAN, STALE_BOUNDS, GATE_DENIED, ANDROID_REJECTED;
+  boolean refreshable(){
+   return this==STALE_SCAN||this==STALE_PATH||this==STALE_NODE||
+          this==STALE_FINAL_SCAN||this==STALE_BOUNDS;
+  }
+ }
  static boolean clickV4Navigation(AccessibilityNodeInfo root,String pkg,String requested,Target expected,
                                    java.util.function.Predicate<Target> beforeClick){
-  if(expected==null||expected.chatTitle||expected.score!=0||beforeClick==null||
-     !normalize(requested).equals(normalize(expected.label)))return false;
+  return attemptV4Navigation(root,pkg,requested,expected,beforeClick)==NavigationAttempt.REQUESTED;
+ }
+ /** A scrolling collection may briefly publish an obsolete accessibility
+  * snapshot. Refresh once only after a proven pre-dispatch failure. Keep the
+  * original full identity, package and window; a different target must be
+  * offered through a new planning ticket, not silently substituted here.
+  * A denied gate or an attempted Android action is never retried. */
+ static NavigationAttempt attemptV4Navigation(AccessibilityNodeInfo root,String pkg,String requested,Target expected,
+                                   java.util.function.Predicate<Target> beforeClick){
+  if(root==null||pkg==null||expected==null||expected.chatTitle||expected.score!=0||beforeClick==null||
+     !normalize(requested).equals(normalize(expected.label)))return NavigationAttempt.INVALID;
+  NavigationAttempt first=attemptExact(root,pkg,requested,expected,beforeClick);
+  if(!first.refreshable()||!root.refresh()||!safe(root,pkg)||root.getWindowId()!=expected.window)return first;
+  return attemptExact(root,pkg,requested,expected,beforeClick);
+ }
+ private static NavigationAttempt attemptExact(AccessibilityNodeInfo root,String pkg,String requested,Target expected,
+                                   java.util.function.Predicate<Target> beforeClick){
+  if(!safe(root,pkg)||root.getWindowId()!=expected.window)return NavigationAttempt.INVALID;
   Result scan=findExact(root,pkg,requested,false);
-  if(scan.unique()==null||!expected.same(scan.unique()))return false;
-  return clickMatched(root,pkg,scan,expected,beforeClick);
+  if(scan.matches.size()>1)return NavigationAttempt.AMBIGUOUS;
+  if(scan.unique()==null||!expected.same(scan.unique()))return NavigationAttempt.STALE_SCAN;
+  return attemptMatched(root,pkg,scan,expected,beforeClick);
  }
  private static boolean clickMatched(AccessibilityNodeInfo root,String pkg,Result scan,Target expected){
   return clickMatched(root,pkg,scan,expected,null);
  }
  private static boolean clickMatched(AccessibilityNodeInfo root,String pkg,Result scan,Target expected,
                                      java.util.function.Predicate<Target> beforeClick){
-  if(scan.incomplete||expected==null||(expected.chatTitle&&expected.score==0&&scan.unique()==null))return false;
+  return attemptMatched(root,pkg,scan,expected,beforeClick)==NavigationAttempt.REQUESTED;
+ }
+ private static NavigationAttempt attemptMatched(AccessibilityNodeInfo root,String pkg,Result scan,Target expected,
+                                     java.util.function.Predicate<Target> beforeClick){
+  if(expected==null)return NavigationAttempt.INVALID;
+  if(scan.incomplete)return NavigationAttempt.STALE_SCAN;
+  if(expected.chatTitle&&expected.score==0&&scan.unique()==null)return NavigationAttempt.AMBIGUOUS;
   Target fresh=null;
-  for(Target t:scan.matches)if(t.same(expected)){if(fresh!=null)return false;fresh=t;}
-  if(fresh==null)return false;
+  for(Target t:scan.matches)if(t.same(expected)){if(fresh!=null)return NavigationAttempt.AMBIGUOUS;fresh=t;}
+  if(fresh==null)return NavigationAttempt.STALE_SCAN;
   AccessibilityNodeInfo n=AccessibilityNodeInfo.obtain(root);
   try{
    for(int i:fresh.path){
-    if(!safe(n,pkg))return false;
-    AccessibilityNodeInfo child=n.getChild(i);n.recycle();n=child;if(n==null)return false;
+    if(!safe(n,pkg))return NavigationAttempt.STALE_PATH;
+    AccessibilityNodeInfo child=n.getChild(i);n.recycle();n=child;if(n==null)return NavigationAttempt.STALE_PATH;
    }
-   if(beforeClick!=null&&!n.refresh())return false;
+   if(beforeClick!=null&&!n.refresh())return NavigationAttempt.STALE_NODE;
    if(!safe(n,pkg)||!clickable(n)||!allowedAncestor(n)||n.getWindowId()!=fresh.window||
-      !Objects.equals(fresh.id,n.getViewIdResourceName())||!fresh.cls.equals(String.valueOf(n.getClassName())))return false;
+      !Objects.equals(fresh.id,n.getViewIdResourceName())||!fresh.cls.equals(String.valueOf(n.getClassName())))return NavigationAttempt.STALE_NODE;
    if(beforeClick!=null&&!fresh.chatTitle){
-    Target stillUnique=findExact(root,pkg,fresh.label,false).unique();
-    if(stillUnique==null||!fresh.same(stillUnique))return false;
+    Result finalScan=findExact(root,pkg,fresh.label,false);
+    if(finalScan.matches.size()>1)return NavigationAttempt.AMBIGUOUS;
+    Target stillUnique=finalScan.unique();
+    if(stillUnique==null||!fresh.same(stillUnique))return NavigationAttempt.STALE_FINAL_SCAN;
    }
    Rect b=new Rect();n.getBoundsInScreen(b);
-   return fresh.bounds.equals(b)&&(!fresh.chatTitle||oneChatTitle(n,pkg,fresh.label))&&
-     (beforeClick==null||beforeClick.test(fresh))&&n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+   if(!fresh.bounds.equals(b))return NavigationAttempt.STALE_BOUNDS;
+   if(fresh.chatTitle&&!oneChatTitle(n,pkg,fresh.label))return NavigationAttempt.STALE_NODE;
+   if(beforeClick!=null&&!beforeClick.test(fresh))return NavigationAttempt.GATE_DENIED;
+   return n.performAction(AccessibilityNodeInfo.ACTION_CLICK)?NavigationAttempt.REQUESTED:NavigationAttempt.ANDROID_REJECTED;
   }finally{if(n!=null)n.recycle();}
  }
 }
