@@ -57,3 +57,17 @@ Compare exact positive tab, back, home and vertical-scroll requests in voice and
 ## Enhanced command audio A/B (after a build containing 6C)
 - Compare normal capture against the new optional enhanced command capture. Disable the two interruption trials for this comparison, start a new session for each setting, and test identical greetings, app names, numbers, and non-destructive navigation commands in quiet and ordinary background noise. Record actual transcriptions, verified outcomes, and profile/source/processing flags. No extra raw audio logging.
 - Check voice output route/volume usability, effects available/unavailable, fallback, and repeated start/stop. The enhanced profile must keep the original playback echo gate and permit only normally authorized clean-turn commands. The existing speaker trial remains conversation only; no claim of hands-free interruption.
+
+## 4.0.2 QA: central engine integration checkpoint
+Install only the artifact from a successful signed 4.0.2 QA run (version code 77). The earlier sections describe the 4.0.1 baseline; where cancellation behavior differs, use this section for 4.0.2. Preserve the existing installation and settings. Do not uninstall just to install a candidate.
+
+1. Normal Live, existing consent, optional enhanced capture off initially: greet NAMA, ask a follow-up question, then have a short natural dialogue. Check response latency and whether speech was transcribed correctly; no action should occur.
+2. In an eligible ordinary app, open a named section by voice; once verified, request back or scroll. Repeat with typed input during Live. Compare actual screen and receipts, not assistant wording alone. Try two distinct eligible apps. Do not use protected screens.
+3. While a page goal is active, test a new typed command. It must not replace the active goal or silently queue a mutation. Ordinary speech fragments should not themselves cancel the goal. The new request may be refused while the existing goal is active; retry only after it finishes. Explicit session stop must prevent later actions.
+4. Submit a typed request in Live and test rapid second submission and microphone overlap. The outstanding remote typed turn owns the input boundary; no second action should dispatch from overlapping speech, and capture resumes after completion.
+5. In a harmless authorized test editor, write a draft and add a second phrase on a fresh request. Confirm the editor value, not just the tool receipt; do not send or delete actual messages.
+6. In an eligible app where a page temporarily loads, check whether the bounded read-only refresh allows navigation. If an action's effect is uncertain, it must stop rather than repeat it. No arbitrary screen actions or cross-app follow-through are implied.
+7. Optional separate session: enable enhanced command capture (not conversation-only speaker trial). Repeat the same spoken phrases in quiet and normal background noise. Record capture profile, effects/source, exact recognized text and actual action result. No measured improvement is claimed in advance.
+8. Export the existing Chat/QA report for comparison. Exclude credentials and real private messages. Record what you actually saw on the device and distinguish recognition, routing, execution and verification failures.
+
+No production deployment, general multi-app autonomy, or automatic queuing of new commands. The optional model-choice worker endpoint remains undeployed. The signed candidate is for device testing only.
