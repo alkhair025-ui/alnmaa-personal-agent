@@ -21,6 +21,20 @@ public final class V4FastNavigationTest {
   expect("اطلع من التطبيق","home","");
   expect("مرر لتحت","scroll","down");
   expect("scroll up","scroll","up");
+  // Both input paths should retain the same direction for an explicit scroll.
+  // Include one phrasing previously recognized only by each of the two paths.
+  String[][] scrollCases = {
+   {"مرر الشاشة لتحت", "down"},
+   {"مرر الشاشة لفوق", "up"},
+   {"اطلع شوي لفوق", "up"},
+   {"مرر للأسفل شوي", "down"}
+  };
+  for (String[] example : scrollCases) {
+   expect(example[0], "scroll", example[1]);
+   V4FastNavigation.TypedScroll route = V4FastNavigation.typedScroll(typed(example[0]));
+   check(route != null && route.app.isEmpty() && example[1].equals(route.direction),
+     "explicit foreground scroll through typed path: " + example[0]);
+  }
   for(String raw:new String[]{"المكالمات","تحديثات","اطلع","كيف اروح للمكالمات","روح للمكالمات؟","لا تروح للمكالمات","روح للمكالمات وبعدين ابعت رسالة","افتح واتساب","اضغط زر الارسال","احذف رسالة","اكتب مرحبا","ارجع، وبعدين افتح التطبيق","انزل لتحت وبعدين لفوق","هل تعرف التحديثات","مرحبا"})
    check(parse(raw)==null,"leave non-simple request to planner: "+raw);
   V4FastNavigation tab=parse("روح للمكالمات");
