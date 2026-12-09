@@ -6,6 +6,7 @@ public final class V4GoalRunnerTest {
  static final class Fake implements V4GoalRunner.Device {
   String pkg;long now=100;int page,dispatches,missing,empty;boolean active=true,goal,stale,unknown,denied,refresh,pin;
   V4ScreenIndex.Element replacement;
+  List<V4ScreenIndex.Element> alternatives;
   Fake(String pkg){this.pkg=pkg;}
   V4ScreenIndex.Element item(){
    if(replacement!=null)return replacement;
@@ -18,7 +19,7 @@ public final class V4GoalRunnerTest {
    ++now;
    if(missing>0){missing--;return null;}
    if(empty>0){empty--;return new V4ScreenIndex.Snapshot(pkg,4,gen,now,true,List.of());}
-   return new V4ScreenIndex.Snapshot(pkg,4,gen,now,true,List.of(item()));
+   return new V4ScreenIndex.Snapshot(pkg,4,gen,now,true,alternatives==null?List.of(item()):alternatives);
   }
   public boolean canRefreshObservation(){return refresh&&active;}
   public boolean pinStaleNavigationTarget(){return pin;}
@@ -122,6 +123,31 @@ public final class V4GoalRunnerTest {
    run.step();f.replacement=changedRole;run.step();
    check(f.dispatches==0&&!run.needsStep()&&"goal_target_changed_before_dispatch".equals(run.code()),"changed role or action rejected");
   }
+  // A retry never calls the planner again, even if the same control moves
+  // to a different ordinal and another action is available.
+  Fake pinnedDevice=new Fake("example.app");pinnedDevice.pin=true;pinnedDevice.stale=true;pinnedDevice.page=2;
+  int[] plannerCalls={0};
+  V4GoalRunner pinnedRun=new V4GoalRunner("local-retry",pinnedDevice.pkg,V4ScreenIndex.CLICK|V4ScreenIndex.SCROLL_FORWARD,4,pinnedDevice,
+   screen->{plannerCalls[0]++;return new V4GoalRunner.Choice(1,screen.element(1).actions);},()->++pinnedDevice.now);
+  pinnedRun.step();
+  check(pinnedRun.retrying()&&plannerCalls[0]==1&&pinnedDevice.dispatches==0,"pre-dispatch retry is pinned");
+  V4ScreenIndex.Element moved=new V4ScreenIndex.Element(new int[]{9},4,"Navigation control","row","View",0,90,200,170,V4ScreenIndex.CLICK);
+  V4ScreenIndex.Element scroll=new V4ScreenIndex.Element(new int[]{8},4,"Scroll container","list","View",0,0,200,400,V4ScreenIndex.SCROLL_FORWARD);
+  pinnedDevice.alternatives=List.of(scroll,moved);
+  pinnedRun.step();check(pinnedRun.waiting()&&pinnedDevice.dispatches==1&&plannerCalls[0]==1,"unique moved control chosen locally without model");
+  check(pinnedRun.receipt(V4PlanningLoop.Outcome.VERIFIED_STEP)&&!pinnedRun.retrying(),"verified result releases pin");
+  pinnedDevice.alternatives=List.of(scroll);pinnedRun.step();
+  check(pinnedRun.waiting()&&pinnedDevice.dispatches==2&&plannerCalls[0]==2,"only next verified stage calls planner again");
+  f=new Fake("example.app");f.pin=true;f.stale=true;f.page=2;run=runner(f,4);
+  run.step();
+  f.alternatives=List.of(moved,new V4ScreenIndex.Element(new int[]{7},4,"Navigation control","row","View",0,170,200,250,V4ScreenIndex.CLICK));
+  run.step();check(f.dispatches==0&&!run.needsStep(),"ambiguous pinned control never dispatches");
+  f=new Fake("example.app");f.pin=true;f.stale=true;f.page=2;run=runner(f,4);
+  run.step();f.alternatives=List.of(scroll,moved);
+  V4PlanningLoop.Offer retryOffer=run.offerStep();
+  check(run.retryChoice(retryOffer).number==2,"retry identity independent of ordinal");
+  run.choose(retryOffer,new V4GoalRunner.Choice(1,V4ScreenIndex.SCROLL_FORWARD));
+  check(f.dispatches==0&&!run.needsStep(),"external alternate proposal cannot replace pinned step");
   f=new Fake("example.app");f.pin=true;f.stale=true;f.page=2;run=runner(f,4);
   run.step();f.active=false;run.step();check(f.dispatches==0&&!run.needsStep(),"revoked stage cannot dispatch");
   // The same runner handles a local editor without exposing its contents.

@@ -2155,6 +2155,11 @@ public class ScreenLabService extends AccessibilityService {
    if(runner.needsStep()){
     V4PlanningLoop.Offer observed=runner.offerStep();
     if(observed!=null){
+     if(runner.retrying()){
+      // The stale ticket never dispatched. A local unique match is the only
+      // permitted replacement, so no new remote planning request is needed.
+      runner.choose(observed,runner.retryChoice(observed));
+     }else{
      V4GoalOptions.Offer options=V4GoalOptions.from(UUID.randomUUID().toString(),observed.screen);
      if(options==null||options.size()==0)runner.choose(observed,null);
      else{
@@ -2176,6 +2181,7 @@ public class ScreenLabService extends AccessibilityService {
        },12000);
        return;
       }
+     }
      }
     }
    }

@@ -70,14 +70,33 @@ final class V4GoalRunner {
  boolean awaiting(V4PlanningLoop.Offer offer){
   return offer!=null&&awaiting==offer&&state()==V4PlanningLoop.State.NEED_PROPOSAL;
  }
+ /** Resolve the same pinned local control on a newly authorized offer.
+  * Never ask a planner to guess its replacement. A different index is fine
+  * only when exactly one candidate retains the original semantic identity.
+  * An absent or ambiguous candidate cannot supply a retry action. */
+ boolean retrying(){return retryTarget!=null;}
+ Choice retryChoice(V4PlanningLoop.Offer offer){
+  if(!retrying()||!awaiting(offer))return null;
+  Choice found=null;
+  for(int i=1;i<=offer.screen.size();i++){
+   V4ScreenIndex.Element next=offer.screen.element(i);
+   if(next==null||!Objects.equals(next.label,retryTarget.label))continue;
+   if(found!=null||!sameRetryTarget(next,retryAction))return null;
+   found=new Choice(i,retryAction);
+  }
+  return found;
+ }
  void choose(V4PlanningLoop.Offer offer,Choice choice){
   if(!awaiting(offer))return;
+  if(retrying()){
+   Choice pinned=retryChoice(offer);
+   if(pinned==null||choice==null||pinned.number!=choice.number||pinned.action!=choice.action){
+    awaiting=null;terminal="goal_target_changed_before_dispatch";loop.cancel();return;
+   }
+  }
   awaiting=null;
   if(choice==null){terminal="goal_no_authorized_step";loop.cancel();return;}
   try{
-   if(retryTarget!=null&&!sameRetryTarget(offer.screen.element(choice.number),choice.action)){
-    terminal="goal_target_changed_before_dispatch";loop.cancel();return;
-   }
    V4PlanningLoop.Ticket ticket=loop.propose(offer,choice.number,choice.action,clock.getAsLong());
    if(ticket==null)return;
    pending=ticket;
@@ -112,7 +131,7 @@ final class V4GoalRunner {
  /** Synchronous compatibility for local deterministic planners. */
  void step(){
   V4PlanningLoop.Offer offer=offerStep();if(offer==null)return;
-  Choice choice=null;try{choice=planner.choose(offer.screen);}catch(RuntimeException ignored){}
+  Choice choice=null;try{choice=retrying()?retryChoice(offer):planner.choose(offer.screen);}catch(RuntimeException ignored){}
   choose(offer,choice);
  }
  /** The trusted device, not the planner, reports an observed effect. */
