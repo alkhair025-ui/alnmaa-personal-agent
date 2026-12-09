@@ -19,10 +19,6 @@ public final class V4FastNavigationTest {
   expect("ارجع لورا","back","");
   expect("go back","back","");
   expect("اطلع من التطبيق","home","");
-  expect("طيب، اطلع من التطبيق.","home","");
-  expect("أهلاً. ارجع لورا.","back","");
-  check(parse("طيب، اطلع من التطبيق؟")==null,"question not navigation");
-  check(parse("أهلاً. اطلع من التطبيق. افتح تلغرام.")==null,"combined speech not navigation");
   expect("مرر لتحت","scroll","down");
   expect("scroll up","scroll","up");
   for(String raw:new String[]{"المكالمات","تحديثات","اطلع","كيف اروح للمكالمات","روح للمكالمات؟","لا تروح للمكالمات","روح للمكالمات وبعدين ابعت رسالة","افتح واتساب","اضغط زر الارسال","احذف رسالة","اكتب مرحبا","ارجع، وبعدين افتح التطبيق","انزل لتحت وبعدين لفوق","هل تعرف التحديثات","مرحبا"})

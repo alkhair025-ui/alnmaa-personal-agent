@@ -72,34 +72,12 @@ final class AppNameMatcher {
  }
  /** Explicit typed launch; never interpret questions or compounds as a local launch. */
  static String typedOpen(String raw){
-  if(raw==null||raw.contains("?")||raw.contains("؟"))return "";
-  String text=NamaAddress.actionClause(raw).trim();
+  String text=NamaAddress.command(raw).trim();
+  if(text.contains("?")||text.contains("؟"))return "";
   text=text.replaceAll("[\\p{M}\\u0640]","").replace('أ','ا').replace('إ','ا').replace('آ','ا')
-   .replaceFirst("^(?:(?:لو سمحت|طيب|يلا|please)[،,]?(?:\\s+|$))+","")
+   .replaceFirst("^(?:(?:لو سمحت|طيب|يلا|please)\\s+)+","")
    .replaceFirst("^فتاح(?=\\s)","افتح");
   return simpleOpen(text);
- }
- /** A model-proposed app launch must have a positive app-opening clause
-  * in this request. A page name or remembered foreground app is not one.
-  * Compound V3 plans may only open an app explicitly named first. */
- static String requestedLaunch(String raw,boolean compound){
-  if(raw==null||raw.length()>1200||raw.matches("(?s).*[؟?\"«»“”\\p{Cntrl}].*"))return "";
-  String text=NamaAddress.command(raw).trim();
-  if(compound){
-   String[] parts=text.split("(?i)\\s+(?:وبعدين|بعدين|وبعدها|بعدها|ثم|and then|then|and|و(?=(?:افتح|ادخل|روح|فوت|اكتب|ضيف|ابعت|ارسل|ارجع|اطلع|اضغط)))\\s*",2);
-   if(parts.length!=2)return "";
-   text=parts[0].trim();
-  }
-  return typedOpen(text);
- }
- /** Ordered non-messaging plans launch last; require a separate final
-  * affirmative clause instead of accepting an app name mentioned anywhere. */
- static String orderedLaunch(String raw){
-  if(raw==null||raw.length()>1200||raw.matches("(?s).*[؟?\"«»“”\\p{Cntrl}].*"))return "";
-  String[] clauses=NamaAddress.command(raw).trim().split("(?i)\\s+(?:وبعدين|بعدين|وبعدها|بعدها|ثم|and then|then|and|و(?=افتح|شغل))\\s*");
-  if(clauses.length<2)return "";
-  for(int i=0;i<clauses.length-1;i++)if(!typedOpen(clauses[i].trim()).isEmpty())return "";
-  return typedOpen(clauses[clauses.length-1].trim());
  }
  static boolean literalLaunchMatch(String query,String knownPackage,String label,String installedPackage){
   String n=norm(query);

@@ -23,16 +23,6 @@ final class V4NavigationPilot {
   });
   if(supported(action))loop.begin(turn,pkg,true,action,1,now);
  }
- /** Android explicitly advertises a vertical action, or a known vertical
-  * platform widget advertises its sequential equivalent. Do not infer
-  * orientation from bounds or a RecyclerView's generic forward action. */
- enum ScrollCapability { DIRECTIONAL, VERTICAL_SEQUENTIAL, NONE }
- static ScrollCapability scrollCapability(String cls,boolean directional,boolean sequential){
-  if(directional)return ScrollCapability.DIRECTIONAL;
-  if(!sequential||cls==null)return ScrollCapability.NONE;
-  return Arrays.asList("android.widget.ScrollView","android.widget.ListView","android.widget.ExpandableListView","androidx.core.widget.NestedScrollView").contains(cls)
-    ?ScrollCapability.VERTICAL_SEQUENTIAL:ScrollCapability.NONE;
- }
  static boolean supported(int a){return a==V4ScreenIndex.CLICK||a==V4ScreenIndex.SCROLL_FORWARD||a==V4ScreenIndex.SCROLL_BACKWARD;}
  private V4ScreenIndex.Snapshot snapshot(V4ScreenIndex.Element e,long now){
   return e==null?null:new V4ScreenIndex.Snapshot(pkg,e.window,1,now,true,Collections.singletonList(e));

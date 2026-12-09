@@ -31,14 +31,6 @@ public final class V4NavigationPilotTest {
   check(!V4NavigationPilot.supported(V4ScreenIndex.APPEND_TEXT),"not an editor");
   check(!V4NavigationPilot.supported(7),"no compound bitmask");
   check(V4NavigationPilot.terminal(V4NavigationPilot.PENDING),"no model retry pending");
-  check(V4NavigationPilot.scrollCapability("android.widget.ScrollView",false,true)==V4NavigationPilot.ScrollCapability.VERTICAL_SEQUENTIAL,"platform vertical scroll");
-  check(V4NavigationPilot.scrollCapability("android.widget.ListView",false,true)==V4NavigationPilot.ScrollCapability.VERTICAL_SEQUENTIAL,"vertical list fallback");
-  check(V4NavigationPilot.scrollCapability("android.widget.ExpandableListView",false,true)==V4NavigationPilot.ScrollCapability.VERTICAL_SEQUENTIAL,"vertical expandable list");
-  check(V4NavigationPilot.scrollCapability("androidx.core.widget.NestedScrollView",false,true)==V4NavigationPilot.ScrollCapability.VERTICAL_SEQUENTIAL,"nested vertical scroll");
-  check(V4NavigationPilot.scrollCapability("android.widget.HorizontalScrollView",false,true)==V4NavigationPilot.ScrollCapability.NONE,"no horizontal forward substitution");
-  check(V4NavigationPilot.scrollCapability("androidx.recyclerview.widget.RecyclerView",false,true)==V4NavigationPilot.ScrollCapability.NONE,"unknown orientation remains unavailable");
-  check(V4NavigationPilot.scrollCapability("example.CustomView",true,false)==V4NavigationPilot.ScrollCapability.DIRECTIONAL,"explicit directional capability");
-  check(V4NavigationPilot.scrollCapability("android.widget.ListView",false,false)==V4NavigationPilot.ScrollCapability.NONE,"no advertised action");
   System.out.println("V4NavigationPilotTest passed");
  }
 }

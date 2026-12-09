@@ -33,6 +33,13 @@ public final class V3SpokenChatTest {
   check(ref.resolve("اضغط عليها","com.whatsapp",200).isEmpty(),"account separation");
   check(ref.resolve("اضغط عليها","com.whatsapp.w4b",30101).isEmpty(),"expires");
   ref.clear();check(ref.resolve("اضغط عليها","com.whatsapp.w4b",200).isEmpty(),"no stale target");
+  check(V3SpokenChat.requested("دخل على رقمي سيريتيل.").equals("رقمي سيريتيل"),"colloquial open verb from device report");
+  check(V3SpokenChat.requested("طيب، ادخل على رقم سريتيل 1980.").equals("رقم سريتيل 1980"),"polite prefix punctuation");
+  check(V3SpokenChat.requested("طيب، ادخل على محادثة Medical.").equals("Medical"),"prefix generalizes to other names");
+  check(V3SpokenChat.requested("طيب، لا تدخل على رقم سريتيل 1980.").isEmpty(),"negation remains rejected");
+  check(V3SpokenChat.requested("طيب، دخل على رقم سريتيل 1980؟").isEmpty(),"question remains rejected");
+  check(V3SpokenChat.requested("طيب، ادخل على رقم سريتيل 1980 وبعدين اكتب مرحبا.").isEmpty(),"no compound downgrade");
+  check(!V3SpokenChat.compatible("رقم سيريتيل 1980","رقم سوري 1980"),"model substitution not authorization");
   System.out.println("V3SpokenChatTest passed");
  }
 }

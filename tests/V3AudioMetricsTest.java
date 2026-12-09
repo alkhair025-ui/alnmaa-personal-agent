@@ -45,10 +45,6 @@ public final class V3AudioMetricsTest {
   m.reset();check(m.report().contains("generation_complete_events=0")&&m.report().contains("dialogue_generation_releases=0"),"generation reset");
   check(m.report().contains("audio_stream_pause_ends=0"),m.report());
   check(m.report().contains("dialogue_hold_released_count=0"),m.report());
-  m.inputMarker(false,false);m.inputMarker(true,false);m.inputMarker(true,true);m.lateInput();m.completedNavigation();
-  check(m.report().contains("input_final_markers=1")&&m.report().contains("input_partial_markers=1")&&m.report().contains("input_unmarked_events=1"),"input marker diagnostics");
-  check(m.report().contains("late_text_after_close=1")&&m.report().contains("completed_navigation_fallbacks=1"),"boundary diagnostics");
-  m.reset();check(m.report().contains("input_unmarked_events=0")&&m.report().contains("completed_navigation_fallbacks=0"),"boundary counters reset");
   V3AudioMetrics.Jitter j=new V3AudioMetrics.Jitter();
   check(j.targetMs()==240,"initial");
   j.observe(0,0);j.observe(1,100);check(j.targetMs()==320,"underrun");

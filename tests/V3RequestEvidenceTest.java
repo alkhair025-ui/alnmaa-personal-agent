@@ -26,6 +26,11 @@ public final class V3RequestEvidenceTest {
   check(V3RequestEvidence.planFailure("يعني اكتب \"مرحبا شلونك\" وابعثها. انتقل للمكالمات طيب.",plan("write","مرحبا شلونك"),"").equals("compound_send_requires_complete_plan"),"no silent downgrade");
   check(!V3RequestEvidence.compoundSend("اكتب \"وابعثها\""),"quoted dictation is not send");
   check(V3RequestEvidence.planFailure("اكتب مرحبا شلونك وابعثها",new V3TaskPlan(List.of(new V3TaskPlan.Step("write","مرحبا شلونك"),new V3TaskPlan.Step("send_current",""))),"").isEmpty(),"authorized ordered send");
+  check(V3RequestEvidence.planFailure("دخل على رقمي سيريتيل.",plan("open_chat","رقمي سيريتيل"),"").isEmpty(),"device report exact command");
+  check(V3RequestEvidence.planFailure("طيب، ادخل على رقم سريتيل 1980.",plan("open_chat","رقم سريتيل 1980"),"").isEmpty(),"comma does not reject exact target");
+  check(V3RequestEvidence.planFailure("طيب، ادخل على رقم سريتيل 1980.",plan("open_chat","رقم سريتيل 1981"),"").equals("chat_name_not_in_current_request"),"digits still exact");
+  check(V3RequestEvidence.planFailure("ادخل على رقم سيريتيل 1980.",plan("open_chat","رقم سوري 1980"),"").equals("chat_name_not_in_current_request"),"wrong model recipient stays rejected");
+  check(V3RequestEvidence.planFailure("طيب، لا تدخل على Medical",plan("open_chat","Medical"),"").equals("chat_name_not_in_current_request"),"no negative authorization");
   V3StaleToolGuard g=new V3StaleToolGuard();
   for(int i=0;i<3;i++)check(g.rejectedBatch(1000+i*1000)<0,"allow transcript lag before recovery");
   long ticket=g.rejectedBatch(4000);check(ticket>=0,"four stale batches");

@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
  * Exact row and header identity are checked separately. No edit-distance
  * ranking, partial number matches, or inferred recipient from the model. */
 final class V3SpokenChat {
- private static final Pattern OPEN=Pattern.compile("(?iu)^\\s*(?:(?:طيب|ممكن|لو سمحت|يلا|يعني|تمام)\\s+)*(?:[اأإآ]فتح(?:لي| لي)?|[اأإآ]دخ(?:ل|ال)(?:لي| لي)?|فوت(?:لي| لي)?|روح(?:لي| لي)?|open|go to)\\s+(?:(?:على|علي|ع|ل|إلى|الى)\\s+)?(?:(?:المحادثة|المحادثه|محادثة|محادثه|الدردشة|دردشة|الشات|شات|chat(?: with)?)\\s+)?(.+?)\\s*[.!؟?،,]*$");
+ private static final Pattern OPEN=Pattern.compile("(?iu)^\\s*(?:(?:طيب|ممكن|لو سمحت|يلا|يعني|تمام)[،,]?\\s+)*(?:[اأإآ]فتح(?:لي| لي)?|(?:[اأإآ]دخ(?:ل|ال)|دخل)(?:لي| لي)?|فوت(?:لي| لي)?|روح(?:لي| لي)?|open|go to)\\s+(?:(?:على|علي|ع|ل|إلى|الى)\\s+)?(?:(?:المحادثة|المحادثه|محادثة|محادثه|الدردشة|دردشة|الشات|شات|chat(?: with)?)\\s+)?(.+?)\\s*[.!؟?،,]*$");
  private static final Pattern SELF=Pattern.compile("(?iu)\\s*\\((?:أنت|انت|you)\\)$");
  static String visibleQuestion(String raw){
   String input=NamaAddress.command(raw).trim();

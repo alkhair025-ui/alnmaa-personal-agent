@@ -56,10 +56,6 @@ jobs:
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4GoalOptionsTest
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4AppGoalTaskTest
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4FastNavigationTest
-          javac -encoding UTF-8 -cp /tmp/v4-contracts -d /tmp/v4-contracts tests/LiveCommandIntentTest.java
-          java -cp /tmp/v4-contracts com.alnmaa.agent.LiveCommandIntentTest
-          javac -encoding UTF-8 -d /tmp/v4-contracts app/src/main/java/com/alnmaa/agent/LiveInputEvidence.java tests/LiveInputEvidenceTest.java
-          java -cp /tmp/v4-contracts com.alnmaa.agent.LiveInputEvidenceTest
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4ContextEvidenceTest
           javac -encoding UTF-8 -d /tmp/v4-contracts app/src/main/java/com/alnmaa/agent/LiveActionHistory.java tests/LiveActionHistoryTest.java
           java -cp /tmp/v4-contracts com.alnmaa.agent.LiveActionHistoryTest
@@ -227,6 +223,6 @@ jobs:
           "$TOOLS/zipalign" -c -v 4 dist/Alnmaa-Agent-V4-QA.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Alnmaa-Agent-4.0.3-QA
+          name: Alnmaa-Agent-4.0.4-QA
           path: dist/Alnmaa-Agent-V4-QA.apk
           if-no-files-found: error

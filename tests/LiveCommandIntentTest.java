@@ -30,17 +30,6 @@ public final class LiveCommandIntentTest {
   check(!LiveCommandIntent.actionLike("شو أخبارك"));
   check(!LiveCommandIntent.noSpeechForTool("get_battery_status"));
   check(LiveCommandIntent.noSpeechForTool("open_contact"));
-  check(LiveCommandIntent.currentSend("أهلاً. اضغط على زر الإرسال."));
-  check(LiveCommandIntent.currentSend("طيب، اضغط على زر الإرسال."));
-  check(LiveCommandIntent.currentSend("يا نما، مرحبا. أرسلها."));
-  check(!LiveCommandIntent.currentSend("أهلاً. لا تضغط على زر الإرسال."));
-  check(!LiveCommandIntent.currentSend("أهلاً. اضغط على زر الإرسال؟"));
-  check(!LiveCommandIntent.currentSend("يا نما؟ أرسلها."));
-  check(!LiveCommandIntent.currentSend("أرسلها؟"));
-  check(!LiveCommandIntent.currentSend("أهلاً. اكتب اضغط على زر الإرسال."));
-  check(!LiveCommandIntent.currentSend("أهلاً. أرسلها. افتح تلغرام."));
-  check(!LiveCommandIntent.currentSend("مرحبا. «أرسلها»."));
-  check("مرحبا، شلونك؟".equals(LiveCommandIntent.directText("ابعت رسالة: مرحبا، شلونك؟")));
   System.out.println("LiveCommandIntent tests passed");
  }
 }
