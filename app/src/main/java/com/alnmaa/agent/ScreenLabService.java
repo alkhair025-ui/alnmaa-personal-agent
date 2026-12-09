@@ -1986,7 +1986,8 @@ public class ScreenLabService extends AccessibilityService {
   int oldEventTypes=-1,window=-1,waitingAction,checks;
   long dispatchedAt,lastScrollAt;
   boolean goal,scrollObserved;
-  LiveScreenEvidence beforeClick;
+  LiveScreenEvidence beforeClick,stageContext;
+  boolean stageInvalid;
   OpenGoal(String pkg,String label,String scope,String id,boolean localOnly){this.pkg=pkg;this.label=label;this.scope=scope;this.id=id;this.localOnly=localOnly;}
   boolean subscribe(){
    try{
@@ -2027,12 +2028,26 @@ public class ScreenLabService extends AccessibilityService {
    }
    return found;
   }
-  private V4ScreenIndex.Snapshot snapshot(AccessibilityNodeInfo tree,long generation){
-   if(tree==null||!active())return null;
+  public boolean pinStaleNavigationTarget(){return true;}
+  /** Retain the fixed heading context until a step has independently verified.
+   * Missing/incomplete reads may recover; a confirmed different page may not.
+   * Identical or absent headings are not proof of page identity. */
+  private boolean matchesStage(AccessibilityNodeInfo tree,boolean establish){
+   if(stageInvalid||tree==null||!active())return false;
+   if(!pkg.contentEquals(String.valueOf(tree.getPackageName()))||!tree.isVisibleToUser()||
+      (window>=0&&window!=tree.getWindowId())){stageInvalid=true;return false;}
+   LiveScreenEvidence current=LiveScreenEvidence.capture(tree,"");
+   if(!LiveScreenEvidence.sameNavigationContext(current,current))return false;
+   if(stageContext==null){if(!establish)return false;stageContext=current;return true;}
+   if(!LiveScreenEvidence.sameNavigationContext(stageContext,current)){stageInvalid=true;return false;}
+   return true;
+  }
+  private V4ScreenIndex.Snapshot snapshot(AccessibilityNodeInfo tree,long generation,boolean establish){
+   if(!matchesStage(tree,establish))return null;
    int w=tree.getWindowId();if(window<0)window=w;
-   if(window!=w)return null;
    LiveVisibleTargets.Result matches=LiveVisibleTargets.findExact(tree,pkg,label,false);
-   if(matches.incomplete||matches.matches.size()>1)return null;
+   if(matches.matches.size()>1){stageInvalid=true;return null;}
+   if(matches.incomplete)return null;
    List<V4ScreenIndex.Element> items=new ArrayList<>();
    if(matches.unique()!=null){
     V4ScreenIndex.Element goalItem=tagged(navigationProjection(matches.unique()),V4GoalOptions.TARGET);
@@ -2050,15 +2065,19 @@ public class ScreenLabService extends AccessibilityService {
   public V4ScreenIndex.Snapshot observe(long generation){
    if(!active())return null;
    AccessibilityNodeInfo tree=root();if(tree==null)return null;
-   try{return snapshot(tree,generation);}finally{tree.recycle();}
+   try{return snapshot(tree,generation,true);}finally{tree.recycle();}
   }
   public boolean canRefreshObservation(){
    // Recover only from a temporarily incomplete read within the same
    // currently visible package/window. Do not follow a user into another app.
    if(!active())return false;
    AccessibilityNodeInfo tree=root();if(tree==null)return false;
-   try{return active()&&tree.isVisibleToUser()&&pkg.contentEquals(tree.getPackageName())&&
-     (window<0||window==tree.getWindowId());}
+   try{
+    if(stageInvalid||!active()||!tree.isVisibleToUser()||!pkg.contentEquals(String.valueOf(tree.getPackageName()))||
+       (window>=0&&window!=tree.getWindowId()))return false;
+    if(stageContext!=null)matchesStage(tree,false);
+    return !stageInvalid;
+   }
    finally{tree.recycle();}
   }
   public V4GoalRunner.Dispatch dispatch(V4PlanningLoop.Ticket ticket,V4GoalRunner.FreshGate gate){
@@ -2066,26 +2085,34 @@ public class ScreenLabService extends AccessibilityService {
    AccessibilityNodeInfo tree=root();if(tree==null)return V4GoalRunner.Dispatch.STALE;
    AccessibilityNodeInfo node=null;
    try{
-    V4ScreenIndex.Snapshot fresh=snapshot(tree,ticket.screen.generation);
+    V4ScreenIndex.Snapshot fresh=snapshot(tree,ticket.screen.generation,false);
     V4ScreenIndex.Element expected=V4IndexedAction.resolve(ticket.screen,fresh,ticket.number,ticket.action,SystemClock.elapsedRealtime());
-    if(expected==null)return V4GoalRunner.Dispatch.STALE;
+    if(expected==null)return stageInvalid?V4GoalRunner.Dispatch.FAILED:V4GoalRunner.Dispatch.STALE;
     String kind=expected.label;
     if(ticket.action==V4ScreenIndex.CLICK){
-     LiveVisibleTargets.Target row=V4GoalOptions.TARGET.equals(kind)?LiveVisibleTargets.findExact(tree,pkg,label,false).unique():menu(tree,kind);
+     LiveVisibleTargets.Target row;
+     if(V4GoalOptions.TARGET.equals(kind)){
+      LiveVisibleTargets.Result candidates=LiveVisibleTargets.findExact(tree,pkg,label,false);
+      if(candidates.matches.size()>1){stageInvalid=true;return V4GoalRunner.Dispatch.FAILED;}
+      row=candidates.unique();
+     }else row=menu(tree,kind);
      if(row==null||!expected.same(tagged(navigationProjection(row),kind)))return V4GoalRunner.Dispatch.STALE;
      String requested=V4GoalOptions.TARGET.equals(kind)?label:row.label;
      beforeClick=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(requested));
      // Re-read the entire authorized candidate set at the final click boundary.
      final boolean[] authorized={false};
-     boolean clicked=LiveVisibleTargets.clickV4Navigation(tree,pkg,requested,row,current->{
-      V4ScreenIndex.Snapshot again=snapshot(tree,ticket.screen.generation);
+     LiveVisibleTargets.NavigationAttempt outcome=LiveVisibleTargets.attemptV4Navigation(tree,pkg,requested,row,current->{
+      V4ScreenIndex.Snapshot again=snapshot(tree,ticket.screen.generation,false);
       V4ScreenIndex.Element finalItem=again==null?null:again.element(ticket.number);
       authorized[0]=active()&&expected.same(finalItem)&&expected.same(tagged(navigationProjection(current),kind))&&gate.authorize(again);
       return authorized[0];
      });
-     // clickMatched short-circuits before ACTION_CLICK when this boundary
-     // was not consumed. Only that known no-dispatch case can replan.
-     if(!clicked)return authorized[0]?V4GoalRunner.Dispatch.UNKNOWN:V4GoalRunner.Dispatch.STALE;
+     // Only a proven stale read before dispatch may replan. Ambiguity,
+     // invalid context and denied gates are terminal; never replay Android.
+     if(outcome!=LiveVisibleTargets.NavigationAttempt.REQUESTED){
+      if(authorized[0]||outcome==LiveVisibleTargets.NavigationAttempt.ANDROID_REJECTED)return V4GoalRunner.Dispatch.UNKNOWN;
+      return outcome.refreshable()&&!stageInvalid?V4GoalRunner.Dispatch.STALE:V4GoalRunner.Dispatch.FAILED;
+     }
      waitingKind=kind;waitingLabel=requested;waitingAction=ticket.action;checks=0;
      if(!V4GoalOptions.TARGET.equals(kind))visitedMenus.add(kind);
      return V4GoalRunner.Dispatch.REQUESTED;
@@ -2100,8 +2127,9 @@ public class ScreenLabService extends AccessibilityService {
     if(node==null||!node.refresh())return V4GoalRunner.Dispatch.STALE;
     ScrollTarget current=scrollTarget(node,expected.path(),tree.getWindowId(),pkg,"down");
     if(!targetScroll.same(current)||!active())return V4GoalRunner.Dispatch.STALE;
-    V4ScreenIndex.Snapshot again=snapshot(tree,ticket.screen.generation);
-    if(again==null||!expected.same(again.element(ticket.number))||!gate.authorize(again))return V4GoalRunner.Dispatch.STALE;
+    V4ScreenIndex.Snapshot again=snapshot(tree,ticket.screen.generation,false);
+    if(again==null||!expected.same(again.element(ticket.number)))return stageInvalid?V4GoalRunner.Dispatch.FAILED:V4GoalRunner.Dispatch.STALE;
+    if(!gate.authorize(again))return V4GoalRunner.Dispatch.FAILED;
     // Bind evidence to this exact source and dispatch time. No event data
     // is retained except the local movement flag and monotonic timestamp.
     scrollNode=AccessibilityNodeInfo.obtain(node);scrollObserved=false;lastScrollAt=0;
@@ -2160,6 +2188,7 @@ public class ScreenLabService extends AccessibilityService {
    if(pendingOpenGoal!=this||!runner.waitingFor(ticket))return;
    if(!active()){finish("v4_goal_cancelled");return;}
    AccessibilityNodeInfo tree=root();boolean verified=false;
+   LiveScreenEvidence verifiedContext=null;
    if(tree!=null)try{
     if(waitingAction==V4ScreenIndex.CLICK){
      LiveScreenEvidence after=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(waitingLabel));
@@ -2171,12 +2200,22 @@ public class ScreenLabService extends AccessibilityService {
       LiveVisibleTargets.Target exposed=LiveVisibleTargets.findExact(tree,pkg,label,false).unique();
       verified=newHeading||exposed!=null;
      }
-    }else verified=tree.getWindowId()==window&&scrollObserved&&SystemClock.uptimeMillis()-lastScrollAt>=150;
-   }catch(RuntimeException ignored){}finally{tree.recycle();}
+    }else verified=tree.getWindowId()==window&&scrollObserved&&SystemClock.uptimeMillis()-lastScrollAt>=150&&matchesStage(tree,false);
+    if(verified&&!goal){
+     verifiedContext=LiveScreenEvidence.capture(tree,"");
+     // Bind the next stage to the independently observed resulting page.
+     // Do not leave a gap in which an unrelated screen can become its origin.
+     verified=LiveScreenEvidence.sameNavigationContext(verifiedContext,verifiedContext)&&
+       pkg.contentEquals(String.valueOf(tree.getPackageName()))&&tree.getWindowId()==window;
+    }
+   }catch(RuntimeException ignored){verified=false;}finally{tree.recycle();}
    if(pendingOpenGoal!=this||!runner.waitingFor(ticket))return;
    if(!verified&&++checks<7){h.postDelayed(()->verify(ticket),200);return;}
    clearScroll();waitingAction=0;waitingKind="";waitingLabel="";beforeClick=null;
-   runner.receipt(ticket,verified?V4PlanningLoop.Outcome.VERIFIED_STEP:V4PlanningLoop.Outcome.UNKNOWN);
+   boolean accepted=runner.receipt(ticket,verified?V4PlanningLoop.Outcome.VERIFIED_STEP:V4PlanningLoop.Outcome.UNKNOWN);
+   // A verified intermediate action may establish a new page context, but
+   // its next observation must still agree with that verified page.
+   if(verified&&accepted){stageContext=verifiedContext;stageInvalid=false;}
    tick();
   }
   void finish(String result){
@@ -2185,7 +2224,7 @@ public class ScreenLabService extends AccessibilityService {
   }
   void close(){
    if(choiceClient!=null){choiceClient.cancel();choiceClient=null;}
-   if(runner!=null)runner.cancel();clearScroll();beforeClick=null;
+   if(runner!=null)runner.cancel();clearScroll();beforeClick=null;stageContext=null;
    if(oldEventTypes!=-1)try{
     android.accessibilityservice.AccessibilityServiceInfo info=getServiceInfo();
     if(info!=null){info.eventTypes=oldEventTypes;setServiceInfo(info);}
