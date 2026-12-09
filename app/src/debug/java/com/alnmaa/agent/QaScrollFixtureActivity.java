@@ -33,6 +33,26 @@ public final class QaScrollFixtureActivity extends Activity {
    for(int i=0;i<100;i++)rows.add("Synthetic row "+i);
    nativeList.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows));
    root.addView(nativeList,new FrameLayout.LayoutParams(-1,-1));
+  }else if("hiddenConversation".equals(mode)){
+   nativeList = new ListView(this);
+   String[] titles = {"المكتب", "مشاريع", "زيارات", "فريق العمل", "مواعيد", "المخزن"};
+   nativeList.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, titles) {
+    @Override public View getView(int position, View recycled, android.view.ViewGroup parent) {
+     TextView row = (TextView) super.getView(position, recycled, parent);
+     String title = getItem(position);
+     row.setMinHeight(120);
+     row.setOnClickListener(v -> {
+      navigationClicks++;
+      root.removeAllViews();
+      TextView heading = new TextView(QaScrollFixtureActivity.this);
+      heading.setText(title);
+      heading.setAccessibilityHeading(true);
+      root.addView(heading);
+     });
+     return row;
+    }
+   });
+   root.addView(nativeList, new FrameLayout.LayoutParams(-1, 200));
   }else if("conversationRows".equals(mode)){
    LinearLayout list = new LinearLayout(this);
    list.setOrientation(LinearLayout.VERTICAL);

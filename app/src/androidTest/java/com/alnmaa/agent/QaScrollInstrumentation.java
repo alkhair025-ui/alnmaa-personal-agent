@@ -95,6 +95,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    testNavigation();
    testNestedTabLabel();
    testNamedConversationRow();
+   testOffscreenConversation();
    testDraft();
    testDraftAfterScreenChange();
    testReconnectPayload();
@@ -168,6 +169,39 @@ public final class QaScrollInstrumentation extends Instrumentation {
  }
  private int clicks(){
   int[] value={-1};runOnMainSync(()->value[0]=fixture.navigationClicks);return value[0];
+ }
+ private void testOffscreenConversation() throws java.util.concurrent.TimeoutException {
+  mode("hiddenConversation");
+  String title = "فريق العمل";
+  require(targets(title).matches.isEmpty(), "requested row must start off screen");
+  LiveVisibleTargets.Target row = null;
+  for (int page = 0; page < 5 && row == null; page++) {
+   ScreenLabService.ScrollScan visibleList = scan("down");
+   require(visibleList.complete && visibleList.unique() != null, "list cannot advance safely");
+   dispatch(visibleList.unique(), "down");
+   ui.waitForIdle(150, 3000);
+   row = targets(title).unique();
+  }
+  require(row != null, "named row was never resolved after scrolling");
+  AccessibilityNodeInfo tree = root();
+  LiveScreenEvidence before;
+  try {
+   before = LiveScreenEvidence.capture(tree, title);
+   require(LiveVisibleTargets.clickV4Navigation(tree, pkg, title, row, fresh -> true),
+           "could not dispatch click on newly visible row");
+  } finally { tree.recycle(); }
+  waitValue(() -> fixture.navigationClicks, true, "newly visible row did not open");
+  for (int i = 0; i < 30; i++) {
+   AccessibilityNodeInfo after = root();
+   try {
+    if (LiveScreenEvidence.newlyVisibleHeading(before, LiveScreenEvidence.capture(after, title))) {
+     require(clicks() == 1, "discovery clicked more than once");
+     return;
+    }
+   } finally { after.recycle(); }
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("wrong destination after scroll and click");
  }
  private void testNamedConversationRow(){
   mode("conversationRows");
