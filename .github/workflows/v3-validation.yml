@@ -56,6 +56,8 @@ jobs:
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4GoalOptionsTest
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4AppGoalTaskTest
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4FastNavigationTest
+          javac -encoding UTF-8 -cp /tmp/v4-contracts -d /tmp/v4-contracts tests/LiveCommandIntentTest.java
+          java -cp /tmp/v4-contracts com.alnmaa.agent.LiveCommandIntentTest
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4ContextEvidenceTest
           javac -encoding UTF-8 -d /tmp/v4-contracts app/src/main/java/com/alnmaa/agent/LiveActionHistory.java tests/LiveActionHistoryTest.java
           java -cp /tmp/v4-contracts com.alnmaa.agent.LiveActionHistoryTest

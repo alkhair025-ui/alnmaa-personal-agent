@@ -19,7 +19,10 @@ final class LiveCommandIntent {
     .toLowerCase(Locale.ROOT).replaceAll("[،,.!؟?]+"," ").replaceAll("\\s+"," ").trim();
  }
  static boolean currentSend(String raw){
-  raw=NamaAddress.command(raw);
+  // A question or mixed utterance is not authorization to send.
+  if(raw==null||raw.indexOf('?')>=0||raw.indexOf('؟')>=0||
+     raw.matches("(?s).*[;؛\"«»“”\\p{Cntrl}].*"))return false;
+  raw=NamaAddress.actionClause(raw);
   String n=norm(raw).replaceFirst("^(?:لو سمحت |ممكن |طيب |تمام |يلا |هلا |هلق |كذا خلي نشوف |خلي نشوف |خلينا نشوف |خليني شوف )+","").replaceFirst(" (?:لو سمحت|هلا)$","").trim();
   return CURRENT.contains(n)||LiveDirectNavigation.sendButton(raw);
  }

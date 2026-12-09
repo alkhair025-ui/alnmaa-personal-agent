@@ -26,6 +26,9 @@ public final class V3TypedLaunchTest {
   check(AppNameMatcher.orderedLaunch("اضبط الصوت ثم افتح Telegram").equals("Telegram"),"explicit last launch");
   check(AppNameMatcher.orderedLaunch("افتح فيسبوك ثم افتح Telegram").isEmpty(),"two app launches are ambiguous in ordered plan");
   check(AppNameMatcher.orderedLaunch("اضبط الصوت ثم لا تفتح Telegram").isEmpty(),"negated launch");
+  check(AppNameMatcher.typedOpen("أهلاً. افتح تلغرام.").equals("تلغرام"),"leading greeting only");
+  check(AppNameMatcher.typedOpen("يا نما؟ افتح تلغرام").isEmpty(),"question not launch");
+  check(AppNameMatcher.typedOpen("أهلاً. لا تفتح تلغرام").isEmpty(),"negative remains negative");
   System.out.println("V3TypedLaunchTest passed");
  }
 }

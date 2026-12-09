@@ -72,8 +72,8 @@ final class AppNameMatcher {
  }
  /** Explicit typed launch; never interpret questions or compounds as a local launch. */
  static String typedOpen(String raw){
-  String text=NamaAddress.command(raw).trim();
-  if(text.contains("?")||text.contains("؟"))return "";
+  if(raw==null||raw.contains("?")||raw.contains("؟"))return "";
+  String text=NamaAddress.actionClause(raw).trim();
   text=text.replaceAll("[\\p{M}\\u0640]","").replace('أ','ا').replace('إ','ا').replace('آ','ا')
    .replaceFirst("^(?:(?:لو سمحت|طيب|يلا|please)[،,]?(?:\\s+|$))+","")
    .replaceFirst("^فتاح(?=\\s)","افتح");

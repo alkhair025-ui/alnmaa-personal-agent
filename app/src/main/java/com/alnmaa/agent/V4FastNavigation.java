@@ -10,7 +10,8 @@ final class V4FastNavigation {
  private V4FastNavigation(String operation,String value){this.operation=operation;this.value=value;}
  static V4FastNavigation parse(V4RequestInput input,boolean closed,boolean live){
   if(input==null||!input.ready()||!closed||!live)return null;
-  String raw=NamaAddress.command(input.text).trim();
+  if(input.text.indexOf('?')>=0||input.text.indexOf('؟')>=0)return null;
+  String raw=NamaAddress.actionClause(input.text).trim();
   if(raw.isEmpty()||raw.length()>120||raw.matches("(?s).*[؟?؛;،,\\p{Cntrl}].*"))return null;
   String n=LiveDirectNavigation.clean(raw);
   if(LiveDirectNavigation.home(raw))return new V4FastNavigation("home","");
