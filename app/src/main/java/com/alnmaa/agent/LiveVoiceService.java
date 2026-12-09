@@ -260,6 +260,16 @@ public final class LiveVoiceService extends Service {
  private volatile String micSource="—";
  private volatile boolean micSilenced=false;
  private volatile int invalidServerMessages=0;
+ static String transcriptDelta(String previous, String incoming, boolean finished){
+  if(!finished || previous.isEmpty() || !incoming.startsWith(previous)) return incoming;
+  int prefix = previous.length();
+  // Short final snapshots may repeat a complete opening word. A leading
+  // space on a real incremental fragment, or an overlap inside a word,
+  // is not evidence of a repeated snapshot.
+  boolean extendsWord = incoming.length() > prefix && Character.isWhitespace(incoming.charAt(prefix));
+  if(prefix >= 12 || extendsWord) return incoming.substring(prefix);
+  return incoming;
+ }
  static JSONObject capturedAudioPayload(byte[] pcm, int length) throws JSONException {
   JSONObject audio = new JSONObject().put("mimeType", "audio/pcm;rate=16000")
     .put("data", Base64.encodeToString(pcm, 0, length, Base64.NO_WRAP));
@@ -901,8 +911,7 @@ public final class LiveVoiceService extends Service {
     if(in!=null&&!textOnly){
      String t=in.optString("text","");
      if(!t.isEmpty()){inputTranscriptions++;if(!t.trim().isEmpty()){staleTools.freshInput();lastTranscriptAt=SystemClock.elapsedRealtime();}}
-     String previous=transcript.toString(),delta=t;
-     if(in.optBoolean("finished")&&previous.length()>=12&&t.length()>=previous.length()&&t.startsWith(previous))delta=t.substring(previous.length());
+     String delta = transcriptDelta(transcript.toString(), t, in.optBoolean("finished"));
      // Transcription fragments are not new action authority or cancellation.
      // Keep the existing goal alive while ordinary speech is recognized.
      if(transcript.length()+delta.length()<=1200){transcript.append(delta);lastUserText=transcript.toString();if(!delta.isEmpty())conversation.append(true,delta);}else transcriptTruncated=true;

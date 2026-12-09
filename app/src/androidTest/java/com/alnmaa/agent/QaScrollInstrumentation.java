@@ -47,7 +47,16 @@ public final class QaScrollInstrumentation extends Instrumentation {
    // The first visible position is updated before the accessibility tree
    // necessarily publishes the new backward capability. Only reread; never
    // dispatch again to make an observation pass.
-   String followup = "اطلع شوي لفوق";
+   String opening = "اطلع";
+   String finalSnapshot = "اطلع شوي لفوق";
+   String followup = opening + LiveVoiceService.transcriptDelta(opening, finalSnapshot, true);
+   require(finalSnapshot.equals(followup), "short cumulative final transcript duplicated its opening word");
+   require(" اطلع".equals(LiveVoiceService.transcriptDelta(opening, " اطلع", true)),
+           "incremental repetition must remain intact");
+   require("اطلعي".equals(LiveVoiceService.transcriptDelta(opening, "اطلعي", true)),
+           "overlap inside a word must not be trimmed");
+   require(finalSnapshot.equals(LiveVoiceService.transcriptDelta(opening, finalSnapshot, false)),
+           "unfinished fragment treated as a final snapshot");
    V4RequestInput partial = V4RequestInput.capture("", followup, false, false, false, true, true);
    require(V4FastNavigation.parse(partial, false, true) == null,
            "partial transcript must not start a second movement");
