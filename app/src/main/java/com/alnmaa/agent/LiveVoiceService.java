@@ -857,9 +857,8 @@ public final class LiveVoiceService extends Service {
    JSONObject msg=new JSONObject(text);
    if(msg.has("setupComplete")&&!ready){
     boolean contextUnavailable=hadReady&&resumeHandle.isEmpty();
-    // Add explicitly selected prior dialogue to a fresh connection, before audio or typed input.
-    // turnComplete=false: context is not a request to generate or execute.
-    V3HistoryContext history=!recoveringToolLoop&&resumeHandle.isEmpty()?(hadReady&&sessionHistory!=null?new V3HistoryContext(sessionHistory.archiveId,conversation.snapshot()):sessionHistory):null;
+    V3HistoryContext history = V3HistoryContext.forConnection(sessionHistory, conversation,
+      hadReady, !resumeHandle.isEmpty(), recoveringToolLoop);
     recoveringToolLoop=false;
     if(history!=null&&!history.empty()){
      if(!sendHistoricalContext(ws,history)){retry(e,"تعذر استعادة سياق الدردشة.");return;}
