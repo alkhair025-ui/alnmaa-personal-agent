@@ -199,6 +199,7 @@ public final class LiveVoiceService extends Service {
  private int heldReplyBytes=0;
  private long heldReplySince=-1;
  private long generationCompletedAt=-1;
+ private final V3DialogueRelease.GenerationBoundary dialogueGeneration=new V3DialogueRelease.GenerationBoundary();
  private boolean conversationalReply=false,inputClosed=false;
  private final LiveInputEvidence inputEvidence=new LiveInputEvidence();
  private final V3StaleToolGuard staleTools=new V3StaleToolGuard();
@@ -250,7 +251,7 @@ public final class LiveVoiceService extends Service {
   quietActionTurn=true;discardHeldReply();
   if(speakerChunkPending||playback.sizeBytes()>0||speakerPlaybackEnd>SystemClock.elapsedRealtime())interruptPlayback();
  }
- private void resetQuiet(){turnGate.releaseTyped();quietActionTurn=false;quietText.setLength(0);conversationalReply=false;inputClosed=false;inputEvidence.reset();typedTurnInput="";lastTranscriptAt=0;generationCompletedAt=-1;deferredCalls=null;discardHeldReply();}
+ private void resetQuiet(){turnGate.releaseTyped();quietActionTurn=false;quietText.setLength(0);conversationalReply=false;inputClosed=false;inputEvidence.reset();typedTurnInput="";lastTranscriptAt=0;generationCompletedAt=-1;dialogueGeneration.reset();deferredCalls=null;discardHeldReply();}
  private long lastTranscriptAt=0;
  private volatile long lastForwardedVoiceAt=0;
  private volatile boolean utteranceActive=false;
@@ -975,16 +976,28 @@ public final class LiveVoiceService extends Service {
    }
    JSONObject call=msg.optJSONObject("toolCall");if(call!=null&&ready){if(!textOnly)turnGate.response(SystemClock.elapsedRealtime());dispatchOrDeferCalls(e,ws,call.optJSONArray("functionCalls"));}
    // Playback-only optimization. Generation complete is NOT a closed user
-   // transcript, a completed action or authority to execute.
-   if(server!=null&&server.optBoolean("generationComplete")&&!server.optBoolean("interrupted")&&!textOnly&&generationCompletedAt<0){
-    generationCompletedAt=SystemClock.elapsedRealtime();audioMetrics.generationCompleted();
-    String raw=currentUtterance();
-    boolean pending=quietActionTurn||conversationalReply||turnActionAttempted||localSendHandled||
-      call!=null||deferredCalls!=null||pendingSequence!=null||pendingAppGoal!=null||pendingFastNavigation!=null||observationReplies>0;
-    if(!server.optBoolean("turnComplete")&&V3DialogueRelease.generatedReply(true,false,typedTurnInput,transcript.toString(),currentInputReady(),
-       transcriptTruncated,LiveCommandIntent.actionLike(raw)||LiveSemanticRouting.politeActionQuestion(raw),pending,
+   // transcript, a completed action or authority to execute. Output may
+   // arrive on later messages, so check again when the missing evidence
+   // arrives. A new input or tool activity invalidates that opportunity.
+   if(!textOnly){
+    boolean interrupted=server!=null&&server.optBoolean("interrupted");
+    boolean generated=server!=null&&server.optBoolean("generationComplete")&&!interrupted;
+    boolean completed=server!=null&&server.optBoolean("turnComplete");
+    boolean newInput=server!=null&&server.optJSONObject("inputTranscription")!=null;
+    dialogueGeneration.observe(generated,newInput,call!=null||cancelledCall!=null,interrupted);
+    if(generated&&generationCompletedAt<0){
+     generationCompletedAt=SystemClock.elapsedRealtime();audioMetrics.generationCompleted();
+    }
+    // Keep this opportunity confined to the exact ordinary dialogue turn.
+    if(server!=null&&!completed&&!interrupted&&!conversationalReply&&!quietActionTurn){
+     String raw=currentUtterance();
+     boolean pending=turnActionAttempted||localSendHandled||call!=null||deferredCalls!=null||
+       pendingSequence!=null||navigationTaskPending()||observationReplies>0||replyDepth>0;
+     if(dialogueGeneration.take(currentInputReady(),transcriptTruncated,typedTurnInput,transcript.toString(),
+       LiveCommandIntent.actionLike(raw)||LiveSemanticRouting.politeActionQuestion(raw),pending,
        heldReplyText.length()>0,heldReplyBytes>0,LiveFastCommand.completionClaim(heldReplyText.toString()))){
-     audioMetrics.generationReleased();authorizeConversation();
+      audioMetrics.generationReleased();authorizeConversation();
+     }
     }
    }
    if(server!=null&&server.optBoolean("turnComplete")){

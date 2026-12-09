@@ -32,6 +32,36 @@ public final class V3DialogueReleaseTest {
   check(!V3DialogueRelease.generatedReply(true,false,"","مرحبا",true,false,false,false,false,true,false),"no transcript");
   check(!V3DialogueRelease.generatedReply(true,false,"","مرحبا",true,false,false,false,true,false,false),"no audio");
   check(!V3DialogueRelease.generatedReply(true,false,"","مرحبا",true,false,false,false,true,true,true),"unverified claim");
+  V3DialogueRelease.GenerationBoundary boundary=new V3DialogueRelease.GenerationBoundary();
+  check(!boundary.take(true,false,"","مرحبا",false,false,true,true,false),"no generation boundary");
+  boundary.observe(true,true,false,false);
+  check(!boundary.take(true,false,"","مرحبا",false,false,true,false,false),"generation arrived before audio");
+  boundary.observe(false,false,false,false);
+  check(boundary.take(true,false,"","مرحبا",false,false,true,true,false),"late PCM releases same ordinary dialogue");
+  check(!boundary.take(true,false,"","مرحبا",false,false,true,true,false),"generation releases only once");
+  boundary.reset();
+  boundary.observe(true,false,false,false);
+  check(!boundary.take(true,false,"","كيفك",false,false,false,true,false),"generation arrived before transcript");
+  boundary.observe(false,false,false,false);
+  check(boundary.take(true,false,"","كيفك",false,false,true,true,false),"late output text releases dialogue");
+  boundary.reset();boundary.observe(true,false,false,false);
+  boundary.observe(false,true,false,false);
+  check(!boundary.take(true,false,"","موضوع جديد",false,false,true,true,false),"new input cannot borrow prior generation");
+  boundary.reset();boundary.observe(true,false,false,false);
+  boundary.observe(false,false,true,false);
+  check(!boundary.take(true,false,"","مرحبا",false,false,true,true,false),"tool activity invalidates generation release");
+  boundary.reset();boundary.observe(false,false,true,false);boundary.observe(true,false,false,false);
+  check(!boundary.take(true,false,"","مرحبا",false,false,true,true,false),"tool activity before generation remains invalid");
+  boundary.reset();boundary.observe(true,false,false,false);boundary.observe(false,false,false,true);
+  check(!boundary.take(true,false,"","مرحبا",false,false,true,true,false),"interrupted generation cannot release");
+  boundary.reset();boundary.observe(true,false,false,false);
+  check(!boundary.take(true,false,"","افتح التطبيق",true,false,true,true,false),"action held");
+  check(!boundary.take(true,false,"","مرحبا",false,true,true,true,false),"pending action held");
+  check(!boundary.take(true,true,"","مرحبا",false,false,true,true,false),"truncated input held");
+  check(!boundary.take(true,false,"مرحبا","مرحبا",false,false,true,true,false),"mixed source held");
+  check(!boundary.take(true,false,"","مرحبا",false,false,true,true,true),"unverified completion held");
+  boundary.reset();
+  check(!boundary.take(true,false,"","مرحبا",false,false,true,true,false),"new turn must see own generation boundary");
   System.out.println("V3DialogueReleaseTest passed");
  }
 }
