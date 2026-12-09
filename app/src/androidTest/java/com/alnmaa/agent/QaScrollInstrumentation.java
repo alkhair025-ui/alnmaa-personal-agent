@@ -95,7 +95,15 @@ public final class QaScrollInstrumentation extends Instrumentation {
    testNavigation();
    testNestedTabLabel();
    testNamedConversationRow();
-   testOffscreenConversation();
+   for (int trial = 1; trial <= 4; trial++) {
+    boolean inspectBeforeClick = trial % 2 == 0;
+    try {
+     testOffscreenConversation(inspectBeforeClick);
+    } catch (AssertionError failure) {
+     throw new AssertionError("offscreen trial " + trial + ", extra scan=" + inspectBeforeClick, failure);
+    }
+   }
+   result.putInt("offscreen_conversation_trials_passed", 4);
    testDraft();
    testDraftAfterScreenChange();
    testReconnectPayload();
@@ -170,7 +178,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
  private int clicks(){
   int[] value={-1};runOnMainSync(()->value[0]=fixture.navigationClicks);return value[0];
  }
- private void testOffscreenConversation() throws java.util.concurrent.TimeoutException {
+ private void testOffscreenConversation(boolean inspectBeforeClick) throws java.util.concurrent.TimeoutException {
   mode("hiddenConversation");
   String title = "فريق العمل";
   require(targets(title).matches.isEmpty(), "requested row must start off screen");
@@ -187,13 +195,15 @@ public final class QaScrollInstrumentation extends Instrumentation {
   LiveScreenEvidence before;
   try {
    before = LiveScreenEvidence.capture(tree, title);
-   LiveVisibleTargets.Result observed = LiveVisibleTargets.findExact(tree, pkg, title, false);
-   require(!observed.incomplete, "offscreen row: final title scan incomplete");
-   LiveVisibleTargets.Target current = observed.unique();
-   require(current != null, "offscreen row: final title matches=" + observed.matches.size());
-   require(row.same(current), "offscreen row changed before dispatch: sameWindow="
-           + (row.window == current.window) + ", samePath=" + java.util.Arrays.equals(row.path, current.path)
-           + ", sameBounds=" + row.bounds.equals(current.bounds));
+   if (inspectBeforeClick) {
+    LiveVisibleTargets.Result observed = LiveVisibleTargets.findExact(tree, pkg, title, false);
+    require(!observed.incomplete, "offscreen row: final title scan incomplete");
+    LiveVisibleTargets.Target current = observed.unique();
+    require(current != null, "offscreen row: final title matches=" + observed.matches.size());
+    require(row.same(current), "offscreen row changed before dispatch: sameWindow="
+            + (row.window == current.window) + ", samePath=" + java.util.Arrays.equals(row.path, current.path)
+            + ", sameBounds=" + row.bounds.equals(current.bounds));
+   }
    boolean[] gateReached = {false};
    boolean clicked = LiveVisibleTargets.clickV4Navigation(tree, pkg, title, row, fresh -> {
     gateReached[0] = true;
