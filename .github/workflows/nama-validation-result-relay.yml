@@ -1,0 +1,27 @@
+name: Relay NAMA validation result
+on:
+  workflow_run:
+    workflows: ["V3 independent validation"]
+    types: [completed]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  relay:
+    if: github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send completed attempt to supervisor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=all -f base=main -f "head=$GITHUB_REPOSITORY_OWNER:ci/nama-validation-result-relay" \
+            --jq 'map(select(.merged_at != null)) | first.number // empty')
+          test -n "$pr"
+          message=$(jq -er '.workflow_run | "NAMA validation result | run=\(.id) | attempt=\(.run_attempt) | commit=\(.head_sha) | result=\(.conclusion)"' "$GITHUB_EVENT_PATH")
+          gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" -f body="$message" --silent
