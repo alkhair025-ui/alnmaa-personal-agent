@@ -31,16 +31,28 @@ public final class QaScrollInstrumentation extends Instrumentation {
    dispatch(first.unique(),"down");
    waitValue(()->fixture.nativeList.getFirstVisiblePosition(),true,"native list did not move");
    mode("nested");
-   ScreenLabService.ScrollScan nested=scan("down");
+   V4RequestInput typed = V4RequestInput.capture("انزل شوي", "", true, true, false, false, false);
+   V4FastNavigation.TypedScroll scroll = V4FastNavigation.typedScroll(typed);
+   require(scroll != null && scroll.app.isEmpty() && "down".equals(scroll.direction),
+           "typed Arabic scroll must use the current screen");
+   ScreenLabService.ScrollScan nested=scan(scroll.direction);
    require(nested.complete&&nested.unique()!=null,"vertical child hidden under horizontal parent");
    require(nested.unique().androidAction==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,"vertical collection must use generic forward");
-   dispatch(nested.unique(),"down");waitValue(()->fixture.forwardList.row,true,"nested collection did not move");
+   dispatch(nested.unique(),scroll.direction);waitValue(()->fixture.forwardList.row,true,"nested collection did not move");
    // The first visible position is updated before the accessibility tree
    // necessarily publishes the new backward capability. Only reread; never
    // dispatch again to make an observation pass.
-   ScreenLabService.ScrollScan back=awaitScroll("up");
+   String followup = "اطلع شوي لفوق";
+   V4RequestInput partial = V4RequestInput.capture("", followup, false, false, false, true, true);
+   require(V4FastNavigation.parse(partial, false, true) == null,
+           "partial transcript must not start a second movement");
+   V4RequestInput finished = V4RequestInput.capture("", followup, false, true, false, true, true);
+   V4FastNavigation next = V4FastNavigation.parse(finished, true, true);
+   require(next != null && "scroll".equals(next.operation) && "up".equals(next.value)
+           && next.eligible(pkg), "final transcript must resolve to an upward scroll");
+   ScreenLabService.ScrollScan back=awaitScroll(next.value);
    require(back.complete&&back.unique()!=null,"backward collection action missing");
-   dispatch(back.unique(),"up");waitValue(()->fixture.forwardList.row,false,"nested collection did not return");
+   dispatch(back.unique(),next.value);waitValue(()->fixture.forwardList.row,false,"nested collection did not return");
    mode("ambiguous");
    ScreenLabService.ScrollScan ambiguous=scan("down");
    require(ambiguous.complete&&ambiguous.unique()==null&&ambiguous.matches.size()==2,"multiple vertical lists must be rejected");
