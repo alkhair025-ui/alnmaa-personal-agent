@@ -138,6 +138,19 @@ public final class QaScrollInstrumentation extends Instrumentation {
    waitForIdleSync();SystemClock.sleep(400);
    require("draft_field_changed".equals(write(old,"Third",true,calls))&&calls[0]==2&&"Manual edit".equals(editorText()),"stale writer must preserve manual changes");
   }
+  runOnMainSync(() -> fixture.editor.setText(""));
+  String greeting = "مرحبا محمود";
+  String followup = "منلتقي بكرا";
+  try (LiveDraftInput.Selection empty = awaitDraft("")) {
+   require("draft_appended_verified_not_sent".equals(write(empty, greeting, true, calls)),
+           "first Arabic draft write failed");
+  }
+  try (LiveDraftInput.Selection resumed = awaitDraft(greeting)) {
+   require("draft_appended_verified_not_sent".equals(write(resumed, followup, true, calls)),
+           "second Arabic draft write failed");
+   require((greeting + " " + followup).equals(editorText()),
+           "second Arabic turn must preserve the first in the visible editor");
+  }
   mode("password");
   try(LiveDraftInput.Selection protectedField=draftSelection()){
    require(protectedField.node==null,"protected editor must not be selected");
