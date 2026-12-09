@@ -888,12 +888,18 @@ public final class LiveVoiceService extends Service {
      if(!t.isEmpty()){inputTranscriptions++;if(!t.trim().isEmpty()){staleTools.freshInput();lastTranscriptAt=SystemClock.elapsedRealtime();}}
      String previous=transcript.toString(),delta=t;
      if(in.optBoolean("finished")&&previous.length()>=12&&t.length()>=previous.length()&&t.startsWith(previous))delta=t.substring(previous.length());
+     // Preserve the displayed transcript, but a new non-duplicate fragment
+     // after an explicitly closed spoken input is not authority for this turn.
+     if(inputClosed&&typedTurnInput.isEmpty()&&!delta.trim().isEmpty()){
+      inputEvidence.lateText();audioMetrics.lateInput();
+     }
      // Transcription fragments are not new action authority or cancellation.
      // Keep the existing goal alive while ordinary speech is recognized.
      if(transcript.length()+delta.length()<=1200){transcript.append(delta);lastUserText=transcript.toString();if(!delta.isEmpty())conversation.append(true,delta);}else transcriptTruncated=true;
       // Partial text must not silence a normal conversation.
       boolean finalInput=in.optBoolean("finished");if(finalInput)inputClosed=true;
       inputEvidence.observe(t,in.has("finished"),finalInput);
+      audioMetrics.inputMarker(in.has("finished"),finalInput);
      qaTrace.transcript(SystemClock.elapsedRealtime(),!t.isEmpty(),finalInput);
      if(finalInput&&typedTurnInput.isEmpty()&&bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
      if(finalInput&&!transcriptTruncated&&!localSendHandled&&!turnActionAttempted){
@@ -941,6 +947,20 @@ public final class LiveVoiceService extends Service {
      completedTurns++;
      if(textOnly){textAwaiting=false;publish("متصل — محادثة كتابية");}
      if(typedTurnInput.isEmpty()&&bargeIn.permitsVoiceAction()&&stopPhrase(transcript.toString())){end("تم الإيقاف بالصوت.",false);return;}
+     // A completed provider turn sometimes has no inputTranscription.finished.
+     // Recover only a previously unhandled, exact read/navigation request,
+     // with no pending or same-message model tool and a quiet/stable interval.
+     if(!inputClosed&&!textOnly&&!speakerAecRequested&&!quietActionTurn&&!turnActionAttempted&&!localSendHandled&&
+        pendingSequence==null&&!navigationTaskPending()&&deferredCalls==null&&observationReplies==0&&msg.optJSONObject("toolCall")==null&&
+        inputEvidence.completedNavigation(true,server.optBoolean("interrupted"),bargeIn.permitsVoiceAction(),
+          !typedTurnInput.isEmpty(),transcriptTruncated,transcript.toString(),SystemClock.elapsedRealtime(),lastTranscriptAt,lastForwardedVoiceAt)){
+      V4RequestInput request=currentRequestInput();
+      V4FastNavigation navigation=V4FastNavigation.parse(request,true,true);
+      if(navigation!=null&&request.source==V4RequestInput.Source.VOICE&&tryFastNavigation(request,navigation,false)){
+       audioMetrics.completedNavigation();
+       if(archive!=null)archive.record("voice_completed_navigation","provider turn completed without final transcription marker");
+      }
+     }
       if(!localSendHandled&&!transcriptTruncated&&!turnActionAttempted&&typedTurnInput.isEmpty()&&currentInputReady()&&transcript.length()>0&&isLocalCandidate(transcript.toString())){
        quietAction();
        if(applyDraftCommand(transcript.toString(),false)){localSendHandled=true;turnActionAttempted=true;}
@@ -984,7 +1004,7 @@ public final class LiveVoiceService extends Service {
  private boolean conversationalQuestion(String raw){return !V3SpokenChat.visibleQuestion(raw).isEmpty()||(LiveFastCommand.informative(raw)&&!LiveSemanticRouting.politeActionQuestion(raw));}
  private V4RequestInput currentRequestInput(){
   String spoken=transcript.toString();
-  return V4RequestInput.capture(typedTurnInput,spoken,textOnly,inputClosed,transcriptTruncated,
+  return V4RequestInput.capture(typedTurnInput,spoken,textOnly,inputClosed,transcriptTruncated||inputEvidence.conflicted(),
     inputEvidence.ready(false,transcriptTruncated,spoken),bargeIn.permitsVoiceAction());
  }
  private boolean currentInputReady(){return currentRequestInput().ready();}
