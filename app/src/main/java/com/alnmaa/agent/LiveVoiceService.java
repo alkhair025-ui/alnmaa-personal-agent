@@ -843,6 +843,10 @@ public final class LiveVoiceService extends Service {
     new JSONObject().put("type","OBJECT").put("properties",new JSONObject().put(field,new JSONObject().put("type","STRING")))
      .put("required",new JSONArray().put(field)));
  }
+ private boolean sendHistoricalContext(WebSocket ws,V3HistoryContext history)throws JSONException{
+  String payload = historicalContextPayload(history);
+  return ws == socket && ws.send(payload);
+ }
  static String historicalContextPayload(V3HistoryContext history)throws JSONException{
   JSONArray data=new JSONArray();
   for(LiveConversation.Message m:history.messages)data.put(new JSONObject().put("role",m.user?"user":"assistant").put("text",m.text));
@@ -850,10 +854,6 @@ public final class LiveVoiceService extends Service {
   JSONArray turns=new JSONArray().put(new JSONObject().put("role","user").put("parts",new JSONArray().put(new JSONObject().put("text",past))))
     .put(new JSONObject().put("role","model").put("parts",new JSONArray().put(new JSONObject().put("text","Historical context noted. No action requested or executed."))));
   return new JSONObject().put("clientContent",new JSONObject().put("turns",turns).put("turnComplete",false)).toString();
- }
- private boolean sendHistoricalContext(WebSocket ws,V3HistoryContext history)throws JSONException{
-  String payload = historicalContextPayload(history);
-  return ws == socket && ws.send(payload);
  }
  private void message(int e,WebSocket ws,String text){
   if(!current(e)||ws!=socket)return;
