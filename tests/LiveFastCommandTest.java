@@ -9,6 +9,10 @@ public final class LiveFastCommandTest {
   parse("فوت على محادثة أحمد",LiveFastCommand.Kind.CHAT,"أحمد");
   parse("ادخل على دردشة محمد",LiveFastCommand.Kind.CHAT,"محمد");
   parse("اكتبلي مرحبا، شلونك؟",LiveFastCommand.Kind.WRITE,"مرحبا، شلونك؟");
+  parse("كمل عليها بكرا",LiveFastCommand.Kind.APPEND,"بكرا");
+  parse("كمّل عليها: بكرا بعد الظهر",LiveFastCommand.Kind.APPEND,"بكرا بعد الظهر");
+  parse("كمل: عليها ملاحظات",LiveFastCommand.Kind.APPEND,"عليها ملاحظات");
+  check(LiveFastCommand.parse("كمل عليها")==null);
   parse("ضيف عليها يعطيك العافية",LiveFastCommand.Kind.APPEND,"يعطيك العافية");
   parse("اضغط على زر المرفقات",LiveFastCommand.Kind.ATTACH_OPEN,"");
   parse("اختار المعرض",LiveFastCommand.Kind.ATTACH_KIND,"image");
