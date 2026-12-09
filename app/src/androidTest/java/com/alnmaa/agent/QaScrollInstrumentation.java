@@ -19,7 +19,7 @@ import java.util.function.IntSupplier;
 public final class QaScrollInstrumentation extends Instrumentation {
  private UiAutomation ui;
  private QaScrollFixtureActivity fixture;
- private String pkg;
+ private String pkg,expectedPane;
  @Override public void onCreate(Bundle arguments){super.onCreate(arguments);start();}
  private static void require(boolean value,String reason){if(!value)throw new AssertionError(reason);}
  @Override public void onStart(){
@@ -41,7 +41,9 @@ public final class QaScrollInstrumentation extends Instrumentation {
            "typed Arabic scroll must use the current screen");
    ScreenLabService.ScrollScan nested=scan(scroll.direction);
    require(nested.complete&&nested.unique()!=null,"vertical child hidden under horizontal parent");
-   require(nested.unique().androidAction==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,"vertical collection must use generic forward");
+   require(nested.unique().androidAction==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+           "vertical collection must use generic forward; observed class="+nested.unique().element.cls+
+           ", action="+nested.unique().androidAction);
    dispatch(nested.unique(),scroll.direction);waitValue(()->fixture.forwardList.row,true,"nested collection did not move");
    long typedToRowMs = SystemClock.elapsedRealtime() - typedStart;
    // The first visible position is updated before the accessibility tree
@@ -542,14 +544,36 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(protectedField.node==null,"protected editor must not be selected");
   }
  }
- private void mode(String mode){runOnMainSync(()->fixture.showMode(mode));waitForIdleSync();SystemClock.sleep(400);}
+ private void mode(String mode){
+  runOnMainSync(()->{fixture.showMode(mode);expectedPane=fixture.fixturePaneTitle;});
+  waitForIdleSync();SystemClock.sleep(400);
+  // Synchronize only on the independent fixture generation, not the
+  // desired target, action, number of matches or assertion outcome.
+  AccessibilityNodeInfo r=root();r.recycle();
+ }
+ private boolean fixtureGenerationVisible(AccessibilityNodeInfo node,int depth,int[] visited){
+  if(node==null||depth>16||++visited[0]>500)return false;
+  if(!pkg.contentEquals(String.valueOf(node.getPackageName()))||!node.isVisibleToUser())return false;
+  CharSequence pane=node.getPaneTitle();
+  if(pane!=null&&expectedPane.contentEquals(pane))return true;
+  for(int i=0;i<node.getChildCount();i++){
+   AccessibilityNodeInfo child=node.getChild(i);
+   if(child!=null)try{if(fixtureGenerationVisible(child,depth+1,visited))return true;}
+   finally{child.recycle();}
+  }
+  return false;
+ }
  private AccessibilityNodeInfo root(){
   for(int i=0;i<30;i++){
    AccessibilityNodeInfo r=ui.getRootInActiveWindow();
-   if(r!=null){if(pkg.contentEquals(String.valueOf(r.getPackageName())))return r;r.recycle();}
+   if(r!=null){
+    if(pkg.contentEquals(String.valueOf(r.getPackageName()))&&expectedPane!=null&&
+       fixtureGenerationVisible(r,0,new int[]{0}))return r;
+    r.recycle();
+   }
    SystemClock.sleep(100);
   }
-  throw new AssertionError("fixture not foreground");
+  throw new AssertionError("fresh fixture generation not observed: "+expectedPane);
  }
  private ScreenLabService.ScrollScan scan(String direction){
   AccessibilityNodeInfo r=root();try{return ScreenLabService.scrollScan(r,pkg,direction);}finally{r.recycle();}

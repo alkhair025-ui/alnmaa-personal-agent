@@ -22,11 +22,19 @@ public final class QaScrollFixtureActivity extends Activity {
  ForwardList forwardList;
  EditText editor;
  int navigationClicks;
+ private int modeGeneration;
+ String fixturePaneTitle;
  @Override public void onCreate(Bundle b){super.onCreate(b);showMode("native");}
  void showMode(String mode){
   nativeList=null;forwardList=null;editor=null;navigationClicks=0;
   FrameLayout root=new FrameLayout(this);
   root.setBackgroundColor(Color.WHITE);
+  // Independent identity for the newly installed fixture tree. Do not put
+  // the expected scroll capability or result in the marker. Pane titles
+  // are separate from visible labels and headings used by the adapters.
+  fixturePaneTitle="NAMA QA fixture generation "+(++modeGeneration);
+  root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+  root.setAccessibilityPaneTitle(fixturePaneTitle);
   if("native".equals(mode)){
    nativeList=new ListView(this);
    ArrayList<String> rows=new ArrayList<>();
