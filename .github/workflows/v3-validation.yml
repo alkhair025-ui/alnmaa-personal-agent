@@ -59,6 +59,8 @@ jobs:
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4AppGoalTaskTest
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4FastNavigationTest
           java -cp /tmp/v4-contracts com.alnmaa.agent.V4ContextEvidenceTest
+          javac -encoding UTF-8 -cp /tmp/v4-contracts:/tmp/v3-contracts -d /tmp/v4-contracts app/src/main/java/com/alnmaa/agent/LiveNavigationPolicy.java app/src/main/java/com/alnmaa/agent/V4PlanBridge.java tests/V4PlanBridgeTest.java
+          java -cp /tmp/v4-contracts:/tmp/v3-contracts com.alnmaa.agent.V4PlanBridgeTest
           javac -encoding UTF-8 -d /tmp/v4-contracts app/src/main/java/com/alnmaa/agent/LiveActionHistory.java tests/LiveActionHistoryTest.java
           java -cp /tmp/v4-contracts com.alnmaa.agent.LiveActionHistoryTest
       - name: Test existing AI plan validation

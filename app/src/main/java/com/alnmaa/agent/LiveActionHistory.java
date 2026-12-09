@@ -153,6 +153,7 @@ final class LiveActionHistory {
   if(result.equals("tab_click_requested_not_verified"))return "طُلب فتح التبويب؛ النتيجة غير مؤكدة";
   if(result.equals("tab_not_visible")||result.equals("tab_result_unverified"))return "تعذر التحقق من التبويب المطلوب";
   if(result.equals("home_requested_not_verified"))return "طُلب الخروج إلى الشاشة الرئيسية";
+  if(result.equals("home_scope_requires_app_navigation"))return "المطلوب صفحة داخل التطبيق؛ لم يتم الخروج إلى شاشة الهاتف";
   if(result.equals("explicit_command_required"))return "الأمر المسموع غير واضح؛ لم يُنفذ";
   if(result.equals("delete_message_pending"))return "جارٍ تحديد الرسالة المطلوبة";
   if(result.equals("delete_local_requested_not_verified"))return "طُلب حذف الرسالة لديّ؛ النتيجة غير مؤكدة";

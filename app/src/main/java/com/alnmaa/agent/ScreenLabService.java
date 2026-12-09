@@ -1303,11 +1303,16 @@ public class ScreenLabService extends AccessibilityService {
   if(attempt<9){h.postDelayed(()->finishAttachmentSelection(operation,scope,callId,name,header,attempt+1),180);return;}
   clearAttachment();LiveVoiceService.reportNavigationReview(scope,callId,"attachment_preview_unverified");
  }
- String openCurrentTelegramSaved(String scope,String id){
+ String openCurrentTelegramSaved(String scope,String id){return openCurrentTelegramSaved(scope,id,null);}
+ String openCurrentTelegramSaved(String scope,String id,String expectedPkg){
   String prep=prepareForeground(scope);
   if(!prep.isEmpty())return prep;
-  if(!LiveVisibleTargets.telegram(target))return "telegram_not_foreground";
-  return liveNavigate("open","Saved Messages",scope,id);
+  if(!LiveVisibleTargets.telegram(target)||(expectedPkg!=null&&!expectedPkg.equals(target)))return "telegram_not_foreground";
+  return liveNavigate("open","Saved Messages",scope,id,expectedPkg);
+ }
+ String bridgeBack(String scope,String id,String expectedPkg){
+  if(expectedPkg==null||expectedPkg.isEmpty()||isWhatsApp(expectedPkg))return "navigation_control_changed";
+  return liveNavigate("back","",scope,id,expectedPkg);
  }
  LiveScreenEvidence observeLayout(String scope,String expected){
   if(scope==null||scope.isEmpty()||!scope.equals(LiveVoiceService.navigationSessionId()))return null;
