@@ -51,8 +51,25 @@ public final class QaScrollInstrumentation extends Instrumentation {
    V4RequestInput partial = V4RequestInput.capture("", followup, false, false, false, true, true);
    require(V4FastNavigation.parse(partial, false, true) == null,
            "partial transcript must not start a second movement");
+   // Replay a synthetic headset interruption. An overlapping transcript must
+   // remain ineligible even when the model marks its text as final.
+   V3BargeIn interruption = new V3BargeIn();
+   interruption.start(true);
+   require(interruption.captureDecision(true, true, false, false, 5, 5)
+           == V3BargeIn.Capture.OVERLAP, "fixture did not enter headset overlap");
+   interruption.overlappingCapture();
+   interruption.serverInterrupted();
+   interruption.completed(true, true);
+   interruption.completed(false, false);
+   V4RequestInput stale = V4RequestInput.capture("", followup, false, true, false, true,
+           interruption.permitsVoiceAction());
+   require(V4FastNavigation.parse(stale, true, true) == null,
+           "interrupted transcript produced an executable navigation");
+   // A separate clean conversational turn has now completed with new input.
+   interruption.completed(false, true);
    long transcriptStart = SystemClock.elapsedRealtime();
-   V4RequestInput finished = V4RequestInput.capture("", followup, false, true, false, true, true);
+   V4RequestInput finished = V4RequestInput.capture("", followup, false, true, false, true,
+           interruption.permitsVoiceAction());
    V4FastNavigation next = V4FastNavigation.parse(finished, true, true);
    require(next != null && "scroll".equals(next.operation) && "up".equals(next.value)
            && next.eligible(pkg), "final transcript must resolve to an upward scroll");
