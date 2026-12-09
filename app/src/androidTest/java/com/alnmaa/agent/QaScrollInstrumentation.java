@@ -49,6 +49,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(horizontal.complete&&horizontal.matches.isEmpty(),"horizontal collection must not be selected");
    testNavigation();
    testDraft();
+   testDraftAfterScreenChange();
    result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
@@ -123,6 +124,24 @@ public final class QaScrollInstrumentation extends Instrumentation {
  }
  private String editorText(){
   String[] value={""};runOnMainSync(()->value[0]=fixture.editor.getText().toString());return value[0];
+ }
+ private void testDraftAfterScreenChange(){
+  mode("editor");
+  int[] gateCalls = {0};
+  try (LiveDraftInput.Selection previous = awaitDraft("First")) {
+   mode("navigation");
+   mode("editor");
+   try (LiveDraftInput.Selection current = awaitDraft("First")) {
+    require("draft_field_changed".equals(write(previous, "قديم", true, gateCalls)),
+            "selection from the previous screen remained writable");
+    require(gateCalls[0] == 0 && "First".equals(editorText()),
+            "stale follow-up reached the replacement editor");
+    require("draft_appended_verified_not_sent".equals(write(current, "جديد", true, gateCalls)),
+            "fresh selection on the returned screen was not writable");
+    require(gateCalls[0] == 1 && "First جديد".equals(editorText()),
+            "fresh follow-up did not appear exactly once");
+   }
+  }
  }
  private void testDraft(){
   mode("editor");
