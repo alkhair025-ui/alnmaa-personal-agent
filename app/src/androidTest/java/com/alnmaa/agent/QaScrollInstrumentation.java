@@ -142,7 +142,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
   String greeting = "مرحبا محمود";
   String followup = "منلتقي بكرا";
   try (LiveDraftInput.Selection empty = awaitDraft("")) {
-   require("draft_appended_verified_not_sent".equals(write(empty, greeting, true, calls)),
+   require("draft_text_verified_not_sent".equals(write(empty, greeting, true, calls)),
            "first Arabic draft write failed");
   }
   try (LiveDraftInput.Selection resumed = awaitDraft(greeting)) {
