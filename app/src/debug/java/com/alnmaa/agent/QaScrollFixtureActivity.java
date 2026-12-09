@@ -55,6 +55,19 @@ public final class QaScrollFixtureActivity extends Activity {
     duplicate.setOnClickListener(v->navigationClicks++);
     column.addView(duplicate,new LinearLayout.LayoutParams(-1,-2));
    }
+   LinearLayout appointments = new LinearLayout(this);
+   TextView caption = new TextView(this);
+   caption.setText("المواعيد");
+   appointments.addView(caption);
+   appointments.setOnClickListener(v -> {
+    navigationClicks++;
+    column.removeAllViews();
+    TextView heading = new TextView(this);
+    heading.setText("المواعيد");
+    heading.setAccessibilityHeading(true);
+    column.addView(heading);
+   });
+   column.addView(appointments, new LinearLayout.LayoutParams(-1, -2));
    Button restricted=new Button(this);restricted.setText("Delete");
    restricted.setOnClickListener(v->navigationClicks++);
    column.addView(restricted,new LinearLayout.LayoutParams(-1,-2));

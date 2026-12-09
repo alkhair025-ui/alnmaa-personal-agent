@@ -93,6 +93,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    ScreenLabService.ScrollScan horizontal=scan("down");
    require(horizontal.complete&&horizontal.matches.isEmpty(),"horizontal collection must not be selected");
    testNavigation();
+   testNestedTabLabel();
    testDraft();
    testDraftAfterScreenChange();
    testReconnectPayload();
@@ -166,6 +167,32 @@ public final class QaScrollInstrumentation extends Instrumentation {
  }
  private int clicks(){
   int[] value={-1};runOnMainSync(()->value[0]=fixture.navigationClicks);return value[0];
+ }
+ private void testNestedTabLabel(){
+  mode("navigation");
+  String label = LiveDirectNavigation.clickLabel("اكبس على المواعيد");
+  require("المواعيد".equals(label), "Arabic tab command lost its target label");
+  LiveVisibleTargets.Target tab = targets(label).unique();
+  require(tab != null, "nested Arabic tab label did not resolve to one clickable container");
+  AccessibilityNodeInfo tree = root();
+  LiveScreenEvidence before;
+  try {
+   before = LiveScreenEvidence.capture(tree, label);
+   require(LiveVisibleTargets.clickV4Navigation(tree, pkg, label, tab, fresh -> true),
+           "fresh tab container did not receive the click");
+  } finally { tree.recycle(); }
+  waitValue(() -> fixture.navigationClicks, true, "tab did not respond");
+  for (int i = 0; i < 30; i++) {
+   AccessibilityNodeInfo after = root();
+   try {
+    if (LiveScreenEvidence.newlyVisibleHeading(before, LiveScreenEvidence.capture(after, label))) {
+     require(clicks() == 1, "tab was clicked more than once");
+     return;
+    }
+   } finally { after.recycle(); }
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("Arabic destination heading did not appear");
  }
  private void testNavigation(){
   mode("navigation");
