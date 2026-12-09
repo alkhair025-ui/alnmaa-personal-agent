@@ -42,6 +42,12 @@ public final class QaScrollFixtureActivity extends Activity {
     TextView heading=new TextView(this);heading.setText("Library");heading.setTextSize(24);
     heading.setAccessibilityHeading(true);
     column.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+    editor = new EditText(this);
+    editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+    editor.setShowSoftInputOnFocus(false);
+    editor.setText("موعدنا");
+    column.addView(editor, new LinearLayout.LayoutParams(-1, -2));
+    editor.requestFocus();
    });
    column.addView(library,new LinearLayout.LayoutParams(-1,-2));
    if("duplicate".equals(mode)){

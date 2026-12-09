@@ -167,7 +167,11 @@ public final class QaScrollInstrumentation extends Instrumentation {
   int[] calls={0};
   require(!navigationClick(original,true,calls)&&calls[0]==0&&clicks()==0,"stale or ambiguous target reached dispatch");
   mode("navigation");
-  LiveVisibleTargets.Target current=targets("Library").unique();
+  V4RequestInput open = V4RequestInput.capture("اكبس على Library", "", true, true, false, false, false);
+  require(open.ready(), "typed navigation request unavailable");
+  String label = LiveDirectNavigation.clickLabel(open.text);
+  require("Library".equals(label), "typed command did not name the destination");
+  LiveVisibleTargets.Target current=targets(label).unique();
   require(current!=null,"fresh exact target unavailable");
   LiveScreenEvidence before=heading();
   require(before!=null&&!LiveScreenEvidence.newlyVisibleHeading(before,before),"initial heading evidence invalid");
@@ -181,6 +185,12 @@ public final class QaScrollInstrumentation extends Instrumentation {
    if(!verified)SystemClock.sleep(100);
   }
   require(verified,"requested page heading not observed");
+  try (LiveDraftInput.Selection destination = awaitDraft("موعدنا")) {
+   require("draft_appended_verified_not_sent".equals(write(destination, "بكرا", true, calls)),
+           "follow-up write on the verified destination failed");
+   require("موعدنا بكرا".equals(editorText()) && clicks() == 1 && calls[0] == 3,
+           "follow-up changed the destination or lost its existing draft");
+  }
  }
  private LiveDraftInput.Selection draftSelection(){
   AccessibilityNodeInfo r=root();
