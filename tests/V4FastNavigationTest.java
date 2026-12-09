@@ -32,6 +32,17 @@ public final class V4FastNavigationTest {
   check(V4FastNavigation.parse(V4RequestInput.capture("ارجع","ارجع",false,true,false,true,true),true,true)==null,"mixed source refused");
   check(V4FastNavigation.parse(V4RequestInput.capture("","ارجع",false,true,true,true,true),true,true)==null,"truncated voice refused");
   check(V4FastNavigation.parse(V4RequestInput.capture("","ارجع",false,true,false,true,false),true,true)==null,"voice action quarantine respected");
+  V4FastNavigation.TypedScroll local=V4FastNavigation.typedScroll(V4RequestInput.capture("افتح تلغرام ومرر لتحت","",true,true,false,false,false));
+  check(local!=null&&local.app.equals("تلغرام")&&local.direction.equals("down"),"typed explicit app and one scroll");
+  local=V4FastNavigation.typedScroll(V4RequestInput.capture("افتح واتساب للأعمال وبعدين مرر الشاشة لفوق","",true,true,false,false,false));
+  check(local!=null&&local.app.equals("واتساب للاعمال")&&local.direction.equals("up"),"typed explicit variant and direction");
+  local=V4FastNavigation.typedScroll(V4RequestInput.capture("مرر الشاشة لتحت","",true,true,false,false,false));
+  check(local!=null&&local.app.isEmpty()&&local.direction.equals("down"),"foreground-only scroll");
+  for(String raw:new String[]{"لا تمرر لتحت","هل تمرر لتحت؟","اكتب مرر لتحت","افتح تلغرام ومرر لتحت وبعدين ابعت رسالة","افتح تلغرام ومرر لتحت ومرر لفوق","افتح تلغرام ومرر لآخر المحادثات","افتح تلغرام","اضغط إرسال"})
+   check(V4FastNavigation.typedScroll(V4RequestInput.capture(raw,"",true,true,false,false,false))==null,"no extra or ambiguous action: "+raw);
+  check(V4FastNavigation.typedScroll(V4RequestInput.capture("","مرر لتحت",false,true,false,true,true))==null,"no typed scope from voice");
+  check(V4FastNavigation.typedScroll(V4RequestInput.capture("مرر لتحت","مرر لتحت",false,true,false,true,true))==null,"no mixed input");
+  check(V4FastNavigation.typedScroll(V4RequestInput.capture("مرر لتحت","",true,false,false,false,false))==null,"no unfinished typed input");
   System.out.println("V4FastNavigationTest passed");
  }
 }

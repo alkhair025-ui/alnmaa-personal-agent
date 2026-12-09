@@ -86,6 +86,7 @@ final class LiveActionHistory {
   if(name.equals("clinic_login"))return "دخول عيادتي";
   switch(name){
    case "open_app":return "فتح تطبيق";
+   case "v4_typed_scroll":return "تمرير الشاشة";
    case "run_ordered_steps":return "مهمة متعددة الخطوات";
    case "run_whatsapp_steps":return "مهمة واتساب متسلسلة";
     case "submit_phone_task_v3":return "مهمة Gemini";
@@ -183,6 +184,7 @@ final class LiveActionHistory {
   if(result.equals("visible_target_not_permitted"))return "هذا الإجراء غير مسموح في التنقّل";
   if(result.equals("visible_target_cancelled"))return "ألغى المستخدم فتح العنصر";
   if(result.equals("visible_target_review_expired"))return "انتهت مهلة تأكيد فتح العنصر";
+  if(result.equals("typed_scroll_explicit_app_required"))return "حدد التطبيق: مثلاً افتح تلغرام ومرر لتحت";
   if(result.equals("navigation_scope_required")||result.equals("live_session_unavailable"))return "ابدأ جلسة Live نشطة";
   if(result.equals("global_navigation_disabled"))return "فعّل التنقّل العام مرة واحدة من الإعدادات";
   if(result.equals("accessibility_service_required"))return "فعّل خدمة Alnmaa Screen Lab في إمكانية الوصول";

@@ -19,7 +19,7 @@ public class ScreenLabService extends AccessibilityService {
  private String directSessionId="";
  void revokeDirectNavigation(){if(directNavigation)stopSession();}
  private boolean directAllowed(String liveId){
-  return directNavigation&&LiveControlPreferences.allowed(this,target)&&!directSessionId.isEmpty()&&directSessionId.equals(liveId)&&liveId.equals(LiveVoiceService.navigationSessionId())&&session();
+  return directNavigation&&LiveControlPreferences.allowed(this,target)&&!directSessionId.isEmpty()&&directSessionId.equals(liveId)&&(liveId.equals(LiveVoiceService.navigationSessionId())||LiveVoiceService.permitsTypedScroll(liveId,target))&&session();
  }
  private static final long DIRECT_SCOPE_MS=60000L;
  private boolean voicePending=false, planVoice=false, planBusy=false;
@@ -50,13 +50,17 @@ public class ScreenLabService extends AccessibilityService {
  @Override public void onDestroy(){stopSession();if(active==this)active=null;super.onDestroy();}
  boolean begin(String pkg,String label){return begin(pkg,label,false);}
  boolean begin(String pkg,String label,boolean direct){
+  return begin(pkg,label,direct,direct?LiveVoiceService.navigationSessionId():"");
+ }
+ private boolean begin(String pkg,String label,boolean direct,String scope){
   stopSession();if(!allowed(pkg,getPackageName()))return false;
   target=pkg;
   new java.security.SecureRandom().nextBytes(indexedDraftKey);
   // Direct navigation is local, bound to the foreground application and a revocable global opt-in.
   if(direct&&!LiveControlPreferences.allowed(this,pkg)){stopSession();return false;}
-  directSessionId=direct?LiveVoiceService.navigationSessionId():"";
-  if(direct&&directSessionId.isEmpty()){stopSession();return false;}
+  directSessionId=direct?scope:"";
+  if(direct&&(directSessionId.isEmpty()||
+     (!directSessionId.equals(LiveVoiceService.navigationSessionId())&&!LiveVoiceService.permitsTypedScroll(directSessionId,pkg)))){stopSession();return false;}
   directNavigation=direct;
   long duration=direct?DIRECT_SCOPE_MS:120000L;
   until=SystemClock.elapsedRealtime()+duration;
@@ -1604,6 +1608,20 @@ public class ScreenLabService extends AccessibilityService {
    }
    return "navigation_operation_unsupported";
   }finally{r.recycle();}
+ }
+ /** Only the dedicated typed-scroll owner may call this adapter. All
+  * ordinary navigation, chat and mutation entry points retain their voice scope. */
+ String scrollTypedOnce(String pkg,String direction,String scope,String id){
+  if(!LiveNavigationPolicy.scrollDirection(direction)||!LiveVoiceService.permitsTypedScrollRequest(scope,pkg,id,direction)||
+    !pkg.equals(foregroundNavigationPackage()))return "navigation_scope_required";
+  if(planBusy||voicePending||!target.isEmpty())return "screen_lab_busy";
+  if(!begin(pkg,pkg,true,scope))return "foreground_app_unavailable";
+  AccessibilityNodeInfo tree=root();
+  if(tree==null)return "selected_app_not_visible";
+  try{return scrollIndexed(tree,direction,scope,id);}finally{tree.recycle();}
+ }
+ void finishTypedScrollScope(String scope){
+  if(directNavigation&&scope.equals(directSessionId))stopSession();
  }
  /** Reuse existing guarded navigation adapters; never invent a second
   * action after a local request has been consumed. Bind to the foreground

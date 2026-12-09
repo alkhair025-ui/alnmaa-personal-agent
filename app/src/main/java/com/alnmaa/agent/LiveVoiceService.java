@@ -371,7 +371,7 @@ public final class LiveVoiceService extends Service {
   return service!=null&&service.active&&service.ready&&!service.textOnly&&service.unlocked()?service.liveControlId():"";
  }
  private static void revokeNavigation(){
-  LiveVoiceService service=instance;if(service!=null){service.cancelAppGoal();service.cancelFastNavigation();}
+  LiveVoiceService service=instance;if(service!=null){service.cancelAppGoal();service.cancelFastNavigation();service.cancelTypedScroll();}
   ScreenLabService lab=ScreenLabService.active;
   if(lab!=null)lab.revokeDirectNavigation();
  }
@@ -413,6 +413,8 @@ public final class LiveVoiceService extends Service {
   try{
    // The preceding task must reach a terminal receipt before a new mutation.
    qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
+   // Text-only scroll has a one-use local scope; never send this command to the model.
+   if(textOnly&&tryTypedScroll(V4RequestInput.capture(text,"",true,true,false,false,false)))return true;
    // Explicit, uniquely resolved typed app launches need no remote plan.
     if(tryExplicitAppLaunch(V4RequestInput.capture(text,"",textOnly,true,false,false,false),true))return true;
     // Other commands go unchanged to Gemini; sensitive actions remain guarded locally.
@@ -584,6 +586,11 @@ public final class LiveVoiceService extends Service {
  private volatile int outputUnderruns=0;
  private static final LiveActionHistory actionHistory=new LiveActionHistory();
  static void reportNavigationReview(String scope,String callId,String result){
+  LiveVoiceService service=instance;
+  TypedScrollRun typed=service==null?null:service.pendingTypedScroll;
+  if(typed!=null&&typed.scope.equals(scope)&&typed.id.equals(callId)){
+   service.finishTypedScroll(typed,permitsTypedScroll(scope,typed.pkg)?result:"v4_goal_cancelled");return;
+  }
   if(scope==null||!scope.equals(navigationSessionId())||callId==null)return;
   LiveActionHistory.Receipt old=actionHistory.find(callId);
   if(old==null)return;
@@ -1771,7 +1778,7 @@ public final class LiveVoiceService extends Service {
  /** Main-handler-only ownership check, including the handoff to the screen service. */
  private boolean navigationTaskPending(){
   ScreenLabService lab=ScreenLabService.active;
-  return pendingAppGoal!=null||pendingFastNavigation!=null||
+  return pendingAppGoal!=null||pendingFastNavigation!=null||pendingTypedScroll!=null||
     (lab!=null&&lab.hasPendingOpenGoal(navigationSessionId()));
  }
  private boolean tryExplicitAppLaunch(V4RequestInput request,boolean closed){
@@ -1805,6 +1812,93 @@ public final class LiveVoiceService extends Service {
    main.postDelayed(()->verifyLocalLaunch(e,id,entry.pkg,0),350);
   }
   return true;
+ }
+ /** One typed navigation request, with its own short-lived scope. The
+  * general navigationSessionId() remains voice-only. Never authorize other
+  * operations with this token or keep a typed scope after a terminal result. */
+ private static final class TypedScrollRun {
+  final String id,scope,pkg,direction;
+  final int epoch;
+  final long deadline;
+  final ScreenLabService lab;
+  boolean dispatched;
+  TypedScrollRun(String id,String pkg,String direction,int epoch,ScreenLabService lab){
+   this.id=id;this.pkg=pkg;this.direction=direction;this.epoch=epoch;this.lab=lab;
+   scope="typed-scroll:"+UUID.randomUUID();deadline=SystemClock.elapsedRealtime()+6500;
+  }
+ }
+ private TypedScrollRun pendingTypedScroll;
+ static boolean permitsTypedScroll(String scope,String pkg){
+  LiveVoiceService s=instance;TypedScrollRun r=s==null?null:s.pendingTypedScroll;
+  return r!=null&&r.dispatched&&r.scope.equals(scope)&&r.pkg.equals(pkg)&&s.typedScrollActive(r);
+ }
+ static boolean permitsTypedScrollRequest(String scope,String pkg,String id,String direction){
+  LiveVoiceService s=instance;TypedScrollRun r=s==null?null:s.pendingTypedScroll;
+  return r!=null&&r.id.equals(id)&&r.direction.equals(direction)&&permitsTypedScroll(scope,pkg);
+ }
+ private boolean typedScrollActive(TypedScrollRun r){
+  return pendingTypedScroll==r&&current(r.epoch)&&textOnly&&chatBound&&ready&&unlocked()&&
+   SystemClock.elapsedRealtime()<r.deadline&&ScreenLabService.active==r.lab&&LiveControlPreferences.allowed(this,r.pkg);
+ }
+ private boolean tryTypedScroll(V4RequestInput input){
+  V4FastNavigation.TypedScroll command=V4FastNavigation.typedScroll(input);
+  if(command==null||!textOnly||!chatBound||navigationTaskPending()||pendingSequence!=null)return false;
+  String id=UUID.randomUUID().toString();
+  if(!actionHistory.reserve(id,"v4_typed_scroll"))return false;
+  lastUserText=input.text;lastAssistantText="";conversation.message(true,input.text);
+  qaTrace.start(id,"v4_typed_scroll",SystemClock.elapsedRealtime());
+  ScreenLabService lab=ScreenLabService.active;
+  if(lab==null){typedScrollReceipt(id,"accessibility_service_required");return true;}
+  AppDirectory.Entry entry=null;
+  String pkg=lab.foregroundNavigationPackage();
+  if(!command.app.isEmpty()){
+   AppDirectory.Match match=AppDirectory.findLiteral(this,command.app);
+   if(!match.exact||match.entries.size()!=1){typedScrollReceipt(id,"app_ambiguous_or_not_found");return true;}
+   entry=match.entries.get(0);pkg=entry.pkg;
+  }
+  if(pkg.isEmpty()){typedScrollReceipt(id,"typed_scroll_explicit_app_required");return true;}
+  if(!LiveControlPreferences.allowed(this,pkg)){typedScrollReceipt(id,"app_control_disabled_or_excluded");return true;}
+  TypedScrollRun run=new TypedScrollRun(id,pkg,command.direction,epoch,lab);
+  pendingTypedScroll=run;
+  if(!pkg.equals(lab.foregroundNavigationPackage())){
+   if(entry==null){finishTypedScroll(run,"typed_scroll_explicit_app_required");return true;}
+   String result=launchResolvedApp(entry,pkg);
+   actionHistory.finish(id,result);qaTrace.result(id,result);
+   if(!"launch_requested_not_verified".equals(result)){finishTypedScroll(run,result);return true;}
+   publish(actionHistory.latestLabel());
+   main.postDelayed(()->awaitTypedScrollForeground(run,0),250);
+  }else awaitTypedScrollForeground(run,0);
+  main.postDelayed(()->{if(pendingTypedScroll==run)finishTypedScroll(run,"v4_goal_stopped_navigation_unverified");},6500);
+  return true;
+ }
+ private void awaitTypedScrollForeground(TypedScrollRun run,int attempt){
+  if(pendingTypedScroll!=run||run.dispatched)return;
+  if(!typedScrollActive(run)){finishTypedScroll(run,"v4_goal_cancelled");return;}
+  if(!run.pkg.equals(run.lab.foregroundNavigationPackage())){
+   if(attempt<12)main.postDelayed(()->awaitTypedScrollForeground(run,attempt+1),200);
+   else finishTypedScroll(run,"selected_app_not_visible");
+   return;
+  }
+  run.dispatched=true;
+  String result;
+  try{result=run.lab.scrollTypedOnce(run.pkg,run.direction,run.scope,run.id);}
+  catch(RuntimeException ex){result="outcome_unknown_do_not_retry";}
+  actionHistory.finish(run.id,result);qaTrace.result(run.id,result);
+  if(archive!=null)archive.record("typed_local_scroll",run.direction+" | "+result);
+  if(V4NavigationPilot.PENDING.equals(result))publish(actionHistory.latestLabel());
+  else finishTypedScroll(run,result);
+ }
+ private void typedScrollReceipt(String id,String result){
+  actionHistory.finish(id,result);qaTrace.result(id,result);qaTrace.finish();
+  if(active){lastAssistantText=actionHistory.latestLabel();conversation.message(false,lastAssistantText);publish(lastAssistantText);}
+ }
+ private void finishTypedScroll(TypedScrollRun run,String result){
+  if(pendingTypedScroll!=run)return;
+  pendingTypedScroll=null;run.lab.finishTypedScrollScope(run.scope);
+  typedScrollReceipt(run.id,result);
+ }
+ private void cancelTypedScroll(){
+  TypedScrollRun run=pendingTypedScroll;if(run!=null)finishTypedScroll(run,"v4_goal_cancelled");
  }
  private FastNavigationRun pendingFastNavigation;
  private static final class FastNavigationRun {
