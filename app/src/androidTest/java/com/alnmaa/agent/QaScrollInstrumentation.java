@@ -191,33 +191,58 @@ public final class QaScrollInstrumentation extends Instrumentation {
    row = targets(title).unique();
   }
   require(row != null, "named row was never resolved after scrolling");
-  AccessibilityNodeInfo tree = root();
-  LiveScreenEvidence before;
-  try {
-   before = LiveScreenEvidence.capture(tree, title);
-   if (inspectBeforeClick) {
-    LiveVisibleTargets.Result observed = LiveVisibleTargets.findExact(tree, pkg, title, false);
-    require(!observed.incomplete, "offscreen row: final title scan incomplete");
-    LiveVisibleTargets.Target current = observed.unique();
-    require(current != null, "offscreen row: final title matches=" + observed.matches.size());
-    require(row.same(current), "offscreen row changed before dispatch: sameWindow="
-            + (row.window == current.window) + ", samePath=" + java.util.Arrays.equals(row.path, current.path)
-            + ", sameBounds=" + row.bounds.equals(current.bounds));
+  final int window=row.window;
+  V4NavigationPilot pilot=new V4NavigationPilot("offscreen-"+SystemClock.elapsedRealtime(),pkg,
+      V4ScreenIndex.CLICK,()->true,SystemClock.elapsedRealtime());
+  LiveScreenEvidence before=null;
+  boolean clicked=false;
+  int[] authorizedClicks={0};
+  for(int attempt=0;attempt<=V4PlanningLoop.MAX_REPLANS&&!clicked;attempt++){
+   if(attempt>0){
+    SystemClock.sleep(120);
+    LiveVisibleTargets.Result scan=targets(title);
+    require(!scan.incomplete&&scan.unique()!=null,"offscreen fresh exact row unavailable");
+    row=scan.unique();
    }
-   int[] gateCalls = {0};
-   LiveVisibleTargets.NavigationAttempt outcome = LiveVisibleTargets.attemptV4Navigation(tree, pkg, title, row, fresh -> {
-    gateCalls[0]++;
-    return true;
-   });
-   require(outcome == LiveVisibleTargets.NavigationAttempt.REQUESTED,
-           "offscreen row: " + outcome + ", final gate calls=" + gateCalls[0]);
-   require(gateCalls[0] == 1, "offscreen row: a read refresh must not repeat authorization");
-  } finally { tree.recycle(); }
+   require(row.window==window&&pilot.offer(ScreenLabService.navigationProjection(row),SystemClock.elapsedRealtime()),
+           "offscreen offer not eligible in original window");
+   AccessibilityNodeInfo tree=root();
+   LiveVisibleTargets.NavigationAttempt outcome;
+   try{
+    require(tree.getWindowId()==window,"offscreen window changed");
+    before=LiveScreenEvidence.capture(tree,LiveVisibleTargets.normalize(title));
+    if(inspectBeforeClick){
+     LiveVisibleTargets.Result observed=LiveVisibleTargets.findExact(tree,pkg,title,false);
+     require(!observed.incomplete&&observed.unique()!=null,"offscreen exact scan unavailable");
+     if(!row.same(observed.unique())){
+      // The list can move between reads even after waitForIdle. The old
+      // ticket must reject the new identity; do not bypass that assertion.
+      require(!pilot.dispatch(ScreenLabService.navigationProjection(observed.unique()),SystemClock.elapsedRealtime()),
+              "moved row authorized against stale ticket");
+      require(authorizedClicks[0]==0&&clicks()==0,"stale offer caused an action");
+     }
+    }
+    outcome=LiveVisibleTargets.attemptV4Navigation(tree,pkg,title,row,fresh->{
+     boolean allowed=pilot.dispatch(ScreenLabService.navigationProjection(fresh),SystemClock.elapsedRealtime());
+     if(allowed)authorizedClicks[0]++;
+     return allowed;
+    });
+   }finally{tree.recycle();}
+   if(outcome==LiveVisibleTargets.NavigationAttempt.REQUESTED){
+    clicked=true;
+   }else{
+    require(outcome.refreshable(),"offscreen row: "+outcome+", authorized clicks="+authorizedClicks[0]);
+    require(authorizedClicks[0]==0&&clicks()==0,"non-dispatch replan must have no click");
+    require(pilot.retryFreshClick(SystemClock.elapsedRealtime()),"offscreen replan budget exhausted: "+outcome);
+   }
+  }
+  require(clicked&&authorizedClicks[0]==1,"offscreen must dispatch exactly once on a fresh ticket");
+  require(!pilot.retryFreshClick(SystemClock.elapsedRealtime()),"offscreen dispatched click cannot replan");
   waitValue(() -> fixture.navigationClicks, true, "newly visible row did not open");
   for (int i = 0; i < 30; i++) {
    AccessibilityNodeInfo after = root();
    try {
-    if (LiveScreenEvidence.newlyVisibleHeading(before, LiveScreenEvidence.capture(after, title))) {
+    if (LiveScreenEvidence.newlyVisibleHeading(before, LiveScreenEvidence.capture(after, LiveVisibleTargets.normalize(title)))) {
      require(clicks() == 1, "discovery clicked more than once");
      return;
     }

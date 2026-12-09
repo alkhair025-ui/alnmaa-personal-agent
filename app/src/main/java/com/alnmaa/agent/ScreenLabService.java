@@ -2193,7 +2193,7 @@ public class ScreenLabService extends AccessibilityService {
  private boolean navigationPilotAllowed(String scope,String pkg){
   return directAllowed(scope)&&pkg.equals(target)&&!planBusy&&!voicePending&&pendingV4Navigation==null;
  }
- private V4ScreenIndex.Element navigationProjection(LiveVisibleTargets.Target item){
+ static V4ScreenIndex.Element navigationProjection(LiveVisibleTargets.Target item){
   if(item==null||item.chatTitle||item.score!=0)return null;
   android.graphics.Rect b=item.bounds;
   return new V4ScreenIndex.Element(item.path,item.window,V4NavigationPilot.CONTROL,item.id,item.cls,b.left,b.top,b.right,b.bottom,V4ScreenIndex.CLICK);
@@ -2204,11 +2204,46 @@ public class ScreenLabService extends AccessibilityService {
   if(!pilot.offer(navigationProjection(item),SystemClock.elapsedRealtime())){pilot.cancel();return "navigation_control_changed";}
   LiveScreenEvidence before=LiveScreenEvidence.capture(tree,"");
   try{
-   boolean accepted=LiveVisibleTargets.clickV4Navigation(tree,pkg,requested,item,fresh->
+   LiveVisibleTargets.NavigationAttempt outcome=LiveVisibleTargets.attemptV4Navigation(tree,pkg,requested,item,fresh->
     navigationPilotAllowed(scope,pkg)&&pilot.dispatch(navigationProjection(fresh),SystemClock.elapsedRealtime()));
-   if(!accepted){pilot.cancel();return "navigation_control_changed";}
-   return observeNavigation(pilot,before,pkg,scope,id);
+   if(outcome==LiveVisibleTargets.NavigationAttempt.REQUESTED)return observeNavigation(pilot,before,pkg,scope,id);
+   if(outcome.refreshable()&&navigationPilotAllowed(scope,pkg)&&pilot.retryFreshClick(SystemClock.elapsedRealtime())){
+    pendingV4Navigation=pilot;planBusy=true;long action=++serial;
+    h.postDelayed(()->retryIndexedNavigation(action,pilot,pkg,requested,item.window,scope,id),120);
+    return V4NavigationPilot.PENDING;
+   }
+   pilot.cancel();return "navigation_control_changed";
   }catch(RuntimeException ex){pilot.cancel();return "navigation_control_changed";}
+ }
+ /** A fresh exact local offer may have a different path/bounds after scroll.
+  * Never substitute it into the original ticket. No action is replayed after
+  * a consumed gate, Android rejection, ambiguity, or scope/window change. */
+ private boolean indexedRetryActive(long action,V4NavigationPilot pilot,String pkg,String scope){
+  return pendingV4Navigation==pilot&&action==serial&&planBusy&&!voicePending&&pkg.equals(target)&&directAllowed(scope);
+ }
+ private void retryIndexedNavigation(long action,V4NavigationPilot pilot,String pkg,String requested,int window,String scope,String id){
+  if(pendingV4Navigation!=pilot)return;
+  if(indexedRetryActive(action,pilot,pkg,scope)){
+   AccessibilityNodeInfo tree=root();
+   if(tree!=null)try{
+    if(tree.getWindowId()==window&&tree.isVisibleToUser()&&indexedRetryActive(action,pilot,pkg,scope)){
+     LiveVisibleTargets.Target fresh=LiveVisibleTargets.findExact(tree,pkg,requested,false).unique();
+     if(fresh!=null&&!fresh.chatTitle&&fresh.score==0&&pilot.offer(navigationProjection(fresh),SystemClock.elapsedRealtime())){
+      LiveScreenEvidence before=LiveScreenEvidence.capture(tree,"");
+      LiveVisibleTargets.NavigationAttempt outcome=LiveVisibleTargets.attemptV4Navigation(tree,pkg,requested,fresh,current->
+       indexedRetryActive(action,pilot,pkg,scope)&&pilot.dispatch(navigationProjection(current),SystemClock.elapsedRealtime()));
+      if(outcome==LiveVisibleTargets.NavigationAttempt.REQUESTED){observeNavigation(pilot,before,pkg,scope,id);return;}
+      if(outcome.refreshable()&&indexedRetryActive(action,pilot,pkg,scope)&&pilot.retryFreshClick(SystemClock.elapsedRealtime())){
+       h.postDelayed(()->retryIndexedNavigation(action,pilot,pkg,requested,window,scope,id),120);return;
+      }
+     }
+    }
+   }catch(RuntimeException ignored){}finally{tree.recycle();}
+  }
+  if(pendingV4Navigation==pilot){
+   pilot.cancel();pendingV4Navigation=null;planBusy=false;
+   LiveVoiceService.reportNavigationReview(scope,id,"navigation_control_changed");
+  }
  }
  static final class ScrollTarget {
   final V4ScreenIndex.Element element;final int androidAction;

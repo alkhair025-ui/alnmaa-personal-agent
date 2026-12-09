@@ -16,9 +16,29 @@ public final class V4NavigationPilotTest {
   check(!a.dispatch(node(c,click,5,1,100),115),"no duplicate");
   check(V4NavigationPilot.CHANGED.equals(a.finish("layout_changed",120)),"changed is not verified");
   check(!a.dispatch(node(c,click,5,1,100),121),"no retry after unknown");
+  check(!a.retryFreshClick(122),"unknown result cannot replan");
+  V4NavigationPilot moved=new V4NavigationPilot("moved","example.app",click,()->true,100);
+  check(moved.offer(node(c,click,5,1,100),110),"offer original row");
+  check(!moved.dispatch(node(c,click,5,2,80),111),"moved row cannot use original ticket");
+  check(moved.retryFreshClick(112),"known non-dispatch permits new offer");
+  check(!moved.dispatch(node(c,click,5,1,100),113),"retired ticket unavailable");
+  check(!moved.offer(node(c,click,6,2,80),114),"replan cannot cross window");
+  check(moved.offer(node(c,click,5,2,80),115),"fresh exact row in same window");
+  check(!moved.dispatch(node(c,click,5,1,100),116),"old geometry cannot authorize new ticket");
+  check(moved.dispatch(node(c,click,5,2,80),117),"new exact geometry dispatches");
+  check(!moved.retryFreshClick(118),"consumed dispatch cannot be reissued");
+  check(!moved.offer(node(c,click,5,2,80),119),"no post-dispatch offer");
+  V4NavigationPilot capped=new V4NavigationPilot("capped","example.app",click,()->true,100);
+  for(int i=0;i<3;i++){
+   check(capped.offer(node(c,click,5,i,100),110+i*10),"bounded fresh offer");
+   check(!capped.dispatch(node(c,click,5,i,101),111+i*10),"reject changing row");
+   check(capped.retryFreshClick(112+i*10)==(i<2),"at most two proven non-dispatch replans");
+  }
+  check(!capped.offer(node(c,click,5,1,100),145),"replan cap stops");
   V4NavigationPilot b=new V4NavigationPilot("scroll","another.app",down,()->true,100);
   check(b.offer(node(s,down,5,1,100),110),"app-independent scroll");
   check(!b.dispatch(node(s,up,5,1,100),111),"direction changed");
+  check(!b.retryFreshClick(112),"scroll does not gain click retry authority");
   check(!b.dispatch(node(c,click,5,1,100),112),"wrong capability");
   check(b.dispatch(node(s,down,5,1,100),113),"directional scroll");
   check(V4NavigationPilot.UNCHANGED.equals(b.finish("same_layout",120)),"unchanged is not verified");
