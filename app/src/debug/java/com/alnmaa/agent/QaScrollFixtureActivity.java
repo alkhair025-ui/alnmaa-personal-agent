@@ -53,6 +53,17 @@ public final class QaScrollFixtureActivity extends Activity {
     }
    });
    root.addView(nativeList, new FrameLayout.LayoutParams(-1, 200));
+  }else if("retryContextA".equals(mode)||"retryContextB".equals(mode)||"retryContextMoved".equals(mode)){
+   LinearLayout column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);
+   TextView heading=new TextView(this);
+   heading.setText("retryContextB".equals(mode)?"Different page":"Original page");
+   heading.setAccessibilityHeading(true);column.addView(heading);
+   if("retryContextMoved".equals(mode)){
+    TextView spacer=new TextView(this);spacer.setText("Other row");spacer.setMinHeight(90);column.addView(spacer);
+   }
+   Button item=new Button(this);item.setText("Library");
+   item.setOnClickListener(v->navigationClicks++);column.addView(item);
+   root.addView(column,new FrameLayout.LayoutParams(-1,-1));
   }else if("conversationRows".equals(mode)){
    LinearLayout list = new LinearLayout(this);
    list.setOrientation(LinearLayout.VERTICAL);

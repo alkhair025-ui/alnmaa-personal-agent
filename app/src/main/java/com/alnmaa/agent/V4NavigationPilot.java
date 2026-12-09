@@ -15,6 +15,7 @@ final class V4NavigationPilot {
  private V4PlanningLoop.Ticket ticket;
  private long generation;
  private int window=-1;
+ private String originalResource,originalClass;
  interface Scope { boolean active(); }
  V4NavigationPilot(String turn,String pkg,int action,Scope scope,long now){
   this.pkg=pkg;this.action=action;label=action==V4ScreenIndex.CLICK?CONTROL:SCROLL;
@@ -32,11 +33,13 @@ final class V4NavigationPilot {
   return e==null?null:new V4ScreenIndex.Snapshot(pkg,e.window,generation,now,true,Collections.singletonList(e));
  }
  boolean offer(V4ScreenIndex.Element e,long now){
-  if(loop.state()!=V4PlanningLoop.State.NEED_SCREEN||e==null||(window>=0&&window!=e.window))return false;
+  if(loop.state()!=V4PlanningLoop.State.NEED_SCREEN||e==null)return false;
+  if(window>=0&&(window!=e.window||!Objects.equals(originalResource,e.resource)||
+     !Objects.equals(originalClass,e.cls)))return false;
   generation++;
   V4PlanningLoop.Offer offer=loop.screen(snapshot(e,now),now);
   ticket=offer==null?null:loop.propose(offer,1,action,now);
-  if(ticket!=null)window=e.window;
+  if(ticket!=null&&window<0){window=e.window;originalResource=e.resource;originalClass=e.cls;}
   return ticket!=null;
  }
  boolean dispatch(V4ScreenIndex.Element e,long now){return ticket!=null&&loop.mayDispatch(ticket,snapshot(e,now),now);}

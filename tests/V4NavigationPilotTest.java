@@ -23,6 +23,8 @@ public final class V4NavigationPilotTest {
   check(moved.retryFreshClick(112),"known non-dispatch permits new offer");
   check(!moved.dispatch(node(c,click,5,1,100),113),"retired ticket unavailable");
   check(!moved.offer(node(c,click,6,2,80),114),"replan cannot cross window");
+  check(!moved.offer(new V4ScreenIndex.Element(new int[]{2},5,c,"id/other","View",10,80,100,160,click),114),"same label with different resource must not replace row");
+  check(!moved.offer(new V4ScreenIndex.Element(new int[]{2},5,c,"id/node","Button",10,80,100,160,click),114),"same label with different role must not replace row");
   check(moved.offer(node(c,click,5,2,80),115),"fresh exact row in same window");
   check(!moved.dispatch(node(c,click,5,1,100),116),"old geometry cannot authorize new ticket");
   check(moved.dispatch(node(c,click,5,2,80),117),"new exact geometry dispatches");

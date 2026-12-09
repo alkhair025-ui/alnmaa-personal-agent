@@ -95,6 +95,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    testNavigation();
    testNestedTabLabel();
    testNamedConversationRow();
+   testNavigationRetryContext();
    for (int trial = 1; trial <= 4; trial++) {
     boolean inspectBeforeClick = trial % 2 == 0;
     try {
@@ -279,6 +280,26 @@ public final class QaScrollInstrumentation extends Instrumentation {
    SystemClock.sleep(100);
   }
   throw new AssertionError("requested conversation heading did not appear");
+ }
+ private LiveScreenEvidence retryContext(){
+  AccessibilityNodeInfo tree=root();
+  try{return LiveScreenEvidence.capture(tree,"");}finally{tree.recycle();}
+ }
+ private void testNavigationRetryContext(){
+  mode("retryContextA");
+  LiveScreenEvidence original=retryContext();
+  LiveVisibleTargets.Target first=targets("Library").unique();
+  require(original!=null&&first!=null,"initial retry context unavailable");
+  mode("retryContextMoved");
+  LiveVisibleTargets.Target moved=targets("Library").unique();
+  require(moved!=null&&!first.same(moved),"fixture must move the identically named item");
+  require(LiveScreenEvidence.sameNavigationContext(original,retryContext()),
+          "moving a row must not invalidate an unchanged fixed heading");
+  mode("retryContextB");
+  require(targets("Library").unique()!=null,"same label must exist on different page");
+  require(!LiveScreenEvidence.sameNavigationContext(original,retryContext()),
+          "different fixed heading must prevent a retry across pages");
+  require(clicks()==0,"context observation must not click");
  }
  private void testNestedTabLabel(){
   mode("navigation");
