@@ -25,7 +25,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
  @Override public void onStart(){
   Bundle result=new Bundle();
   try{
-   ui=getUiAutomation();
+   ui=getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
    pkg=getTargetContext().getPackageName();
    fixture=(QaScrollFixtureActivity)startActivitySync(new Intent(getTargetContext(),QaScrollFixtureActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
    mode("native");
@@ -123,6 +123,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    result.putInt("installed_app_foreground_verified", 1);
    testExternalSettingsPage();
    result.putInt("external_settings_page_verified", 1);
+   result.putInt("production_app_launch_cases_passed",new QaLiveLaunchRegression(this,ui).run());
    result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
