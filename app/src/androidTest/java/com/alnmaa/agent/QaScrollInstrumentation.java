@@ -96,7 +96,9 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(horizontal.complete&&horizontal.matches.isEmpty(),"horizontal collection must not be selected");
    testNavigation();
    testNestedTabLabel();
-   testNamedConversationRow();
+   String[] conversationCommands = {"فوت على محادثة فريق العمل", "افتحلي محادثة فريق العمل", "فوت عالدردشة تبع فريق العمل"};
+   for (String utterance : conversationCommands) testNamedConversationRow(utterance);
+   result.putInt("syrian_named_chat_wordings_verified", conversationCommands.length);
    testNavigationRetryContext();
    testExplicitPageGoal();
    for (int trial = 1; trial <= 4; trial++) {
@@ -468,11 +470,11 @@ public final class QaScrollInstrumentation extends Instrumentation {
   }
   throw new AssertionError("wrong destination after scroll and click");
  }
- private void testNamedConversationRow(){
+ private void testNamedConversationRow(String utterance){
   mode("conversationRows");
-  LiveFastCommand command = LiveFastCommand.parse("فوت على محادثة فريق العمل");
+  LiveFastCommand command = LiveFastCommand.parse(utterance);
   require(command != null && command.kind == LiveFastCommand.Kind.CHAT
-          && "فريق العمل".equals(command.value), "named conversation command lost its title");
+          && "فريق العمل".equals(command.value), "named conversation command lost its title: " + utterance);
   String title = command.value;
   LiveVisibleTargets.Target row = targets(title).unique();
   require(row != null, "conversation title must resolve once despite a matching preview");
