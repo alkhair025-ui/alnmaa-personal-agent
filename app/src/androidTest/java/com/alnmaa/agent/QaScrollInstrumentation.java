@@ -119,6 +119,8 @@ public final class QaScrollInstrumentation extends Instrumentation {
    result.putLong("queued_pcm_to_observed_playback_head_ms", pcmToPlaybackMs);
    testInstalledAppLaunch();
    result.putInt("installed_app_foreground_verified", 1);
+   testExternalSettingsPage();
+   result.putInt("external_settings_page_verified", 1);
    result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
@@ -152,6 +154,51 @@ public final class QaScrollInstrumentation extends Instrumentation {
    SystemClock.sleep(80);
   }
   throw new AssertionError("Settings was requested but not observed in foreground");
+ }
+ private void testExternalSettingsPage(){
+  String settings = "com.android.settings";
+  String command = "اكبس على Connected devices";
+  String label = LiveDirectNavigation.clickLabel(command);
+  require("Connected devices".equalsIgnoreCase(label), "external page label lost during interpretation");
+  String destinationOnly = "Pair new device";
+  LiveVisibleTargets.Target target = null;
+  long deadline = SystemClock.elapsedRealtime() + 5000;
+  while (target == null && SystemClock.elapsedRealtime() < deadline) {
+   AccessibilityNodeInfo tree = ui.getRootInActiveWindow();
+   try {
+    if (tree != null && settings.equals(String.valueOf(tree.getPackageName()))) {
+     target = LiveVisibleTargets.findExact(tree, settings, label, false).unique();
+     if (target != null)
+      require(!hasScreenText(tree, destinationOnly), "destination marker already on starting screen");
+    }
+   } finally { if (tree != null) tree.recycle(); }
+   if (target == null) SystemClock.sleep(100);
+  }
+  require(target != null, "Settings page row could not be resolved");
+  AccessibilityNodeInfo fresh = ui.getRootInActiveWindow();
+  try {
+   require(fresh != null && LiveVisibleTargets.clickV4Navigation(fresh, settings, label, target, row -> true),
+           "Settings page row did not receive one guarded click");
+  } finally { if (fresh != null) fresh.recycle(); }
+  deadline = SystemClock.elapsedRealtime() + 5000;
+  while (SystemClock.elapsedRealtime() < deadline) {
+   AccessibilityNodeInfo tree = ui.getRootInActiveWindow();
+   try {
+    if (tree != null && settings.equals(String.valueOf(tree.getPackageName()))
+            && hasScreenText(tree, label) && hasScreenText(tree, destinationOnly)) return;
+   } finally { if (tree != null) tree.recycle(); }
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("Connected devices page content did not appear after the click");
+ }
+ private boolean hasScreenText(AccessibilityNodeInfo tree, String label){
+  java.util.List<AccessibilityNodeInfo> nodes = tree.findAccessibilityNodeInfosByText(label);
+  boolean visible = false;
+  for (AccessibilityNodeInfo node : nodes) {
+   try { visible |= node.isVisibleToUser() && label.equalsIgnoreCase(String.valueOf(node.getText())); }
+   finally { node.recycle(); }
+  }
+  return visible;
  }
  private long testPcmPlayback() throws InterruptedException {
   int rate = 24000;
