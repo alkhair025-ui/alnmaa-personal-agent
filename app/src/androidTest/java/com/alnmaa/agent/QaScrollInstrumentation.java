@@ -160,7 +160,8 @@ public final class QaScrollInstrumentation extends Instrumentation {
   String command = "اكبس على Connected devices";
   String label = LiveDirectNavigation.clickLabel(command);
   require("Connected devices".equalsIgnoreCase(label), "external page label lost during interpretation");
-  String destinationOnly = "Pair new device";
+  String pairing = "Pair new device";
+  String preferences = "Connection preferences";
   LiveVisibleTargets.Target target = null;
   long deadline = SystemClock.elapsedRealtime() + 5000;
   while (target == null && SystemClock.elapsedRealtime() < deadline) {
@@ -169,7 +170,8 @@ public final class QaScrollInstrumentation extends Instrumentation {
     if (tree != null && settings.equals(String.valueOf(tree.getPackageName()))) {
      target = LiveVisibleTargets.findExact(tree, settings, label, false).unique();
      if (target != null)
-      require(!hasScreenText(tree, destinationOnly), "destination marker already on starting screen");
+      require(!hasScreenText(tree, pairing) && !hasScreenText(tree, preferences),
+              "destination marker already on starting screen");
     }
    } finally { if (tree != null) tree.recycle(); }
    if (target == null) SystemClock.sleep(100);
@@ -180,16 +182,23 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(fresh != null && LiveVisibleTargets.clickV4Navigation(fresh, settings, label, target, row -> true),
            "Settings page row did not receive one guarded click");
   } finally { if (fresh != null) fresh.recycle(); }
+  boolean settingsVisible = false, titleVisible = false, pairingVisible = false, preferencesVisible = false;
   deadline = SystemClock.elapsedRealtime() + 5000;
   while (SystemClock.elapsedRealtime() < deadline) {
    AccessibilityNodeInfo tree = ui.getRootInActiveWindow();
    try {
-    if (tree != null && settings.equals(String.valueOf(tree.getPackageName()))
-            && hasScreenText(tree, label) && hasScreenText(tree, destinationOnly)) return;
+    settingsVisible = tree != null && settings.equals(String.valueOf(tree.getPackageName()));
+    if (settingsVisible) {
+     titleVisible = hasScreenText(tree, label);
+     pairingVisible = hasScreenText(tree, pairing);
+     preferencesVisible = hasScreenText(tree, preferences);
+     if (titleVisible && (pairingVisible || preferencesVisible)) return;
+    }
    } finally { if (tree != null) tree.recycle(); }
    SystemClock.sleep(100);
   }
-  throw new AssertionError("Connected devices page content did not appear after the click");
+  throw new AssertionError("Connected devices not verified: settings=" + settingsVisible
+          + ", title=" + titleVisible + ", pairing=" + pairingVisible + ", preferences=" + preferencesVisible);
  }
  private boolean hasScreenText(AccessibilityNodeInfo tree, String label){
   java.util.List<AccessibilityNodeInfo> nodes = tree.findAccessibilityNodeInfosByText(label);
