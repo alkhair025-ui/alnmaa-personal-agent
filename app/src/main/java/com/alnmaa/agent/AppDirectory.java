@@ -66,9 +66,17 @@ final class AppDirectory {
  /** No learned alias or phonetic/fuzzy fallback for the explicit typed fast path. */
  static Match findLiteral(Context c,String query){
   String known=knownPackage(query);
+  List<Entry> apps=list(c);
   List<Entry> matches=new ArrayList<>();
-  for(Entry e:list(c))if(AppNameMatcher.literalLaunchMatch(query,known,e.label,e.pkg))matches.add(e);
+  for(Entry e:apps)if(AppNameMatcher.literalLaunchMatch(query,known,e.label,e.pkg))matches.add(e);
+  if(matches.isEmpty()&&"org.telegram.messenger".equals(known))
+   for(Entry e:apps)if("org.telegram.messenger.web".equals(e.pkg))matches.add(e);
   return new Match(matches,matches.size()==1);
+ }
+ static boolean matchesLaunchProposal(String proposal,Entry entry){
+  String known=knownPackage(proposal);
+  if("org.telegram.messenger".equals(known)&&"org.telegram.messenger.web".equals(entry.pkg))return true;
+  return AppNameMatcher.literalLaunchMatch(proposal,known,entry.label,entry.pkg);
  }
  static Match find(Context c,String query,String knownPackage){
   String wanted=norm(query);

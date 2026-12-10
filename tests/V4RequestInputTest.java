@@ -18,6 +18,14 @@ public final class V4RequestInputTest {
   check(!V4RequestInput.capture("يا نما","",true,true,false,false,false).ready(),"name only");
   check(V4RequestInput.capture("كيف افتح واتساب؟","",true,true,false,false,false).launchQuery(true).isEmpty(),"ordinary question not local launch");
   check(V4RequestInput.capture("افتح واتساب وبعدين اكتب رسالة","",true,true,false,false,false).launchQuery(true).isEmpty(),"compound not downgraded");
+  V4RequestInput liveVoice=V4RequestInput.capture("","افتح واتساب أعمال.",false,false,false,true,true);
+  check(liveVoice.launchSettled(false,1000,750,1450),"settled voice with missing final marker");
+  check(!liveVoice.launchSettled(false,1000,750,1449),"wait for transcript to settle");
+  check(!liveVoice.launchSettled(false,1000,900,1450),"wait for audio to settle");
+  check(!liveVoice.launchSettled(false,1000,1100,1800),"newer speech requires new evidence");
+  check(liveVoice.launchSettled(true,1000,990,1010),"explicitly finalized voice needs no extra wait");
+  check(typed.launchSettled(true,0,0,0),"typed request does not need an audio boundary");
+  check(!V4RequestInput.capture("","افتح تليجرام.",false,false,false,false,true).launchSettled(false,1000,750,1500),"no transcript authority");
   System.out.println("V4RequestInputTest passed");
  }
 }

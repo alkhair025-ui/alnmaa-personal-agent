@@ -26,4 +26,12 @@ final class V4RequestInput {
  String launchQuery(boolean closed){
   return ready()&&closed?AppNameMatcher.typedOpen(text):"";
  }
+ /** Live sometimes omits a final-transcript marker. Only an evidenced turn
+  * with a settled transcript and no newer speech-energy frame can substitute. */
+ boolean launchSettled(boolean closed,long transcriptAt,long energyAt,long now){
+  if(!ready())return false;
+  if(source==Source.TYPED||closed)return true;
+  return transcriptAt>0&&now-transcriptAt>=450&&energyAt<=transcriptAt&&
+   (energyAt<=0||now-energyAt>=650);
+ }
 }

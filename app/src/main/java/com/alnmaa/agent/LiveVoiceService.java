@@ -427,6 +427,12 @@ public final class LiveVoiceService extends Service {
    publish("الدور السابق لم ينتهِ؛ لم يُرسل النص الجديد. أعد الإرسال عند جاهزية الاستماع.");return false;
   }
   try{
+   // Silence frames also keep this stream open. Close it before selecting a
+   // typed execution path, while inputLock keeps capture from reopening it.
+   if(!textOnly&&utteranceActive){
+    if(!sendRealtime(socket,new JSONObject().put("audioStreamEnd",true)))return false;
+    streamPause.ended();utteranceActive=false;
+   }
    // The preceding task must reach a terminal receipt before a new mutation.
    qaTrace.typed(SystemClock.elapsedRealtime());staleTools.freshInput();
    // Text-only scroll has a one-use local scope; never send this command to the model.
@@ -440,10 +446,6 @@ public final class LiveVoiceService extends Service {
    }
    if(!quietActionTurn&&!textOnly&&conversationalQuestion(text))authorizeConversation();
    inputClosed=true;
-   if(!textOnly&&utteranceActive){
-    if(!sendRealtime(socket,new JSONObject().put("audioStreamEnd",true)))return false;
-    streamPause.ended();utteranceActive=false;
-   }
    // Reserve one remote typed turn before the socket send. The capture
    // thread uses the generation fence to discard frames crossing this edge.
    if(!turnGate.beginTyped())return false;
@@ -1003,6 +1005,10 @@ public final class LiveVoiceService extends Service {
    if(server!=null&&server.optBoolean("turnComplete")){
     if(generationCompletedAt>=0&&!server.optBoolean("interrupted"))audioMetrics.generationToTurn(SystemClock.elapsedRealtime()-generationCompletedAt);
      if(deferredCalls!=null){DeferredCalls batch=deferredCalls;deferredCalls=null;handleCalls(e,ws,batch.calls);}
+    if(!textOnly&&!speakerAecRequested&&!server.optBoolean("interrupted")&&call==null&&typedTurnInput.isEmpty()&&
+       !localSendHandled&&!turnActionAttempted&&pendingSequence==null&&!navigationTaskPending()){
+     tryLocalLaunch(currentRequestInput(),launchInputSettled());
+    }
     if(quietActionTurn&&!turnActionAttempted&&!localSendHandled&&!navigationTaskPending()){qaTrace.note("command_not_executed");publish("لم يتم تنفيذ أمر واضح — راجع النص الذي تم سماعه.");}
     if(!quietActionTurn&&!conversationalReply&&!textOnly){
      if(V3DialogueRelease.completedReply(typedTurnInput,transcript.toString(),LiveFastCommand.completionClaim(heldReplyText.toString())))authorizeConversation();
@@ -1026,6 +1032,23 @@ public final class LiveVoiceService extends Service {
     inputEvidence.ready(false,transcriptTruncated,spoken),bargeIn.permitsVoiceAction());
  }
  private boolean currentInputReady(){return currentRequestInput().ready();}
+ private boolean launchInputSettled(){
+  long energyAt=lastForwardedVoiceAt;
+  return currentRequestInput().launchSettled(inputClosed,lastTranscriptAt,energyAt,SystemClock.elapsedRealtime());
+ }
+ private static String standaloneLaunchTarget(JSONObject call){
+  String name=call.optString("name");
+  if("open_app".equals(name)){
+   JSONObject args=call.optJSONObject("args");
+   Object app=args==null?null:args.opt("app");
+   return args!=null&&args.length()==1&&app instanceof String?(String)app:"";
+  }
+  if(!V3TaskPlan.TOOL_NAME.equals(name))return null;
+  V3TaskPlan plan=V3LiveProtocol.decode(call);
+  if(plan==null||plan.steps().size()!=1)return null;
+  V3TaskPlan.Step step=plan.steps().get(0);
+  return "open_app".equals(step.action())?step.value():null;
+ }
  private boolean compoundInputReady(){
   if(!currentInputReady())return false;
   if(inputClosed||!typedTurnInput.isEmpty())return true;
@@ -1073,6 +1096,10 @@ public final class LiveVoiceService extends Service {
    if(c==null)continue;
    String name=c.optString("name");
    if("send_current_draft".equals(name)&&!LiveCommandIntent.currentSend(currentUtterance()))return false;
+   if(standaloneLaunchTarget(c)!=null){
+    if(!launchInputSettled())return false;
+    continue;
+   }
    if(V3TaskPlan.TOOL_NAME.equals(name)){
     V3TaskPlan plan=V3LiveProtocol.decode(c);
     if(!v3InputFailure(plan).isEmpty()){
@@ -1541,11 +1568,15 @@ public final class LiveVoiceService extends Service {
     before=observeCurrentLayout(LiveVisibleTargets.permittedLabel(goal)?LiveVisibleTargets.normalize(goal):"");
    }
    String result="unsupported";
-   V3TaskPlan mapped=readOnly?null:legacyV3Plan(name,args);
+   String launchTarget=standaloneLaunchTarget(call);
+   V3TaskPlan mapped=readOnly||launchTarget!=null?null:legacyV3Plan(name,args);
     if(!readOnly)qaTrace.start(id,name,SystemClock.elapsedRealtime());
    if(!unlocked())result="phone_locked";
    else if("inspect_current_screen".equals(name))result=screenSharing()?"screen_check_requested":"screen_not_shared_use_execution_context";
    else if("get_execution_context".equals(name))result="context_read_only";
+   else if(launchTarget!=null){
+    result=executeStandaloneLaunch(id,currentRequestInput(),launchInputSettled(),launchTarget);
+   }
    else if(V3TaskPlan.TOOL_NAME.equals(name)||mapped!=null){
      if(mapped!=null&&archive!=null)archive.record("v3_legacy_route",name+" -> "+mapped.steps().get(0).action());
     V3TaskPlan plan=mapped!=null?mapped:V3LiveProtocol.decode(call);
@@ -1579,9 +1610,6 @@ public final class LiveVoiceService extends Service {
     result=recipientReviewStatus();
    }else if("cancel_pending_recipient".equals(name)){
     result=cancelRecipientReview();
-   }else if("open_app".equals(name)&&args!=null){
-    String app=args.optString("app","").trim();
-    if(!app.isEmpty()&&app.length()<=100)result=openApp(app);
    }else if("get_media_volume".equals(name)){
     result=LivePhoneActions.mediaVolume(this);
    }else if("get_battery_status".equals(name)){
@@ -1826,7 +1854,7 @@ public final class LiveVoiceService extends Service {
      response.put("execution_context",context);
      continue;
     }
-    if(Arrays.asList("explicit_command_required","fresh_utterance_required","chat_name_not_in_current_request","draft_text_not_in_current_request","compound_send_requires_complete_plan","compound_send_unconfirmed","compound_input_not_complete","chat_input_not_complete","whatsapp_account_mismatch","not_executed_parallel_step","v3_plan_unsupported_or_not_authorized","home_scope_requires_app_navigation","send_explicit_verified_draft_required").contains(outcome)){
+    if(Arrays.asList("explicit_command_required","fresh_utterance_required","chat_name_not_in_current_request","draft_text_not_in_current_request","compound_send_requires_complete_plan","compound_send_unconfirmed","compound_input_not_complete","chat_input_not_complete","whatsapp_account_mismatch","not_executed_parallel_step","v3_plan_unsupported_or_not_authorized","home_scope_requires_app_navigation","send_explicit_verified_draft_required","launch_input_not_complete","launch_app_not_requested","app_ambiguous_or_not_found","app_control_disabled","app_control_excluded","launch_requires_foreground","launch_unavailable","launch_requested_not_verified").contains(outcome)){
      response.put("terminal",true).put("requires_new_user_request",true).put("next_action","Do not retry or switch tools for this request. Wait for new user input.");
      response.remove("execution_context");continue;
     }
@@ -1865,25 +1893,46 @@ public final class LiveVoiceService extends Service {
    // this foreground, leave the request with the semantic planner.
    if(!page.isEmpty())return tryForegroundPage(request,page,typed);
   }
-  String query=request.launchQuery(closed);
+  return tryLocalLaunch(request,closed);
+ }
+ private boolean tryLocalLaunch(V4RequestInput request,boolean settled){
+  String query=request.launchQuery(settled);
   if(query.isEmpty())return false;
   AppDirectory.Match match=AppDirectory.findLiteral(this,query);
-  if(!match.exact||match.entries.size()!=1)return false;
-  AppDirectory.Entry entry=match.entries.get(0);
+  if(!match.exact&&AppDirectory.knownPackage(query).isEmpty())return false;
   String id=UUID.randomUUID().toString();
   if(!actionHistory.reserve(id,"open_app"))return false;
+  boolean typed=request.source==V4RequestInput.Source.TYPED;
   if(typed){lastUserText=request.text;lastAssistantText="";conversation.message(true,request.text);}
   else {quietAction();localSendHandled=true;turnActionAttempted=true;}
   qaTrace.start(id,"open_app",SystemClock.elapsedRealtime());
-  String result=LiveControlPreferences.allowed(this,entry.pkg)?launchResolvedApp(entry,entry.pkg):"app_control_disabled_or_excluded";
+  String result=dispatchStandaloneLaunch(id,match);
   actionHistory.finish(id,result);qaTrace.result(id,result);if(typed)qaTrace.finish();
   if(archive!=null)archive.record(typed?"typed_local_launch":"voice_local_launch","literal app match | "+result);
   publish(actionHistory.latestLabel());
+  return true;
+ }
+ private String executeStandaloneLaunch(String id,V4RequestInput request,boolean settled,String proposed){
+  if(!settled)return "launch_input_not_complete";
+  String query=request.launchQuery(true);
+  if(query.isEmpty()||proposed.trim().isEmpty()||proposed.length()>100)return "launch_app_not_requested";
+  AppDirectory.Match match=AppDirectory.findLiteral(this,query);
+  if(match.exact&&match.entries.size()==1&&!AppDirectory.matchesLaunchProposal(proposed,match.entries.get(0)))
+   return "launch_app_not_requested";
+  return dispatchStandaloneLaunch(id,match);
+ }
+ private String dispatchStandaloneLaunch(String id,AppDirectory.Match match){
+  if(!LiveControlPreferences.enabled(this))return "app_control_disabled";
+  if(!match.exact||match.entries.size()!=1)return "app_ambiguous_or_not_found";
+  AppDirectory.Entry entry=match.entries.get(0);
+  if(!LiveControlPreferences.allowed(this,entry.pkg))return "app_control_excluded";
+  String result=launchResolvedApp(entry,entry.pkg);
+  if("requires_user_review".equals(result))return "launch_requires_foreground";
   if("launch_requested_not_verified".equals(result)){
-   final int e=epoch;
+   int e=epoch;
    main.postDelayed(()->verifyLocalLaunch(e,id,entry.pkg,0),350);
   }
-  return true;
+  return result;
  }
  /** One typed navigation request, with its own short-lived scope. The
   * general navigationSessionId() remains voice-only. Never authorize other
@@ -2127,7 +2176,11 @@ public final class LiveVoiceService extends Service {
   if(lab!=null&&lab.v3ForegroundPackage(pkg)){
    actionHistory.finish(id,"app_foreground_verified");qaTrace.result(id,"app_foreground_verified");
    publish(actionHistory.latestLabel());
-  }else if(attempt<2)main.postDelayed(()->verifyLocalLaunch(e,id,pkg,attempt+1),350);
+  }else if(attempt<5)main.postDelayed(()->verifyLocalLaunch(e,id,pkg,attempt+1),350);
+  else{
+   actionHistory.finish(id,"app_launch_not_verified");qaTrace.result(id,"app_launch_not_verified");
+   publish(actionHistory.latestLabel());
+  }
  }
  private String openApp(String app){return openApp(app,null);}
  private String openApp(String app,String requiredPackage){

@@ -135,6 +135,14 @@ final class LiveActionHistory {
   if(result.equals("sequence_requires_complete_input"))return "لم يكتمل النص المسموع؛ لم تبدأ المهمة";
   if(result.equals("app_foreground_verified"))return "تم التحقق من التطبيق المفتوح";
   if(result.equals("launch_requested_not_verified"))return "طُلب فتح التطبيق؛ النتيجة غير مؤكدة";
+  if(result.equals("app_launch_not_verified"))return "انتهت مهلة التحقق من ظهور التطبيق";
+  if(result.equals("app_control_disabled"))return "التحكم بالتطبيقات غير مفعّل في إعدادات نما";
+  if(result.equals("app_control_excluded"))return "هذا التطبيق خارج نطاق التحكم المسموح";
+  if(result.equals("app_ambiguous_or_not_found"))return "تعذر تحديد تطبيق مثبت واحد بهذا الاسم";
+  if(result.equals("launch_input_not_complete"))return "لم يكتمل أمر فتح التطبيق";
+  if(result.equals("launch_app_not_requested"))return "تعذر مطابقة التطبيق المقترح مع طلبك الحالي";
+  if(result.equals("launch_requires_foreground"))return "لفتح التطبيقات، اجعل نما بالواجهة أو مساعد الهاتف الافتراضي";
+  if(result.equals("launch_unavailable"))return "تعذر تشغيل التطبيق من أندرويد";
   if(result.equals("app_control_disabled_or_excluded"))return "التحكم بالتطبيق متوقف أو التطبيق مستثنى";
   if(result.equals("speaker_trial_voice_control_disabled"))return "التجربة الصوتية للمحادثة فقط؛ لم يُنفذ الأمر";
   if(result.startsWith("sequence_whatsapp_stopped:")){

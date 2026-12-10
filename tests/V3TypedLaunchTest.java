@@ -3,6 +3,9 @@ public final class V3TypedLaunchTest {
  private static void check(boolean ok,String why){if(!ok)throw new AssertionError(why);}
  public static void main(String[] args){
   check(AppNameMatcher.typedOpen("فتاح واتساب للأعمال").equals("واتساب للاعمال"),"reported typed command");
+  check(AppNameMatcher.typedOpen("فتاح واتساب للاعمال").equals("واتساب للاعمال"),"same typed command without hamza");
+  check(AppNameMatcher.typedOpen("افتح واتساب أعمال.").equals("واتساب اعمال"),"reported voice command");
+  check(AppNameMatcher.typedOpen("افتح تليجرام.").equals("تليجرام"),"reported Telegram voice command");
   check(AppNameMatcher.typedOpen("يا نما، افتح لي واتساب بزنس").equals("واتساب بزنس"),"optional address");
   check(AppNameMatcher.typedOpen("طيب افتح Telegram").equals("Telegram"),"mixed script");
   check(AppNameMatcher.typedOpen("كيف افتح واتساب؟").isEmpty(),"question");
