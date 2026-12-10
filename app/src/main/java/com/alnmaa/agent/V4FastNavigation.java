@@ -25,6 +25,10 @@ final class V4FastNavigation {
   if (!direction.isEmpty()) return new V4FastNavigation("scroll", direction);
   return null;
  }
+ static V4FastNavigation namedTab(V4RequestInput input,boolean closed,boolean live){
+  String label=V4AppGoalRequest.foregroundTab(input,closed,live);
+  return label.isEmpty()?null:new V4FastNavigation("named_tab",label);
+ }
  /** Text-only pilot: one directional scroll, optionally preceded by an
   * explicitly named app launch. The user text, not the model, supplies both.
   * No clicks, repeated scroll, recipient inference or implicit app launch. */

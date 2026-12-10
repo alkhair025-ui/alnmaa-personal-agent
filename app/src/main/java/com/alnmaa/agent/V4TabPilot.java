@@ -14,15 +14,19 @@ final class V4TabPilot {
  private long generation;
  interface Scope { boolean active(); }
  V4TabPilot(String turn,String pkg,String tab,Scope scope,long now){
+  this(turn,pkg,tab,false,scope,now);
+ }
+ V4TabPilot(String turn,String pkg,String tab,boolean named,Scope scope,long now){
   this.turn=turn;this.pkg=pkg;this.tab=tab;
+  boolean supported=named?!tab.isEmpty():supported(pkg,tab);
   loop=new V4PlanningLoop(new V4PlanningLoop.LocalGate(){
    public boolean active(String t,String p){return turn.equals(t)&&pkg.equals(p)&&scope.active();}
    public boolean permits(String t,String p,V4ScreenIndex.Element e,int action){
-    return V4TabPilot.supported(pkg,tab)&&action==V4ScreenIndex.CLICK&&tab.equals(e.label)&&e.actions==V4ScreenIndex.CLICK;
+    return supported&&action==V4ScreenIndex.CLICK&&tab.equals(e.label)&&e.actions==V4ScreenIndex.CLICK;
    }
    public boolean goalVerified(String t,String p){return goal;}
   });
-  if(supported(pkg,tab))loop.begin(turn,pkg,true,V4ScreenIndex.CLICK,3,now);
+  if(supported)loop.begin(turn,pkg,true,V4ScreenIndex.CLICK,3,now);
  }
  static boolean supported(String pkg,String tab){
   boolean business="com.whatsapp.w4b".equals(pkg);

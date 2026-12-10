@@ -1607,15 +1607,19 @@ public final class LiveVoiceService extends Service {
       else if(LiveDirectNavigation.home(NamaAddress.command(utterance)))result=lab.leaveForegroundApp(scope);
       else result="explicit_command_required";
      }
-     else if("tab".equals(op))result=LiveSemanticRouting.canonicalTab(val)?lab.openWhatsAppTab(val,scope,id):"tab_not_visible";
+     else if("tab".equals(op)){
+      String tab=LiveSemanticRouting.canonicalTab(val)?val:LiveDirectNavigation.tab(val);
+      result=tab.isEmpty()?"tab_not_visible":lab.openWhatsAppTab(tab,scope,id);
+     }
      else {
       // The existing semantic tool can submit a goal, not a fixed sequence.
       // Start the multi-step pilot only for a complete, literal positive
       // opening request, never from a guess, question or partial audio.
       LiveFastCommand command=LiveFastCommand.parse(NamaAddress.command(utterance));
-      String goalResult="open".equals(op)&&inputClosed&&currentInputReady()&&command!=null&&command.kind==LiveFastCommand.Kind.APP&&
-        LiveVisibleTargets.normalize(command.value).equals(LiveVisibleTargets.normalize(val))&&V3RequestEvidence.literal(utterance,val)&&
-        !LiveFastCommand.informative(utterance)?lab.tryOpenGoal(val,scope,id):null;
+      boolean literal=inputClosed&&currentInputReady()&&V3RequestEvidence.literal(utterance,val)&&!LiveFastCommand.informative(utterance);
+      String goalResult=literal&&("open".equals(op)||"click".equals(op))?lab.tryVisibleNamedTab(val,scope,id):null;
+      if(goalResult==null&&literal&&"open".equals(op)&&command!=null&&command.kind==LiveFastCommand.Kind.APP&&
+        LiveVisibleTargets.normalize(command.value).equals(LiveVisibleTargets.normalize(val)))goalResult=lab.tryOpenGoal(val,scope,id);
       result=goalResult==null?lab.liveNavigate(op,val,scope,id):goalResult;
      }
     }
@@ -1854,6 +1858,8 @@ public final class LiveVoiceService extends Service {
    if(goal!=null)return tryAppGoal(request,goal,typed);
    V4FastNavigation navigation=V4FastNavigation.parse(request,closed,true);
    if(navigation!=null&&tryFastNavigation(request,navigation,typed))return true;
+   V4FastNavigation tab=V4FastNavigation.namedTab(request,closed,true);
+   if(tab!=null&&tryFastNavigation(request,tab,typed))return true;
    String page=V4AppGoalRequest.foregroundPage(request,closed,true);
    // A page is not an app name. If the existing goal adapter cannot handle
    // this foreground, leave the request with the semantic planner.
@@ -1979,7 +1985,7 @@ public final class LiveVoiceService extends Service {
   ScreenLabService lab=ScreenLabService.active;String scope=navigationSessionId();
   if(lab==null||scope.isEmpty()||lab.hasAttachment(scope))return false;
   String pkg=lab.foregroundNavigationPackage();
-  if(!request.eligible(pkg))return false;
+  if(!request.eligible(pkg)||("named_tab".equals(request.operation)&&!lab.eligibleOpenGoalPackage(pkg)))return false;
   String id=UUID.randomUUID().toString();
   if(!actionHistory.reserve(id,"v4_fast_navigation"))return false;
   String priorChat="back".equals(request.operation)&&V3LegacyPlan.whatsapp(pkg)?lab.v3ChatTitle(pkg):"";

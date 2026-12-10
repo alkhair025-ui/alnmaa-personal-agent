@@ -96,6 +96,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require(horizontal.complete&&horizontal.matches.isEmpty(),"horizontal collection must not be selected");
    testNavigation();
    testNestedTabLabel();
+   testTabSelection();
    testNamedConversationRow();
    testNavigationRetryContext();
    testExplicitPageGoal();
@@ -108,6 +109,7 @@ public final class QaScrollInstrumentation extends Instrumentation {
     }
    }
    result.putInt("offscreen_conversation_trials_passed", 4);
+   result.putInt("tab_bar_fixtures_passed",3);
    testDraft();
    testDraftAfterScreenChange();
    testReconnectPayload();
@@ -467,6 +469,37 @@ public final class QaScrollInstrumentation extends Instrumentation {
    SystemClock.sleep(100);
   }
   throw new AssertionError("Arabic destination heading did not appear");
+ }
+ private AccessibilityNodeInfo tabControl(AccessibilityNodeInfo tree,boolean named){
+  int height=Math.round(144*getTargetContext().getResources().getDisplayMetrics().density);
+  return V4TabControls.find(tree,pkg,named?new String[]{"المكالمات"}:LiveDirectNavigation.labels("calls"),
+   named?new String[0]:LiveDirectNavigation.ids("calls"),
+   node->node.isVisibleToUser()&&node.isEnabled()&&node.getWindowId()==tree.getWindowId()&&pkg.equals(String.valueOf(node.getPackageName())),height);
+ }
+ private void testTabSelection(){
+  for(String layout:new String[]{"tabTop","tabBottom"}){
+   mode(layout);
+   boolean named="tabBottom".equals(layout);
+   AccessibilityNodeInfo tree=root();
+   AccessibilityNodeInfo tab=tabControl(tree,named);
+   try{
+    require(tab!=null&&!V4TabControls.selected(tab),"unselected Calls tab missing in "+layout);
+    require(tab.performAction(AccessibilityNodeInfo.ACTION_CLICK),"Android rejected the click in "+layout);
+   }finally{if(tab!=null)tab.recycle();tree.recycle();}
+   boolean selected=false;
+   for(int i=0;i<25&&!selected;i++){
+    tree=root();tab=tabControl(tree,named);
+    try{selected=tab!=null&&V4TabControls.selected(tab);}
+    finally{if(tab!=null)tab.recycle();tree.recycle();}
+    if(!selected)SystemClock.sleep(80);
+   }
+   require(selected&&clicks()==1,"Calls selection must follow exactly one tab click in "+layout);
+  }
+  mode("tabDuplicate");
+  AccessibilityNodeInfo tree=root();
+  AccessibilityNodeInfo duplicate=tabControl(tree,true);
+  try{require(duplicate==null&&clicks()==0,"duplicate tabs must be rejected");}
+  finally{if(duplicate!=null)duplicate.recycle();tree.recycle();}
  }
  private void testNavigation(){
   mode("navigation");

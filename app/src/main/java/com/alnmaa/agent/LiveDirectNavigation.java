@@ -35,7 +35,6 @@ final class LiveDirectNavigation {
    default:return new String[0];
   }
  }
- static boolean tabLabel(String raw,String tab){for(String label:labels(tab))if(norm(label).equals(norm(raw)))return true;return false;}
  private static final Set<String> PHONE_HOME_COMMANDS=Set.of(
   "home screen","go to the home screen","exit app","exit the app","leave app","leave the app");
  private static final Pattern EXIT_APP_AR=Pattern.compile("^(?:(?:اطلع|اخرج) (?:من|برا)|سكر|اغلق) (?:التطبيق|البرنامج)$");

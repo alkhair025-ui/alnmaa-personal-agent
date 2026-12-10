@@ -132,6 +132,31 @@ public final class QaScrollFixtureActivity extends Activity {
    restricted.setOnClickListener(v->navigationClicks++);
    column.addView(restricted,new LinearLayout.LayoutParams(-1,-2));
    root.addView(column,new FrameLayout.LayoutParams(-1,-1));
+  }else if("tabTop".equals(mode)||"tabBottom".equals(mode)||"tabDuplicate".equals(mode)){
+   LinearLayout bar=new LinearLayout(this);
+   bar.setOrientation(LinearLayout.HORIZONTAL);
+   bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+   int height=Math.round(56*getResources().getDisplayMetrics().density);
+   int gravity="tabBottom".equals(mode)?android.view.Gravity.BOTTOM:android.view.Gravity.TOP;
+   root.addView(bar,new FrameLayout.LayoutParams(-1,height,gravity));
+   String[] labels={"الدردشات","المكالمات","tabDuplicate".equals(mode)?"المكالمات":"التحديثات"};
+   for(int i=0;i<labels.length;i++){
+    LinearLayout tab=new LinearLayout(this);
+    tab.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+    if(!"tabTop".equals(mode))tab.setContentDescription(labels[i]+", tab "+(i+1)+" of "+labels.length);
+    TextView caption=new TextView(this);caption.setText(labels[i]);tab.addView(caption);
+    tab.setSelected(i==0);
+    tab.setOnClickListener(view->{
+     navigationClicks++;
+     for(int index=0;index<bar.getChildCount();index++){
+      View sibling=bar.getChildAt(index);sibling.setSelected(sibling==view);
+      sibling.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+     }
+    });
+    bar.addView(tab,new LinearLayout.LayoutParams(0,-1,1));
+   }
+   Button content=new Button(this);content.setText("المكالمات");content.setOnClickListener(v->navigationClicks++);
+   root.addView(content,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER));
   }else if("editor".equals(mode)||"password".equals(mode)){
    editor=new EditText(this);
    editor.setInputType(InputType.TYPE_CLASS_TEXT|("password".equals(mode)?

@@ -1373,14 +1373,22 @@ public class ScreenLabService extends AccessibilityService {
  }
  boolean v3BusinessChatList(){return sequenceScreenVerified("tab","chats");}
  private boolean tabScreenVerified(AccessibilityNodeInfo tree,String pkg,String tab){
-  if(!isWhatsApp(pkg)||!LiveControlPreferences.allowed(this,pkg)||blocked(tree)||!tree.isVisibleToUser())return false;
+  return tabScreenVerified(tree,pkg,tab,false);
+ }
+ private boolean tabScreenVerified(AccessibilityNodeInfo tree,String pkg,String tab,boolean named){
+  if(!tabAllowed(pkg,tab,named)||blocked(tree)||!tree.isVisibleToUser()||!pkg.contentEquals(String.valueOf(tree.getPackageName())))return false;
+  if(named){
+   AccessibilityNodeInfo target=tabNode(tree,pkg,tab,true);
+   if(target==null)return false;
+   try{return V4TabControls.selected(target);}finally{target.recycle();}
+  }
   boolean header=!whatsappHeader(tree,pkg).isEmpty(),composer=visibleResource(tree,pkg,"entry");
   if(header||composer)return false;
   boolean rows="chats".equals(tab)&&visibleResource(tree,pkg,"conversations_row_contact_name");
   if(rows)return V3ScreenEvidence.tabVerified(true,header,composer,tab,false,true);
   AccessibilityNodeInfo node=tabNode(tree,pkg,tab);
   if(node==null)return false;
-  try{return V3ScreenEvidence.tabVerified(true,header,composer,tab,tabSelected(node),false);}finally{node.recycle();}
+  try{return V3ScreenEvidence.tabVerified(true,header,composer,tab,V4TabControls.selected(node),false);}finally{node.recycle();}
  }
  boolean whatsappForeground(){
   AccessibilityNodeInfo tree=getRootInActiveWindow();if(tree==null)return false;
@@ -1394,44 +1402,18 @@ public class ScreenLabService extends AccessibilityService {
    return LiveControlPreferences.allowed(this,pkg)&&!blocked(tree)&&tree.isVisibleToUser()?pkg:"";
   }finally{tree.recycle();}
  }
- private boolean tabBounds(AccessibilityNodeInfo tree,AccessibilityNodeInfo node){
-  android.graphics.Rect window=new android.graphics.Rect(),b=new android.graphics.Rect();
-  tree.getBoundsInScreen(window);node.getBoundsInScreen(b);
-  return !window.isEmpty()&&!b.isEmpty()&&b.centerY()>=window.top+(int)(window.height()*.68)&&b.height()<=dp(144);
- }
- private boolean tabSelected(AccessibilityNodeInfo n){
-  if(n.isSelected()||n.isChecked())return true;
-  for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo c=n.getChild(i);if(c!=null)try{if(c.isSelected()||c.isChecked())return true;}finally{c.recycle();}}
-  return false;
+ private boolean tabAllowed(String pkg,String tab,boolean named){
+  return named?eligibleOpenGoalPackage(pkg)&&LiveVisibleTargets.permittedLabel(tab):
+   V4TabPilot.supported(pkg,tab)&&LiveControlPreferences.allowed(this,pkg);
  }
  private AccessibilityNodeInfo tabNode(AccessibilityNodeInfo tree,String pkg,String tab){
-  if(!isWhatsApp(pkg)||!whatsappHeader(tree,pkg).isEmpty())return null;
-  AccessibilityNodeInfo found=null;
-  for(String id:LiveDirectNavigation.ids(tab)){
-   List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByViewId(pkg+":id/"+id);
-   if(nodes==null)continue;
-   boolean ambiguous=false;
-   for(AccessibilityNodeInfo n:nodes)try{
-    if(!attachmentSafe(n,tree,pkg)||!n.isClickable()||!tabBounds(tree,n))continue;
-    if(found==null)found=AccessibilityNodeInfo.obtain(n);else if(!found.equals(n))ambiguous=true;
-   }finally{n.recycle();}
-   if(ambiguous){if(found!=null)found.recycle();return null;}
-  }
-  if(found!=null)return found;
-  for(String label:LiveDirectNavigation.labels(tab)){
-   List<AccessibilityNodeInfo> nodes=tree.findAccessibilityNodeInfosByText(label);
-   if(nodes==null)continue;
-   boolean ambiguous=false;
-   for(AccessibilityNodeInfo n:nodes)try{
-    if(!attachmentSafe(n,tree,pkg)||!tabBounds(tree,n)||!(LiveDirectNavigation.tabLabel(String.valueOf(n.getText()),tab)||LiveDirectNavigation.tabLabel(String.valueOf(n.getContentDescription()),tab)))continue;
-    AccessibilityNodeInfo button=attachmentClickableAncestor(n,tree,pkg);
-    if(button==null)continue;
-    if(!tabBounds(tree,button)){button.recycle();continue;}
-    if(found==null)found=button;else{if(!found.equals(button))ambiguous=true;button.recycle();}
-   }finally{n.recycle();}
-   if(ambiguous){if(found!=null)found.recycle();return null;}
-  }
-  return found;
+  return tabNode(tree,pkg,tab,false);
+ }
+ private AccessibilityNodeInfo tabNode(AccessibilityNodeInfo tree,String pkg,String tab,boolean named){
+  if(!tabAllowed(pkg,tab,named)||(!named&&!whatsappHeader(tree,pkg).isEmpty()))return null;
+  return V4TabControls.find(tree,pkg,named?new String[]{tab}:LiveDirectNavigation.labels(tab),
+   named?new String[0]:LiveDirectNavigation.ids(tab),
+   node->attachmentSafe(node,tree,pkg)&&!node.isEditable()&&!node.isPassword(),dp(144));
  }
  /** Derive the real child path from the specialized tab node up to the
   * selected root. Reject ambiguous, out-of-window or protected ancestry. */
@@ -1460,19 +1442,20 @@ public class ScreenLabService extends AccessibilityService {
   }finally{current.recycle();}
  }
  private V4ScreenIndex.Element tabElement(AccessibilityNodeInfo tree,AccessibilityNodeInfo node,String pkg,String tab){
-  if(node==null||!attachmentSafe(node,tree,pkg)||!node.isClickable()||tabSelected(node)||!tabBounds(tree,node))return null;
+  if(node==null||!attachmentSafe(node,tree,pkg)||!node.isClickable()||V4TabControls.selected(node))return null;
   int[] path=tabPath(tree,node,pkg);if(path==null)return null;
   android.graphics.Rect b=new android.graphics.Rect();node.getBoundsInScreen(b);
   if(b.isEmpty())return null;
   return new V4ScreenIndex.Element(path,node.getWindowId(),tab,node.getViewIdResourceName(),String.valueOf(node.getClassName()),b.left,b.top,b.right,b.bottom,V4ScreenIndex.CLICK);
  }
- private String clickTab(AccessibilityNodeInfo tree,String pkg,String tab,String scope,String callId){
-  if(!V4TabPilot.supported(pkg,tab)||!directAllowed(scope))return "tab_not_visible";
-  if(tabScreenVerified(tree,pkg,tab))return "tab_verified";
+ private static final String TAB_TARGET_STALE="tab_target_stale";
+ private String clickTab(AccessibilityNodeInfo tree,String pkg,String tab,String scope,String callId,boolean named){
+  if(!tabAllowed(pkg,tab,named)||!directAllowed(scope))return "tab_not_visible";
+  if(tabScreenVerified(tree,pkg,tab,named))return "tab_verified";
   // Keep the known tab locator as the local authorization boundary.
   // V4 consumes a specialized single-target observation, never a model index.
-  V4TabPilot pilot=new V4TabPilot(callId,pkg,tab,()->directAllowed(scope)&&pkg.equals(target),SystemClock.elapsedRealtime());
-  AccessibilityNodeInfo original=tabNode(tree,pkg,tab);
+  V4TabPilot pilot=new V4TabPilot(callId,pkg,tab,named,()->directAllowed(scope)&&pkg.equals(target),SystemClock.elapsedRealtime());
+  AccessibilityNodeInfo original=tabNode(tree,pkg,tab,named);
   if(original==null){pilot.cancel();return "tab_not_visible";}
   try{
    V4ScreenIndex.Element observed=tabElement(tree,original,pkg,tab);
@@ -1481,12 +1464,13 @@ public class ScreenLabService extends AccessibilityService {
    AccessibilityNodeInfo fresh=root();if(fresh==null){pilot.cancel();return "navigation_control_changed";}
    try{
     // No cross-window/account transition, including a chat opening between reads.
-    if(fresh.getWindowId()!=tree.getWindowId()||!whatsappHeader(fresh,pkg).isEmpty()||!directAllowed(scope)){pilot.cancel();return "navigation_control_changed";}
-    if(tabScreenVerified(fresh,pkg,tab)){pilot.cancel();return "tab_verified";}
-    AccessibilityNodeInfo node=tabNode(fresh,pkg,tab);
-    if(node==null){pilot.cancel();return "navigation_control_changed";}
+    if(fresh.getWindowId()!=tree.getWindowId()||(!named&&!whatsappHeader(fresh,pkg).isEmpty())||!directAllowed(scope)){pilot.cancel();return "navigation_control_changed";}
+    if(tabScreenVerified(fresh,pkg,tab,named)){pilot.cancel();return "tab_verified";}
+    AccessibilityNodeInfo node=tabNode(fresh,pkg,tab,named);
+    if(node==null){pilot.cancel();return TAB_TARGET_STALE;}
     try{
-     if(!node.equals(original)||!node.refresh()||!pilot.dispatch(tabElement(fresh,node,pkg,tab),SystemClock.elapsedRealtime())){pilot.cancel();return "navigation_control_changed";}
+     if(!node.equals(original)||!node.refresh()){pilot.cancel();return TAB_TARGET_STALE;}
+     if(!pilot.dispatch(tabElement(fresh,node,pkg,tab),SystemClock.elapsedRealtime())){pilot.cancel();return "navigation_control_changed";}
      // Never retry after a dispatch ticket, even if Android returns false.
      if(!node.performAction(AccessibilityNodeInfo.ACTION_CLICK)){pilot.finish(false,SystemClock.elapsedRealtime());return "navigation_control_changed";}
      pendingV4Tab=pilot;
@@ -1498,32 +1482,56 @@ public class ScreenLabService extends AccessibilityService {
  }
  String openWhatsAppTab(String tab,String scope,String callId){return openWhatsAppTab(tab,scope,callId,null);}
  private String openWhatsAppTab(String tab,String scope,String callId,String expectedPkg){
-  if(LiveDirectNavigation.labels(tab).length==0)return "tab_not_visible";
+  return openTab(tab,scope,callId,expectedPkg,false);
+ }
+ String tryVisibleNamedTab(String label,String scope,String callId){
+  String pkg=foregroundNavigationPackage();
+  if(!tabAllowed(pkg,label,true)||hasAttachment(scope))return null;
+  AccessibilityNodeInfo tree=getRootInActiveWindow();
+  if(tree==null)return null;
+  try{
+   AccessibilityNodeInfo node=tabNode(tree,pkg,label,true);
+   if(node==null)return null;
+   node.recycle();
+  }finally{tree.recycle();}
+  return openTab(label,scope,callId,pkg,true);
+ }
+ private String openTab(String tab,String scope,String callId,String expectedPkg,boolean named){
   String prep=prepareForeground(scope);if(!prep.isEmpty())return prep;
   if(expectedPkg!=null&&!expectedPkg.equals(target))return "navigation_control_changed";
-  if(!isWhatsApp(target)||!directAllowed(scope))return "tab_not_visible";
+  if(!tabAllowed(target,tab,named)||!directAllowed(scope))return "tab_not_visible";
   String pkg=target;AccessibilityNodeInfo tree=root();if(tree==null)return "selected_app_not_visible";
   try{
-   if(!whatsappHeader(tree,pkg).isEmpty()){
+   int window=tree.getWindowId();
+   if(!named&&!whatsappHeader(tree,pkg).isEmpty()){
     String result=requestBack(tree,scope);
     if(!"navigation_back_requested_not_verified".equals(result)&&!"visible_target_click_requested_not_verified".equals(result))return result;
-    long action=++serial;planBusy=true;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,false),100);
+    long action=++serial;planBusy=true;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,false,named,window),100);
     return "tab_switch_pending";
    }
-   String result=clickTab(tree,pkg,tab,scope,callId);
-   if("tab_click_requested_not_verified".equals(result)){long action=++serial;planBusy=true;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true),100);}
+   String result=clickTab(tree,pkg,tab,scope,callId,named);
+   if(TAB_TARGET_STALE.equals(result)){
+    long action=++serial;planBusy=true;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,false,named,window),120);
+    return "tab_switch_pending";
+   }
+   if("tab_click_requested_not_verified".equals(result)){long action=++serial;planBusy=true;h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true,named,window),100);}
    return result;
   }finally{tree.recycle();}
  }
- private void finishTab(long action,String pkg,String tab,String scope,String callId,int attempt,boolean clicked){
+ private void finishTab(long action,String pkg,String tab,String scope,String callId,int attempt,boolean clicked,boolean named,int window){
   if(action!=serial||!pkg.equals(target)||!directAllowed(scope))return;
   String result="tab_not_visible";AccessibilityNodeInfo tree=root();
   if(tree!=null)try{
-   if(clicked){if(tabScreenVerified(tree,pkg,tab))result="tab_verified";}
-   else result=clickTab(tree,pkg,tab,scope,callId);
+   if(tree.getWindowId()!=window)result="navigation_control_changed";
+   else if(clicked){if(tabScreenVerified(tree,pkg,tab,named))result="tab_verified";}
+   else result=clickTab(tree,pkg,tab,scope,callId,named);
   }finally{tree.recycle();}
-  if("tab_click_requested_not_verified".equals(result)){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true),100);return;}
-  if("tab_not_visible".equals(result)&&attempt<16){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,attempt+1,clicked),130);return;}
+  if("tab_click_requested_not_verified".equals(result)){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,0,true,named,window),100);return;}
+  if(TAB_TARGET_STALE.equals(result)){
+   if(attempt<2){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,attempt+1,false,named,window),120);return;}
+   result="navigation_control_changed";
+  }
+  if("tab_not_visible".equals(result)&&attempt<16){h.postDelayed(()->finishTab(action,pkg,tab,scope,callId,attempt+1,clicked,named,window),130);return;}
   if(clicked){
    V4TabPilot pilot=pendingV4Tab;pendingV4Tab=null;
    boolean verified=pilot!=null&&pilot.finish("tab_verified".equals(result),SystemClock.elapsedRealtime());
@@ -1636,6 +1644,7 @@ public class ScreenLabService extends AccessibilityService {
   String result;
   switch(request.operation){
    case "tab":result=openWhatsAppTab(request.value,scope,id,expectedPkg);break;
+   case "named_tab":result=openTab(request.value,scope,id,expectedPkg,true);break;
    case "home":result=leaveForegroundApp(scope,expectedPkg);break;
    case "back":case "scroll":result=liveNavigate(request.operation,request.value,scope,id,expectedPkg);break;
    default:return "navigation_operation_unsupported";

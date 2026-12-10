@@ -17,14 +17,23 @@ final class V4AppGoalRequest {
  private static final Pattern FOREGROUND=Pattern.compile(
   "^(?:(?:لو سمحت|طيب|يلا|ممكن|please)\\s+)*(?:(?:[اأإ]فتح(?:لي| لي)?|فتاح|روح(?:لي| لي)?|فوت(?:لي| لي)?|[اأإ]دخل(?:لي| لي)?|انتقل)(?:\\s+(?:على|علي|ع|الى|إلى|ل))?\\s+(?:صفحة|صفحه|قسم|تبويب)|(?:open|go to)\\s+(?:the\\s+)?(?:page|section|tab))\\s+(.{1,120})$",
   Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE);
+ private static final Pattern TAB=Pattern.compile(
+  "^(?:(?:لو سمحت|طيب|يلا|ممكن|please)\\s+)*(?:(?:[اأإ]فتح(?:لي| لي)?|فتاح|روح(?:لي| لي)?|فوت(?:لي| لي)?|[اأإ]دخل(?:لي| لي)?|انتقل|اضغط|اكبس)(?:\\s+(?:على|علي|ع|الى|إلى|ل))?\\s+(?:ال)?تبويب|(?:open|go to|switch to)\\s+(?:the\\s+)?tab)\\s+(.{1,120})$",
+  Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE);
  /** An explicit named page, not an app launch or inferred chat recipient.
   * Retain the literal spelling; do not infer a target from history or screen.
   * The host independently checks the foreground, permission and label. */
  static String foregroundPage(V4RequestInput input,boolean closed,boolean live){
+  return foregroundTarget(input,closed,live,FOREGROUND);
+ }
+ static String foregroundTab(V4RequestInput input,boolean closed,boolean live){
+  return foregroundTarget(input,closed,live,TAB);
+ }
+ private static String foregroundTarget(V4RequestInput input,boolean closed,boolean live,Pattern pattern){
   if(input==null||!input.ready()||!closed||!live)return "";
   String raw=NamaAddress.command(input.text).trim();
   if(raw.isEmpty()||raw.length()>220||raw.matches("(?s).*[\\p{Cntrl}؟?؛;،,\\\"«»].*"))return "";
-  Matcher match=FOREGROUND.matcher(raw.replaceFirst("[.!]+$","").trim());
+  Matcher match=pattern.matcher(raw.replaceFirst("[.!]+$","").trim());
   if(!match.matches())return "";
   String name=match.group(1).trim();
   String folded=name.replaceAll("[\\p{M}\\u0640]","").replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ة','ه').replace('ى','ي');

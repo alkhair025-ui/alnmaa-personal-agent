@@ -45,6 +45,15 @@ public final class V4FastNavigationTest {
   check(parse("مرر لتحت").eligible("example.app")&&!parse("مرر لتحت").eligible(""),"general scroll needs foreground");
   check(V4FastNavigation.parse(typed("مرر لتحت"),true,false)==null,"no text-only navigation grant");
   check(V4FastNavigation.parse(typed("مرر لتحت"),false,true)==null,"no partial input");
+  for(String raw:new String[]{"روح على تبويب المواعيد","يا نما، افتح التبويب المواعيد"}){
+   V4FastNavigation fromText=V4FastNavigation.namedTab(typed(raw),true,true);
+   V4FastNavigation fromVoice=V4FastNavigation.namedTab(V4RequestInput.capture("",raw,false,true,false,true,true),true,true);
+   check(fromText!=null&&"named_tab".equals(fromText.operation)&&"المواعيد".equals(fromText.value),"literal typed tab: "+raw);
+   check(fromVoice!=null&&fromText.value.equals(fromVoice.value),"same voice tab: "+raw);
+  }
+  for(String raw:new String[]{"تبويب المواعيد","افتح تبويب المواعيد؟","لا تفتح تبويب المواعيد","افتح تبويب المواعيد وبعدين اكتب شي"})
+   check(V4FastNavigation.namedTab(typed(raw),true,true)==null,"not a standalone tab request: "+raw);
+  check(V4FastNavigation.namedTab(typed("افتح تبويب المواعيد"),false,true)==null,"no partial named tab");
   check(V4FastNavigation.parse(V4RequestInput.capture("ارجع","ارجع",false,true,false,true,true),true,true)==null,"mixed source refused");
   check(V4FastNavigation.parse(V4RequestInput.capture("","ارجع",false,true,true,true,true),true,true)==null,"truncated voice refused");
   check(V4FastNavigation.parse(V4RequestInput.capture("","ارجع",false,true,false,true,false),true,true)==null,"voice action quarantine respected");
