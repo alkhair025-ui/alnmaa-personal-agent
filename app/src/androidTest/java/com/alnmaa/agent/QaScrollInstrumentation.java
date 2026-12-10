@@ -117,12 +117,41 @@ public final class QaScrollInstrumentation extends Instrumentation {
    result.putLong("typed_fixture_to_observed_row_ms", typedToRowMs);
    result.putLong("final_transcript_fixture_to_observed_row_ms", transcriptToRowMs);
    result.putLong("queued_pcm_to_observed_playback_head_ms", pcmToPlaybackMs);
+   testInstalledAppLaunch();
+   result.putInt("installed_app_foreground_verified", 1);
    result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
    StringWriter sw=new StringWriter();failure.printStackTrace(new PrintWriter(sw));
    result.putString("stream","\nNAMA_SCROLL_QA_FAIL: "+sw+"\n");finish(Activity.RESULT_CANCELED,result);
   }
+ }
+ private void testInstalledAppLaunch(){
+  String settings = "com.android.settings";
+  String label = null;
+  for (AppDirectory.Entry app : AppDirectory.list(getTargetContext())) {
+   if (settings.equals(app.pkg)) label = app.label;
+  }
+  require(label != null, "emulator Settings launcher missing from inventory");
+  V4RequestInput request = V4RequestInput.capture("افتح " + label, "", true, true, false, false, false);
+  AppDirectory.Match resolved = AppDirectory.findLiteral(getTargetContext(), request.launchQuery(true));
+  require(resolved.exact && resolved.entries.size() == 1 && settings.equals(resolved.entries.get(0).pkg),
+          "typed request did not resolve to emulator Settings");
+  AccessibilityNodeInfo before = ui.getRootInActiveWindow();
+  try { require(before != null && pkg.contentEquals(before.getPackageName()), "fixture was not foreground"); }
+  finally { if (before != null) before.recycle(); }
+  AppDirectory.Entry app = resolved.entries.get(0);
+  Intent open = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+          .setClassName(app.pkg, app.activity.activityInfo.name);
+  runOnMainSync(() -> fixture.startActivity(open));
+  long deadline = SystemClock.elapsedRealtime() + 5000;
+  while (SystemClock.elapsedRealtime() < deadline) {
+   AccessibilityNodeInfo current = ui.getRootInActiveWindow();
+   try { if (current != null && settings.equals(String.valueOf(current.getPackageName()))) return; }
+   finally { if (current != null) current.recycle(); }
+   SystemClock.sleep(80);
+  }
+  throw new AssertionError("Settings was requested but not observed in foreground");
  }
  private long testPcmPlayback() throws InterruptedException {
   int rate = 24000;
