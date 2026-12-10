@@ -192,7 +192,9 @@ public final class QaScrollInstrumentation extends Instrumentation {
      titleVisible = hasScreenText(tree, label);
      pairingVisible = hasScreenText(tree, pairing);
      preferencesVisible = hasScreenText(tree, preferences);
-     if (titleVisible && (pairingVisible || preferencesVisible)) return;
+     // Settings can expose both destination-only rows while its toolbar title is absent.
+     // Require two independent visible labels in this same tree, including a newly visible row.
+     if ((pairingVisible && preferencesVisible) || (titleVisible && (pairingVisible || preferencesVisible))) return;
     }
    } finally { if (tree != null) tree.recycle(); }
    SystemClock.sleep(100);
