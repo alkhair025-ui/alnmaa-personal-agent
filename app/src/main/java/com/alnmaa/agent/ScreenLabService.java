@@ -1767,7 +1767,7 @@ public class ScreenLabService extends AccessibilityService {
    if("visible_target_not_found".equals(result)){
     AccessibilityNodeInfo chats=tabNode(tree,pkg,"chats");
     if(chats!=null)try{
-     if(!tabSelected(chats)&&directAllowed(scope)&&chats.refresh()&&chats.isClickable()&&chats.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
+     if(!V4TabControls.selected(chats)&&directAllowed(scope)&&chats.refresh()&&chats.isClickable()&&chats.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
       long request=++serial;planBusy=true;h.postDelayed(()->finishChatSwitch(request,pkg,name,scope,callId,0,spoken),100);return "chat_switch_pending";
      }
     }finally{chats.recycle();}
