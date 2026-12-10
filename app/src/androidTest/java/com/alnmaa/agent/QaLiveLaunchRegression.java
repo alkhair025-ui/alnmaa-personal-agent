@@ -88,6 +88,24 @@ final class QaLiveLaunchRegression {
    require(await(()->TELEGRAM.equals(foreground())),"voice transcript did not launch Telegram, receipt="+receipt("qa-voice-telegram"));
    require(await(()->"app_foreground_verified".equals(receipt("qa-voice-telegram"))),"voice launch did not verify foreground, receipt="+receipt("qa-voice-telegram"));
    completeTurn();
+   // Deliberate denial: the disposable emulator does not grant NAMA the
+   // assistant role. Keep the background launch boundary intact.
+   android.app.role.RoleManager role=chat.getSystemService(android.app.role.RoleManager.class);
+   require(role==null||!role.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT),
+    "background-denial fixture requires no assistant role");
+   require(TELEGRAM.equals(foreground())&&!LiveVoiceActivity.chatVisible(),
+    "background-denial fixture requires Telegram foreground");
+   receiveLaunch("qa-background-facebook-denied","افتح فيسبوك.","Facebook");
+   require(await(()->"launch_requires_foreground".equals(receipt("qa-background-facebook-denied"))),
+    "background launch gate not enforced: "+receipt("qa-background-facebook-denied"));
+   require(TELEGRAM.equals(foreground()),"denied launch changed foreground");
+   completeTurn();
+   // A fresh, independent request from the visible chat, not a retry or
+   // a permission workaround. The existing tab test follows unchanged.
+   require(ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK),
+    "could not return from the Telegram probe");
+   require(await(()->LiveVoiceActivity.chatVisible()&&own.equals(foreground())),
+    "NAMA chat not visible before fresh foreground launch");
    receiveLaunch("qa-voice-facebook","افتح فيسبوك.","Facebook");
    require(await(()->FACEBOOK.equals(foreground())),"isolated generic navigation probe did not open, receipt="+receipt("qa-voice-facebook"));
    require(await(()->"app_foreground_verified".equals(receipt("qa-voice-facebook"))),"generic probe launch not verified");
