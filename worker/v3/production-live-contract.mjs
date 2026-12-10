@@ -10,10 +10,10 @@ export const PRODUCTION_AUTH_ENDPOINTS = Object.freeze({
   workerTokenUrl: 'https://alnmaa-agent-ai.alkhair025.workers.dev/live-token',
   constrainedLiveUrl: 'https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
 });
-// Source: reviewed normal dialogue, optional speaker AEC prefix and historical execution-context description (30 tools; schemas unchanged).
+// Reviewed Live setup and V3 descriptions distinguish app pages from the phone launcher and scope V3 tasks to supported apps. The 30 tool schemas are unchanged.
 // Any production setup, helper schema, or V3 declaration edit requires review.
 const PRODUCTION_DECLARATION_SHA256 =
-  'cc89ef74344d0a24c83d393c91185004100288d4b30f9a18d16358a28a7968d9';
+  'a85d78507d3138a776c08c1c95cb3fee2b432011e5a76570400eb74c7a7b271f';
 
 function sliceBetween(source, start, end) {
   const from = source.indexOf(start);

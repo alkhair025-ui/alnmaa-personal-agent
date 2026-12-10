@@ -1075,13 +1075,26 @@ public final class LiveVoiceService extends Service {
    if("send_current_draft".equals(name)&&!LiveCommandIntent.currentSend(currentUtterance()))return false;
    if(V3TaskPlan.TOOL_NAME.equals(name)){
     V3TaskPlan plan=V3LiveProtocol.decode(c);
-    if(!V3RequestEvidence.planFailure(chatEvidenceText(currentUtterance(),plan),plan,planHistory(plan)).isEmpty()||(V3CompoundSend.hasSend(plan)&&!compoundInputReady()))return false;
+    if(!v3InputFailure(plan).isEmpty()){
+     ScreenLabService lab=ScreenLabService.active;
+     if(lab==null||v4BridgeRoute(plan,navigationSessionId(),lab.foregroundNavigationPackage())==V4PlanBridge.Route.NONE)return false;
+    }
    }
    if("live_write_draft".equals(name)&&c.optJSONObject("args")!=null&&
       !V3RequestEvidence.literal(currentUtterance(),c.optJSONObject("args").optString("text")))return false;
    if("open_contact".equals(name)&&c.optJSONObject("args")!=null){JSONObject a=c.optJSONObject("args");if(a.optString("destination").startsWith("whatsapp")&&!V3RequestEvidence.named(currentUtterance(),a.optString("recipient"),destinationHistory(a.optString("destination"))))return false;}
   }
   return true;
+ }
+ private String v3InputFailure(V3TaskPlan plan){
+  String utterance=currentUtterance();
+  String failure=V3RequestEvidence.planFailure(chatEvidenceText(utterance,plan),plan,planHistory(plan));
+  if(failure.isEmpty()&&V3CompoundSend.hasSend(plan)&&!compoundInputReady())return "compound_input_not_complete";
+  return failure;
+ }
+ private V4PlanBridge.Route v4BridgeRoute(V3TaskPlan plan,String scope,String foreground){
+  if(textOnly||scope.isEmpty())return V4PlanBridge.Route.NONE;
+  return V4PlanBridge.choose(plan,currentRequestInput(),foreground);
  }
  private void flushDeferred(int e,WebSocket ws)throws JSONException{
   DeferredCalls batch=deferredCalls;
@@ -1536,22 +1549,20 @@ public final class LiveVoiceService extends Service {
    else if(V3TaskPlan.TOOL_NAME.equals(name)||mapped!=null){
      if(mapped!=null&&archive!=null)archive.record("v3_legacy_route",name+" -> "+mapped.steps().get(0).action());
     V3TaskPlan plan=mapped!=null?mapped:V3LiveProtocol.decode(call);
-    String evidenceFailure=V3RequestEvidence.planFailure(chatEvidenceText(utterance,plan),plan,planHistory(plan));
-    if(evidenceFailure.isEmpty()&&V3CompoundSend.hasSend(plan)&&!compoundInputReady())evidenceFailure="compound_input_not_complete";
     // A model may choose the primary V3 tool for an explicit singleton
     // outside WhatsApp. Correct that route BEFORE attempting any dispatch.
     // No fallback after a failed, pending, or unknown execution.
     ScreenLabService bridgeLab=ScreenLabService.active;
     String bridgePkg=bridgeLab==null?"":bridgeLab.foregroundNavigationPackage();
     String bridgeScope=navigationSessionId();
-    V4PlanBridge.Route route=mapped==null&&!textOnly&&!bridgeScope.isEmpty()&&
-      evidenceFailure.isEmpty()?V4PlanBridge.choose(plan,currentRequestInput(),bridgePkg):V4PlanBridge.Route.NONE;
+    V4PlanBridge.Route route=mapped==null?v4BridgeRoute(plan,bridgeScope,bridgePkg):V4PlanBridge.Route.NONE;
     if(route!=V4PlanBridge.Route.NONE){
      if(archive!=null)archive.record("v4_single_step_bridge",route.name());
      if(bridgeLab==null||!bridgeLab.v3ForegroundPackage(bridgePkg))result="navigation_control_changed";
      else if(route==V4PlanBridge.Route.BACK)result=bridgeLab.bridgeBack(bridgeScope,id,bridgePkg);
      else result=bridgeLab.openCurrentTelegramSaved(bridgeScope,id,bridgePkg);
     }else{
+     String evidenceFailure=v3InputFailure(plan);
      SequenceRun run=evidenceFailure.isEmpty()?prepareV3(e,ws,id,plan):null;
      if(run==null){result=evidenceFailure.isEmpty()?"v3_plan_unsupported_or_not_authorized":evidenceFailure;
       if(plan!=null&&plan.steps().stream().anyMatch(step->"open_chat".equals(step.action())))memoryFor(planPackage(plan)).blockUnverifiedTarget();
@@ -1590,7 +1601,12 @@ public final class LiveVoiceService extends Service {
      if(scope.isEmpty())result="navigation_scope_required";
      else if(lab==null)result="accessibility_service_required";
      else if("back".equals(op))result=val.isEmpty()?lab.liveNavigate("back","",scope,id):"navigation_operation_unsupported";
-     else if("home".equals(op))result=!val.isEmpty()?"navigation_operation_unsupported":V4PlanBridge.pageNotPhoneHome(utterance)?"home_scope_requires_app_navigation":lab.leaveForegroundApp(scope);
+     else if("home".equals(op)){
+      if(!val.isEmpty())result="navigation_operation_unsupported";
+      else if(V4PlanBridge.pageNotPhoneHome(utterance))result="home_scope_requires_app_navigation";
+      else if(LiveDirectNavigation.home(NamaAddress.command(utterance)))result=lab.leaveForegroundApp(scope);
+      else result="explicit_command_required";
+     }
      else if("tab".equals(op))result=LiveSemanticRouting.canonicalTab(val)?lab.openWhatsAppTab(val,scope,id):"tab_not_visible";
      else {
       // The existing semantic tool can submit a goal, not a fixed sequence.

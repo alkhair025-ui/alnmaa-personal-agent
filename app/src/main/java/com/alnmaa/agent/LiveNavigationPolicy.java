@@ -27,7 +27,7 @@ final class LiveNavigationPolicy {
   return label!=null&&Arrays.asList("back","go back","navigate up","رجوع","الرجوع","عوده","العوده","ارجع","ارجع للخلف","رجوع للخلف","اطلع من المحادثه","ارجع للمحادثات","ارجع لقائمه المحادثات").contains(label);
  }
  static boolean savedMessagesLabel(String label){
-  return label!=null&&Arrays.asList("saved messages","saved message","الرسايل المحفوظه","رسايل محفوظه","الرسايل محفوظه","المحفوظات","رساله محفوظه","رساله محفوظة","رسائل محفوظة").contains(label);
+  return label!=null&&Arrays.asList("saved messages","saved message","الرسايل المحفوظه","رسايل محفوظه","الرسايل محفوظه","المحفوظات","رساله محفوظه","رساله محفوظة","رسائل محفوظة","الرسائل المحفوظه","رسائل محفوظه").contains(label);
  }
  static boolean knownNavigation(String normalizedLabel){
   return normalizedLabel!=null&&NAV.contains(normalizedLabel);

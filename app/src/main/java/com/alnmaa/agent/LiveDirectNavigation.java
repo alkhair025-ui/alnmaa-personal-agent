@@ -36,7 +36,22 @@ final class LiveDirectNavigation {
   }
  }
  static boolean tabLabel(String raw,String tab){for(String label:labels(tab))if(norm(label).equals(norm(raw)))return true;return false;}
- static boolean home(String raw){return Arrays.asList("اطلع من التطبيق","اطلع برا التطبيق","اخرج من التطبيق","اخرج برا التطبيق","سكر التطبيق","اغلق التطبيق","ارجع للرئيسيه","ارجع للشاشه الرئيسيه","روح عالشاشه الرئيسيه","روح للشاشه الرئيسيه","اطلع عالرئيسيه","روح عالرئيسيه","home screen","exit app","leave app").contains(clean(raw));}
+ private static final Set<String> PHONE_HOME_COMMANDS=Set.of(
+  "home screen","go to the home screen","exit app","exit the app","leave app","leave the app");
+ private static final Pattern EXIT_APP_AR=Pattern.compile("^(?:(?:اطلع|اخرج) (?:من|برا)|سكر|اغلق) (?:التطبيق|البرنامج)$");
+ private static final String PHONE_HOME_VERB="^(?:ارجع|روح|اطلع) ";
+ private static final String PHONE_QUALIFIER=" (?:للهاتف|للموبايل|للجهاز)";
+ private static final String MAIN=norm("الرئيسية");
+ private static final Pattern PHONE_HOME_AR=Pattern.compile(PHONE_HOME_VERB
+  +"(?:(?:علي |ع ?|ل )الشاشه|للشاشه) "+MAIN+"(?:"+PHONE_QUALIFIER+")?$");
+ private static final Pattern PHONE_HOME_PAGE_AR=Pattern.compile(PHONE_HOME_VERB
+  +"(?:(?:علي |ع ?|ل )الصفحه|للصفحه) "+MAIN+PHONE_QUALIFIER+"$");
+ static boolean home(String raw){
+  if(raw==null||raw.matches("(?s).*[؟?؛;،,\\p{Cntrl}].*"))return false;
+  String command=clean(raw);
+  return PHONE_HOME_COMMANDS.contains(command)||EXIT_APP_AR.matcher(command).matches()
+   ||PHONE_HOME_AR.matcher(command).matches()||PHONE_HOME_PAGE_AR.matcher(command).matches();
+ }
  static boolean back(String raw){return Arrays.asList("ارجع","رجوع","ارجع لورا","ارجع للخلف","رجعني لورا","اطلع","اطلع من المحادثه","اطلع برا المحادثه","اخرج من المحادثه","سكر المحادثه","ارجع من المحادثه","اطلع من الدردشه","اخرج من الدردشه","ارجع خطوه","go back","back").contains(clean(raw));}
  static boolean sendButton(String raw){return clean(raw).matches("^(?:اضغط(?:لي)?|اكبس(?:لي)?|انقر)(?: نص| بس)?(?: على| علي| ع)?(?: زر| ايقونه| ايكونه)? (?:الارسال|ارسال|ارسال الرساله|ابعث|ابعت)$")||Arrays.asList("press send","tap send","click send","press the send button").contains(clean(raw));}
  static String clickLabel(String raw){

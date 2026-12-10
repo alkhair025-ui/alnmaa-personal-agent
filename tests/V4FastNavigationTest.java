@@ -19,6 +19,8 @@ public final class V4FastNavigationTest {
   expect("ارجع لورا","back","");
   expect("go back","back","");
   expect("اطلع من التطبيق","home","");
+  expect("روح عالشاشة الرئيسية","home","");
+  expect("ارجع للصفحة الرئيسية للهاتف","home","");
   expect("مرر لتحت","scroll","down");
   expect("scroll up","scroll","up");
   // Both input paths should retain the same direction for an explicit scroll.
@@ -35,7 +37,7 @@ public final class V4FastNavigationTest {
    check(route != null && route.app.isEmpty() && example[1].equals(route.direction),
      "explicit foreground scroll through typed path: " + example[0]);
   }
-  for(String raw:new String[]{"المكالمات","تحديثات","اطلع","كيف اروح للمكالمات","روح للمكالمات؟","لا تروح للمكالمات","روح للمكالمات وبعدين ابعت رسالة","افتح واتساب","اضغط زر الارسال","احذف رسالة","اكتب مرحبا","ارجع، وبعدين افتح التطبيق","انزل لتحت وبعدين لفوق","هل تعرف التحديثات","مرحبا"})
+  for(String raw:new String[]{"المكالمات","تحديثات","اطلع","كيف اروح للمكالمات","روح للمكالمات؟","لا تروح للمكالمات","روح للمكالمات وبعدين ابعت رسالة","افتح واتساب","اضغط زر الارسال","احذف رسالة","اكتب مرحبا","ارجع، وبعدين افتح التطبيق","انزل لتحت وبعدين لفوق","هل تعرف التحديثات","مرحبا","روح على الصفحة الرئيسية","ارجع للرئيسية","اطلع من التطبيق؟","لا تطلع من التطبيق"})
    check(parse(raw)==null,"leave non-simple request to planner: "+raw);
   V4FastNavigation tab=parse("روح للمكالمات");
   check(tab.eligible("com.whatsapp")&&tab.eligible("com.whatsapp.w4b")&&!tab.eligible("example.app"),"account bound tab");

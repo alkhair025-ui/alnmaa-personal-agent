@@ -1545,7 +1545,6 @@ public class ScreenLabService extends AccessibilityService {
  private String liveNavigate(String operation,String value,String liveId,String callId,String expectedPkg){
   String tab=LiveDirectNavigation.tab(value);
   if(("open".equals(operation)||"click".equals(operation))&&!tab.isEmpty()&&whatsappForeground())return openWhatsAppTab(tab,liveId,callId);
-  if(("open".equals(operation)||"click".equals(operation))&&LiveDirectNavigation.home(value))return leaveForegroundApp(liveId);
   String preparation=prepareForeground(liveId);
   if(!preparation.isEmpty())return preparation;
   if(expectedPkg!=null&&!expectedPkg.equals(target))return "navigation_control_changed";

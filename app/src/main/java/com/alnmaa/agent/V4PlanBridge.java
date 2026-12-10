@@ -22,16 +22,16 @@ final class V4PlanBridge {
   return Route.NONE;
  }
  private static boolean saved(String raw){
-  String n=LiveCommandIntent.norm(raw);
-  return LiveNavigationPolicy.savedMessagesLabel(n)||
-      "الرسايل المحفوظه".equals(n)||"الرسائل المحفوظه".equals(n);
+  return LiveNavigationPolicy.savedMessagesLabel(LiveCommandIntent.norm(raw));
  }
  /** 'Home page' means a page in the app unless the user explicitly names
   * the phone/launcher or asks to exit. Do not dispatch GLOBAL_ACTION_HOME
   * for a page request merely because a model chose the home tool. */
  static boolean pageNotPhoneHome(String raw){
   String n=LiveCommandIntent.norm(NamaAddress.command(raw));
-  if(!n.matches(".*(?:^| )(?:الصفحه الرئيسيه|صفحه رئيسيه|home page|home tab)(?: |$).*"))return false;
+  String homePage=LiveCommandIntent.norm("الصفحة الرئيسية");
+  String indefiniteHomePage=LiveCommandIntent.norm("صفحة رئيسية");
+  if(!n.matches(".*(?:^| )(?:"+homePage+"|"+indefiniteHomePage+"|home page|home tab)(?: |$).*"))return false;
   if(n.matches(".*(?:^| )(?:اطلع من|اخرج من|سكر التطبيق|اغلق التطبيق|exit app|leave app|exit the app|leave the app)(?: |$).*"))return false;
   if(n.matches(".*(?:^| )(?:للهاتف|للموبايل|للجهاز|شاشه الهاتف|شاشه الموبايل|شاشه الجهاز|phone home page|device home page)(?: |$).*"))return false;
   return true;

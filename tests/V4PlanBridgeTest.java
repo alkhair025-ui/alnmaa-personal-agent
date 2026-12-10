@@ -16,6 +16,8 @@ public final class V4PlanBridgeTest {
   final V4PlanBridge.Route none=V4PlanBridge.Route.NONE,back=V4PlanBridge.Route.BACK,saved=V4PlanBridge.Route.TELEGRAM_SAVED;
   both("افتح الرسائل المحفوظة.","open_chat","الرسائل المحفوظة",tg,saved);
   both("افتح الرسائل المحفوظة","open_chat","Saved Messages",tg,saved);
+  both("open Saved Messages","open_chat","الرسائل المحفوظة",tg,saved);
+  both("افتح رسائل محفوظة","open_chat","Saved Messages",tg,saved);
   both("open Saved Messages","open_chat","Saved Messages","org.telegram.messenger.web",saved);
   both("افتح الرسائل المحفوظة","open_chat","الرسائل المحفوظة",wa,none);
   both("افتح الرسائل المحفوظة","open_chat","الرسائل المحفوظة",fb,none);
@@ -37,7 +39,7 @@ public final class V4PlanBridgeTest {
   check(V4PlanBridge.choose(plan("back",""),V4RequestInput.capture("","ارجع",false,false,false,false,true),fb)==none,"no incomplete input");
   check(V4PlanBridge.choose(plan("back",""),V4RequestInput.capture("ارجع","ارجع",false,true,false,true,true),fb)==none,"no mixed input");
   check(V4PlanBridge.choose(plan("back",""),typed("ارجع"),"")==none,"no foreground");
-  for(String s:new String[]{"روح على الصفحة الرئيسية","روح على الصفحة الرئيسية للفيسبوك","go to the home page","افتح الصفحة الرئيسية داخل التطبيق"})
+  for(String s:new String[]{"روح على الصفحة الرئيسية","يا نما، افتح الصَّفحة الرَّئيسيّة","روح على الصفحة الرئيسية للفيسبوك","go to the home page","افتح الصفحة الرئيسية داخل التطبيق"})
    check(V4PlanBridge.pageNotPhoneHome(s),"in-app "+s);
   for(String s:new String[]{"اطلع من كروم، روح على الصفحة الرئيسية","روح على الشاشة الرئيسية للهاتف","ارجع للصفحة الرئيسية للهاتف","exit app","home screen"})
    check(!V4PlanBridge.pageNotPhoneHome(s),"device "+s);
