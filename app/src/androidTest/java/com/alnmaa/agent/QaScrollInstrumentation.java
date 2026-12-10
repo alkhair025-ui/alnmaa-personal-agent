@@ -148,24 +148,44 @@ public final class QaScrollInstrumentation extends Instrumentation {
    LiveAudioQueue.Chunk chunk = queue.take(100);
    require(queue.current(chunk), "completed PCM turn unavailable");
    require(!queue.needsStartupBuffer(chunk, bytes + 2), "completed reply held for more audio");
-   track.play();
-   int written = 0;
-   long deadline = SystemClock.elapsedRealtime() + 5000;
-   while (written < bytes && SystemClock.elapsedRealtime() < deadline) {
-    int count = track.write(chunk.pcm, written, bytes - written, AudioTrack.WRITE_NON_BLOCKING);
-    require(count >= 0, "Android rejected synthetic PCM");
-    if (count == 0) SystemClock.sleep(5);
-    written += count;
-   }
-   require(written == bytes, "PCM write did not finish");
-   while (track.getPlaybackHeadPosition() == 0 && SystemClock.elapsedRealtime() < deadline)
-    SystemClock.sleep(10);
-   require(track.getPlaybackHeadPosition() > 0, "Android playback head did not advance");
-   return SystemClock.elapsedRealtime() - queuedAt;
+   playPcmAndObserve(track, chunk, "first reply");
+   long firstPlaybackMs = SystemClock.elapsedRealtime() - queuedAt;
+
+   // Interrupt after Android starts consuming PCM. Reset both the app queue
+   // and the platform buffer before continuing on the same output track.
+   require(queue.offer(tone), "could not stage remaining audio");
+   queue.reset();
+   track.pause();
+   track.flush();
+   require(!queue.current(chunk) && queue.take(0) == null, "interrupted audio survived the reset");
+   require(queue.offer(tone), "next reply rejected after interruption");
+   queue.finishTurn();
+   LiveAudioQueue.Chunk resumed = queue.take(100);
+   require(queue.current(resumed) && resumed.generation != chunk.generation,
+           "next reply reused the interrupted generation");
+   playPcmAndObserve(track, resumed, "resumed reply");
+   return firstPlaybackMs;
   } finally {
    track.release();
   }
  }
+ private void playPcmAndObserve(AudioTrack track, LiveAudioQueue.Chunk chunk, String phase) {
+  track.play();
+  int baseline = track.getPlaybackHeadPosition();
+  int written = 0;
+  long deadline = SystemClock.elapsedRealtime() + 5000;
+  while (written < chunk.pcm.length && SystemClock.elapsedRealtime() < deadline) {
+   int count = track.write(chunk.pcm, written, chunk.pcm.length - written, AudioTrack.WRITE_NON_BLOCKING);
+   require(count >= 0, "Android rejected PCM during " + phase);
+   if (count == 0) SystemClock.sleep(5);
+   written += count;
+  }
+  require(written == chunk.pcm.length, "incomplete PCM write during " + phase);
+  while (track.getPlaybackHeadPosition() <= baseline && SystemClock.elapsedRealtime() < deadline)
+   SystemClock.sleep(10);
+  require(track.getPlaybackHeadPosition() > baseline, "no Android playback progress during " + phase);
+ }
+
  private LiveVisibleTargets.Result targets(String label){
   AccessibilityNodeInfo r=root();
   try{return LiveVisibleTargets.findExact(r,pkg,label,false);}finally{r.recycle();}
