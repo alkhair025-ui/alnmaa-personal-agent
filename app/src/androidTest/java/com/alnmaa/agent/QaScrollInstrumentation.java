@@ -518,8 +518,12 @@ public final class QaScrollInstrumentation extends Instrumentation {
            "follow-up changed the destination or lost its existing draft");
   }
   String continuation = "ضيف عليها بعد الظهر";
-  V4RequestInput partial = V4RequestInput.capture("", continuation, false, false, false, true, true);
-  require(!partial.ready() && "موعدنا بكرا".equals(editorText()), "partial continuation became actionable");
+  // Input readiness describes provenance. The service separately handles final-turn dispatch.
+  V4RequestInput partial = V4RequestInput.capture("", continuation, false, false, false, false, true);
+  require(!partial.ready(), "unfinished transcript without audio evidence was accepted");
+  V4RequestInput interrupted = V4RequestInput.capture("", continuation, false, true, false, true, false);
+  require(!interrupted.ready(), "interrupted voice input was accepted");
+  require("موعدنا بكرا".equals(editorText()), "draft changed before the completed continuation");
   V4RequestInput finished = V4RequestInput.capture("", continuation, false, true, false, true, true);
   require(finished.ready(), "completed continuation was unavailable");
   LiveFastCommand second = LiveFastCommand.parse(finished.text);
