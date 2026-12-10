@@ -517,6 +517,19 @@ public final class QaScrollInstrumentation extends Instrumentation {
    require("موعدنا بكرا".equals(editorText()) && clicks() == 1 && calls[0] == 3,
            "follow-up changed the destination or lost its existing draft");
   }
+  String continuation = "ضيف عليها بعد الظهر";
+  V4RequestInput partial = V4RequestInput.capture("", continuation, false, false, false, true, true);
+  require(!partial.ready() && "موعدنا بكرا".equals(editorText()), "partial continuation became actionable");
+  V4RequestInput finished = V4RequestInput.capture("", continuation, false, true, false, true, true);
+  require(finished.ready(), "completed continuation was unavailable");
+  LiveFastCommand second = LiveFastCommand.parse(finished.text);
+  require(second != null && second.kind == LiveFastCommand.Kind.APPEND, "rephrased continuation lost append intent");
+  try (LiveDraftInput.Selection destination = awaitDraft("موعدنا بكرا")) {
+   require("draft_appended_verified_not_sent".equals(write(destination, second.value, true, calls)),
+           "completed transcript could not extend the existing destination draft");
+   require("موعدنا بكرا بعد الظهر".equals(editorText()) && clicks() == 1 && calls[0] == 4,
+           "second continuation changed the destination, duplicated text, or lost context");
+  }
  }
  private LiveDraftInput.Selection draftSelection(){
   AccessibilityNodeInfo r=root();
