@@ -26,7 +26,7 @@ import org.json.JSONObject;
 
 /** Exercises the real chat and service through a synthetic provider boundary. */
 final class QaLiveLaunchRegression {
- private static final String BUSINESS="com.whatsapp.w4b", TELEGRAM="org.telegram.messenger";
+ private static final String BUSINESS="com.whatsapp.w4b", TELEGRAM="org.telegram.messenger", FACEBOOK="com.facebook.katana";
  private static final String TYPED_BUSINESS="فتاح واتساب للاعمال";
  private final Instrumentation device;
  private final UiAutomation ui;
@@ -35,7 +35,8 @@ final class QaLiveLaunchRegression {
  private LiveVoiceService service;
  private LiveActionHistory receipts;
  private Method receive;
- private int epoch;
+ private int epoch,tabCases;
+ int tabCases(){return tabCases;}
 
  QaLiveLaunchRegression(Instrumentation device,UiAutomation ui){this.device=device;this.ui=ui;}
 
@@ -73,6 +74,8 @@ final class QaLiveLaunchRegression {
    require(transport.outbound.size()==1&&transport.outbound.get(0).contains("\"audioStreamEnd\":true"),
     "typed launch did not close the old stream locally");
 
+   testTab(BUSINESS,"chats","calls","روح على المكالمات.","tab","calls","qa-business-tab");
+
    require(ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK),"could not return from the Business probe");
    require(await(LiveVoiceActivity::chatVisible),"NAMA chat did not return to foreground");
 
@@ -84,7 +87,13 @@ final class QaLiveLaunchRegression {
    receiveLaunch("qa-voice-telegram","افتح تليجرام.","Telegram");
    require(await(()->TELEGRAM.equals(foreground())),"voice transcript did not launch Telegram, receipt="+receipt("qa-voice-telegram"));
    require(await(()->"app_foreground_verified".equals(receipt("qa-voice-telegram"))),"voice launch did not verify foreground, receipt="+receipt("qa-voice-telegram"));
-   return 4;
+   completeTurn();
+   receiveLaunch("qa-voice-facebook","افتح فيسبوك.","Facebook");
+   require(await(()->FACEBOOK.equals(foreground())),"isolated generic navigation probe did not open, receipt="+receipt("qa-voice-facebook"));
+   require(await(()->"app_foreground_verified".equals(receipt("qa-voice-facebook"))),"generic probe launch not verified");
+   completeTurn();
+   testTab(FACEBOOK,"home","notifications","روح على تبويب الإشعارات.","open","الإشعارات","qa-generic-tab");
+   return 4; // Original four launch cases; tab cases are reported separately.
   }finally{
    onUi(()->{LiveControlPreferences.setEnabled(chat,enabled);LiveVoiceService.newConversation();chat.finish();});
   }
@@ -148,6 +157,58 @@ final class QaLiveLaunchRegression {
    .put("serverContent",new JSONObject().put("inputTranscription",new JSONObject().put("text",transcript)))
    .put("toolCall",new JSONObject().put("functionCalls",new JSONArray().put(call)));
   onUi(()->receive.invoke(service,epoch,transport,event.toString()));
+ }
+
+ /** Full service path: completed input -> local router -> real accessibility
+  * action -> independently visible page/click count -> verified receipt.
+  * A subsequent provider proposal, and a stale proposal after turnComplete,
+  * must not repeat the physical click. No actual vendor app or Gemini call. */
+ private void testTab(String pkg,String initial,String destination,String utterance,String op,String value,String id)throws Exception{
+  require(await(()->tabState(pkg,initial,0)),"initial tab fixture not visible: "+id);
+  JSONObject transcript=new JSONObject().put("serverContent",new JSONObject()
+    .put("inputTranscription",new JSONObject().put("text",utterance).put("finished",true)));
+  onUi(()->receive.invoke(service,epoch,transport,transcript.toString()));
+  require(await(()->tabState(pkg,destination,1)&&
+    "v4_fast_navigation".equals(receipts.latestExecutionContext().action)&&
+    "navigation_verified".equals(receipts.latestExecutionContext().evidence)),
+    "real service did not verify one tab transition: "+id+", receipts="+receipts.summarize());
+  navigationProposal(id+"-duplicate",op,value);
+  require(await(()->"local_command_no_spoken_reply".equals(receipt(id+"-duplicate"))||
+                   "execution_goal_busy".equals(receipt(id+"-duplicate"))),
+    "provider duplicate not fenced: "+receipt(id+"-duplicate"));
+  require(tabState(pkg,destination,1),"provider duplicate changed tab or click count");
+  completeTurn();
+  navigationProposal(id+"-stale",op,value);
+  require(await(()->"explicit_command_required".equals(receipt(id+"-stale"))),
+    "stale proposal not rejected: "+receipt(id+"-stale"));
+  require(tabState(pkg,destination,1),"stale proposal changed tab or click count");
+  tabCases++;
+ }
+ private void completeTurn(){
+  onUi(()->receive.invoke(service,epoch,transport,"{\"serverContent\":{\"turnComplete\":true}}"));
+ }
+ private void navigationProposal(String id,String op,String value)throws Exception{
+  JSONObject call=new JSONObject().put("id",id).put("name","live_navigate").put("args",
+    new JSONObject().put("operation",op).put("value",value));
+  JSONObject event=new JSONObject().put("toolCall",new JSONObject().put("functionCalls",new JSONArray().put(call)));
+  onUi(()->receive.invoke(service,epoch,transport,event.toString()));
+ }
+ private boolean tabState(String pkg,String page,int clicks){
+  AccessibilityNodeInfo root=ui.getRootInActiveWindow();
+  if(root==null)return false;
+  try{return pkg.equals(String.valueOf(root.getPackageName()))&&visibleText(root,"QA page: "+page)&&
+    visibleText(root,"QA tab clicks: "+clicks);}
+  finally{root.recycle();}
+ }
+ private static boolean visibleText(AccessibilityNodeInfo root,String expected){
+  java.util.List<AccessibilityNodeInfo> nodes=root.findAccessibilityNodeInfosByText(expected);
+  if(nodes==null)return false;
+  boolean found=false;
+  for(AccessibilityNodeInfo node:nodes){
+   try{if(node.isVisibleToUser()&&expected.contentEquals(String.valueOf(node.getText())))found=true;}
+   finally{node.recycle();}
+  }
+  return found;
  }
 
  private String receipt(String id){

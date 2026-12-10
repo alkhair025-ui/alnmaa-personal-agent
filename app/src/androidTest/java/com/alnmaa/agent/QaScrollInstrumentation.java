@@ -125,7 +125,9 @@ public final class QaScrollInstrumentation extends Instrumentation {
    result.putInt("installed_app_foreground_verified", 1);
    testExternalSettingsPage();
    result.putInt("external_settings_page_verified", 1);
-   result.putInt("production_app_launch_cases_passed",new QaLiveLaunchRegression(this,ui).run());
+   QaLiveLaunchRegression liveRegression=new QaLiveLaunchRegression(this,ui);
+   result.putInt("production_app_launch_cases_passed",liveRegression.run());
+   result.putInt("production_tab_navigation_cases_passed",liveRegression.tabCases());
    result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
