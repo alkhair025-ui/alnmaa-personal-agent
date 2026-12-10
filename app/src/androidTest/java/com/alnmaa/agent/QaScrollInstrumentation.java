@@ -119,12 +119,99 @@ public final class QaScrollInstrumentation extends Instrumentation {
    result.putLong("typed_fixture_to_observed_row_ms", typedToRowMs);
    result.putLong("final_transcript_fixture_to_observed_row_ms", transcriptToRowMs);
    result.putLong("queued_pcm_to_observed_playback_head_ms", pcmToPlaybackMs);
+   testInstalledAppLaunch();
+   result.putInt("installed_app_foreground_verified", 1);
+   testExternalSettingsPage();
+   result.putInt("external_settings_page_verified", 1);
    result.putString("stream","\nNAMA_SCROLL_QA_PASS: native list, nested collection down/up, ambiguous and horizontal rejection\nNAMA_NAVIGATION_QA_PASS: duplicate and blocked label rejection, denied gate, exact click and heading evidence\nNAMA_DRAFT_QA_PASS: preserved append, denied gate, stale input and protected editor\n");
    finish(Activity.RESULT_OK,result);
   }catch(Throwable failure){
    StringWriter sw=new StringWriter();failure.printStackTrace(new PrintWriter(sw));
    result.putString("stream","\nNAMA_SCROLL_QA_FAIL: "+sw+"\n");finish(Activity.RESULT_CANCELED,result);
   }
+ }
+ private void testInstalledAppLaunch(){
+  String settings = "com.android.settings";
+  String label = null;
+  for (AppDirectory.Entry app : AppDirectory.list(getTargetContext())) {
+   if (settings.equals(app.pkg)) label = app.label;
+  }
+  require(label != null, "emulator Settings launcher missing from inventory");
+  V4RequestInput request = V4RequestInput.capture("افتح " + label, "", true, true, false, false, false);
+  AppDirectory.Match resolved = AppDirectory.findLiteral(getTargetContext(), request.launchQuery(true));
+  require(resolved.exact && resolved.entries.size() == 1 && settings.equals(resolved.entries.get(0).pkg),
+          "typed request did not resolve to emulator Settings");
+  AccessibilityNodeInfo before = ui.getRootInActiveWindow();
+  try { require(before != null && pkg.contentEquals(before.getPackageName()), "fixture was not foreground"); }
+  finally { if (before != null) before.recycle(); }
+  AppDirectory.Entry app = resolved.entries.get(0);
+  Intent open = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+          .setClassName(app.pkg, app.activity.activityInfo.name);
+  runOnMainSync(() -> fixture.startActivity(open));
+  long deadline = SystemClock.elapsedRealtime() + 5000;
+  while (SystemClock.elapsedRealtime() < deadline) {
+   AccessibilityNodeInfo current = ui.getRootInActiveWindow();
+   try { if (current != null && settings.equals(String.valueOf(current.getPackageName()))) return; }
+   finally { if (current != null) current.recycle(); }
+   SystemClock.sleep(80);
+  }
+  throw new AssertionError("Settings was requested but not observed in foreground");
+ }
+ private void testExternalSettingsPage(){
+  String settings = "com.android.settings";
+  String command = "اكبس على Connected devices";
+  String label = LiveDirectNavigation.clickLabel(command);
+  require("Connected devices".equalsIgnoreCase(label), "external page label lost during interpretation");
+  String pairing = "Pair new device";
+  String preferences = "Connection preferences";
+  LiveVisibleTargets.Target target = null;
+  long deadline = SystemClock.elapsedRealtime() + 5000;
+  while (target == null && SystemClock.elapsedRealtime() < deadline) {
+   AccessibilityNodeInfo tree = ui.getRootInActiveWindow();
+   try {
+    if (tree != null && settings.equals(String.valueOf(tree.getPackageName()))) {
+     target = LiveVisibleTargets.findExact(tree, settings, label, false).unique();
+     if (target != null)
+      require(!hasScreenText(tree, pairing) && !hasScreenText(tree, preferences),
+              "destination marker already on starting screen");
+    }
+   } finally { if (tree != null) tree.recycle(); }
+   if (target == null) SystemClock.sleep(100);
+  }
+  require(target != null, "Settings page row could not be resolved");
+  AccessibilityNodeInfo fresh = ui.getRootInActiveWindow();
+  try {
+   require(fresh != null && LiveVisibleTargets.clickV4Navigation(fresh, settings, label, target, row -> true),
+           "Settings page row did not receive one guarded click");
+  } finally { if (fresh != null) fresh.recycle(); }
+  boolean settingsVisible = false, titleVisible = false, pairingVisible = false, preferencesVisible = false;
+  deadline = SystemClock.elapsedRealtime() + 5000;
+  while (SystemClock.elapsedRealtime() < deadline) {
+   AccessibilityNodeInfo tree = ui.getRootInActiveWindow();
+   try {
+    settingsVisible = tree != null && settings.equals(String.valueOf(tree.getPackageName()));
+    if (settingsVisible) {
+     titleVisible = hasScreenText(tree, label);
+     pairingVisible = hasScreenText(tree, pairing);
+     preferencesVisible = hasScreenText(tree, preferences);
+     // Settings can expose both destination-only rows while its toolbar title is absent.
+     // Require two independent visible labels in this same tree, including a newly visible row.
+     if ((pairingVisible && preferencesVisible) || (titleVisible && (pairingVisible || preferencesVisible))) return;
+    }
+   } finally { if (tree != null) tree.recycle(); }
+   SystemClock.sleep(100);
+  }
+  throw new AssertionError("Connected devices not verified: settings=" + settingsVisible
+          + ", title=" + titleVisible + ", pairing=" + pairingVisible + ", preferences=" + preferencesVisible);
+ }
+ private boolean hasScreenText(AccessibilityNodeInfo tree, String label){
+  java.util.List<AccessibilityNodeInfo> nodes = tree.findAccessibilityNodeInfosByText(label);
+  boolean visible = false;
+  for (AccessibilityNodeInfo node : nodes) {
+   try { visible |= node.isVisibleToUser() && label.equalsIgnoreCase(String.valueOf(node.getText())); }
+   finally { node.recycle(); }
+  }
+  return visible;
  }
  private long testPcmPlayback() throws InterruptedException {
   int rate = 24000;
