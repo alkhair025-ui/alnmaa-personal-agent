@@ -45,8 +45,9 @@ done
 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell settings put secure enabled_accessibility_services com.alnmaa.agent/.ScreenLabService
-adb shell settings put secure accessibility_enabled 1
+
+# The real service is enabled by the emulator-only instrumentation fixture
+# after am instrument starts the app process, avoiding the startup force-stop.
 adb shell input keyevent 82
 adb shell am instrument -w -r com.alnmaa.agent.test/com.alnmaa.agent.QaScrollInstrumentation | tee qa-scroll-results/instrumentation.txt
 grep -q 'NAMA_SCROLL_QA_PASS:' qa-scroll-results/instrumentation.txt

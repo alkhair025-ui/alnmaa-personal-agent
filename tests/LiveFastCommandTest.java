@@ -7,6 +7,8 @@ public final class LiveFastCommandTest {
  public static void main(String[] args){
   parse("افتحلي واتساب الأعمال",LiveFastCommand.Kind.APP,"واتساب الأعمال");
   parse("فوت على محادثة أحمد",LiveFastCommand.Kind.CHAT,"أحمد");
+  parse("فوت عالدردشة تبع فريق العمل",LiveFastCommand.Kind.CHAT,"فريق العمل");
+  parse("روح عالمحادثة مع أحمد",LiveFastCommand.Kind.CHAT,"أحمد");
   parse("ادخل على دردشة محمد",LiveFastCommand.Kind.CHAT,"محمد");
   parse("اكتبلي مرحبا، شلونك؟",LiveFastCommand.Kind.WRITE,"مرحبا، شلونك؟");
   parse("كمل عليها بكرا",LiveFastCommand.Kind.APPEND,"بكرا");

@@ -5,6 +5,11 @@ import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Intent;
 import android.os.SystemClock;
+import android.os.ParcelFileDescriptor;
+import android.content.pm.ApplicationInfo;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.EditText;
@@ -35,7 +40,6 @@ final class QaLiveLaunchRegression {
  QaLiveLaunchRegression(Instrumentation device,UiAutomation ui){this.device=device;this.ui=ui;}
 
  int run()throws Exception{
-  require(await(()->ScreenLabService.active!=null),"emulator Screen Lab service did not bind");
   String own=device.getTargetContext().getPackageName();
   chat=(LiveVoiceActivity)device.startActivitySync(new Intent(device.getTargetContext(),LiveVoiceActivity.class)
    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -43,6 +47,7 @@ final class QaLiveLaunchRegression {
   require(await(()->read(field(LiveVoiceService.class,"instance"),null)!=null),"NAMA chat did not bind the Live service");
   boolean enabled=LiveControlPreferences.enabled(device.getTargetContext());
   try{
+   ensureEmulatorScreenLab();
    onUi(()->{
     service=(LiveVoiceService)read(field(LiveVoiceService.class,"instance"),null);
     method("initializeSession").invoke(service);
@@ -82,6 +87,47 @@ final class QaLiveLaunchRegression {
    return 4;
   }finally{
    onUi(()->{LiveControlPreferences.setEnabled(chat,enabled);LiveVoiceService.newConversation();chat.finish();});
+  }
+ }
+
+ /** am instrument may force-stop the target and revoke its earlier service
+  * registration. Establish the fixture after instrumentation and UiAutomation
+  * are active, and after Android starts the target Activity. This is only
+  * for the disposable debug emulator; never modify a real device's settings. */
+ private void ensureEmulatorScreenLab()throws Exception{
+  require((device.getTargetContext().getApplicationInfo().flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0,
+   "launch regression requires a debug APK");
+  require("1".equals(shell("getprop ro.kernel.qemu"))||"1".equals(shell("getprop ro.boot.qemu")),
+   "launch regression may configure only an emulator");
+  String component=device.getTargetContext().getPackageName()+"/.ScreenLabService";
+  String full=device.getTargetContext().getPackageName()+"/"+ScreenLabService.class.getName();
+  String before=shell("settings get secure enabled_accessibility_services");
+  require(before.isEmpty()||"null".equals(before)||component.equals(before)||full.equals(before),
+   "refusing to change unrelated accessibility services");
+  if(screenLabConnected())return;
+  // Force a fresh settings transition only before any action under test.
+  // Do not fake service state, inject an AccessibilityService instance or
+  // relax foreground verification. The actual framework must connect it.
+  shell("settings delete secure enabled_accessibility_services");
+  shell("settings put secure enabled_accessibility_services "+component);
+  shell("settings put secure accessibility_enabled 1");
+  require(await(this::screenLabConnected),
+   "emulator Screen Lab service did not bind after instrumentation; enabled="+
+    shell("settings get secure enabled_accessibility_services")+
+    ", accessibility_enabled="+shell("settings get secure accessibility_enabled"));
+ }
+ private boolean screenLabConnected(){
+  AtomicBoolean connected=new AtomicBoolean();
+  device.runOnMainSync(()->connected.set(ScreenLabService.active!=null));
+  return connected.get();
+ }
+ private String shell(String command)throws Exception{
+  ParcelFileDescriptor fd=ui.executeShellCommand(command);
+  try(ParcelFileDescriptor.AutoCloseInputStream input=new ParcelFileDescriptor.AutoCloseInputStream(fd);
+      ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+   byte[] chunk=new byte[4096];int n;
+   while((n=input.read(chunk))!=-1)bytes.write(chunk,0,n);
+   return new String(bytes.toByteArray(),StandardCharsets.UTF_8).trim();
   }
  }
 

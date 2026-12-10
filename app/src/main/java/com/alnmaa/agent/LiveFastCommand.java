@@ -51,8 +51,8 @@ final class LiveFastCommand {
   if(m.matches()&&single(m.group(1)))return command(Kind.ATTACH_SELECT,m.group(1).trim());
   m=CHAT.matcher(raw);
   if(m.matches()&&single(m.group(1)))return command(Kind.CHAT,m.group(1).trim().replaceFirst("^(?:مع|تبع)\\s+",""));
-  Matcher dialect=Pattern.compile("^"+P+"(?:روح|فوت|ادخل|إدخل)\\s+(?:ع|ل)(?:لى)?\\s*(?:محادثة|محادثه|دردشة|دردشه|شات)\\s+(.+)$",Pattern.CASE_INSENSITIVE|Pattern.DOTALL).matcher(raw);
-  if(dialect.matches()&&single(dialect.group(1)))return command(Kind.CHAT,dialect.group(1).trim().replaceFirst("^مع\\s+",""));
+  Matcher dialect=Pattern.compile("^"+P+"(?:روح|فوت|ادخل|إدخل)\\s+(?:ع|ل)(?:لى)?\\s*(?:ال)?(?:محادثة|محادثه|دردشة|دردشه|شات)\\s+(.+)$",Pattern.CASE_INSENSITIVE|Pattern.DOTALL).matcher(raw);
+  if(dialect.matches()&&single(dialect.group(1)))return command(Kind.CHAT,dialect.group(1).trim().replaceFirst("^(?:مع|تبع)\\s+",""));
   String button=LiveDirectNavigation.clickLabel(raw);
   if(button!=null&&!LiveDirectNavigation.sendButton(raw))return command(Kind.CLICK,button);
   m=APPEND.matcher(raw);
